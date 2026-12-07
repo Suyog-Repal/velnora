@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Alert, Pressable, Text, View } from 'react-native';
+import { Alert, Pressable, Text, TextInput, View } from 'react-native';
 import { ensureContrast, palette, radius, space } from '../../theme';
-import { ChevronLeft } from '../../icons';
+import { ChevronLeft, Search, X } from '../../icons';
 import { Button, Chip, IconButton, Input, Labeled, Sheet, formatPaise, type Colors } from '../ui/common';
 import { useAnimateNext } from '../ui/rows';
 import { BankLogo } from '../ui/BankLogo';
@@ -156,21 +156,56 @@ function StaleSetting({ hours, colors, onChange }: { hours: number; colors: Colo
   </Labeled>;
 }
 
-/** Registry banks as a grid of logos, plus "Other" for a bank the registry does not list. */
-function BankGrid({ selected, onSelect, otherLabel, colors }: { selected: BankKey | 'other' | null; onSelect: (key: BankKey | 'other') => void; otherLabel: string; colors: Colors }) {
-  const tiles: { key: BankKey | 'other'; label: string }[] = [...PICKABLE_BANKS.map((b) => ({ key: b.key, label: b.short })), { key: 'other', label: otherLabel }];
-  return <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -4 }}>
-    {tiles.map((t) => {
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+/** A bank matches when every typed word starts a word of its name, short name or a known alias ("state bank", "baroda"). */
+function bankMatches(b: (typeof PICKABLE_BANKS)[number], query: string): boolean {
+  const words = norm(query).split(' ').filter(Boolean);
+  if (!words.length) return true;
+  return [b.name, b.short, ...b.aliases].some((text) => {
+    const hay = norm(text).split(' ');
+    return words.every((w) => hay.some((h) => h.startsWith(w)));
+  });
+}
+
+/** Registry banks as a grid of logos with a search box, plus "Other" for a bank the registry does not list (always shown). */
+function BankGrid({ selected, onSelect, otherLabel, colors }: { selected: BankKey | 'other' | null; onSelect: (key: BankKey | 'other', query: string) => void; otherLabel: string; colors: Colors }) {
+  const [query, setQuery] = useState('');
+  const [focused, setFocused] = useState(false);
+  const found = PICKABLE_BANKS.filter((b) => bankMatches(b, query));
+  const tiles: { key: BankKey | 'other'; label: string }[] = [...found.map((b) => ({ key: b.key, label: b.short })), { key: 'other', label: otherLabel }];
+  const search = <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 48, borderRadius: 24, paddingLeft: 14, paddingRight: 6, marginBottom: space.md,
+    borderWidth: focused ? 1.5 : 1, borderColor: focused ? palette.emerald : colors.border, backgroundColor: colors.input ?? colors.card }}>
+    <Search size={18} color={colors.muted} />
+    <TextInput value={query} onChangeText={setQuery} placeholder="Search by bank name" placeholderTextColor={colors.muted} autoCorrect={false} autoCapitalize="none" returnKeyType="search"
+      onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} accessibilityLabel="Search by bank name"
+      style={{ flex: 1, color: colors.text, fontSize: 15, marginLeft: 10, paddingVertical: 10 }} />
+    {query ? <Pressable onPress={() => setQuery('')} accessibilityRole="button" accessibilityLabel="Clear search" hitSlop={8} style={{ padding: 8 }}><X size={16} color={colors.muted} /></Pressable> : null}
+  </View>;
+  if (found.length === 0) {
+    return <View>{search}
+      <Text style={{ color: colors.muted, fontSize: 13, marginBottom: space.sm }}>No bank called “{query.trim()}” in the list. Choose {otherLabel} below{otherLabel === 'Other' ? ' and the name you typed is filled in' : ''}.</Text>
+      {grid([{ key: 'other', label: otherLabel }])}
+    </View>;
+  }
+  return <View>{search}{grid(tiles)}</View>;
+
+  function grid(list: { key: BankKey | 'other'; label: string }[]) {
+  // Four large tiles per row: the logo is the main thing, the short name sits under it (up to two lines, never cut).
+  return <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -5 }}>
+    {list.map((t) => {
       const on = selected === t.key;
-      return <Pressable key={t.key} onPress={() => onSelect(t.key)} accessibilityRole="radio" accessibilityState={{ selected: on }} accessibilityLabel={t.key === 'other' ? otherLabel : bankIdentity(t.key, null).name}
-        style={({ pressed }) => ({ width: '25%', padding: 4, opacity: pressed ? 0.8 : 1 })}>
-        <View style={{ alignItems: 'center', paddingVertical: space.sm, borderRadius: radius.md, borderWidth: on ? 2 : 1, borderColor: on ? palette.emerald : colors.border, backgroundColor: on ? `${palette.emerald}14` : 'transparent' }}>
-          <BankLogo bankKey={t.key === 'other' ? 'generic' : t.key} size={36} colors={colors} />
-          <Text style={{ color: colors.text, fontSize: 11, marginTop: 6, textAlign: 'center' }} numberOfLines={1}>{t.label}</Text>
+      return <Pressable key={t.key} onPress={() => onSelect(t.key, query)} accessibilityRole="radio" accessibilityState={{ selected: on }} accessibilityLabel={t.key === 'other' ? otherLabel : bankIdentity(t.key, null).name}
+        style={({ pressed }) => ({ width: '25%', padding: 5, transform: [{ scale: pressed ? 0.96 : 1 }] })}>
+        <View style={{ alignItems: 'center', justifyContent: 'center', minHeight: 104, paddingHorizontal: 4, paddingVertical: space.md, borderRadius: radius.lg,
+          borderWidth: on ? 2 : 1, borderColor: on ? palette.emerald : colors.border, backgroundColor: on ? `${palette.emerald}1A` : colors.card,
+          shadowColor: '#000', shadowOpacity: on ? 0 : 0.06, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: on ? 0 : 2 }}>
+          <BankLogo bankKey={t.key === 'other' ? 'generic' : t.key} size={48} colors={colors} />
+          <Text style={{ color: colors.text, fontSize: 12, fontWeight: on ? '700' : '500', marginTop: 8, textAlign: 'center', lineHeight: 15 }} numberOfLines={2}>{t.label}</Text>
         </View>
       </Pressable>;
     })}
   </View>;
+  }
 }
 
 function AddAccountForm({ colors, busy, error, onSave }: { colors: Colors; busy: boolean; error: ReactNode; onSave: (input: { bankKey?: BankKey; bankName?: string; last4: string | null; label?: string }) => void }) {
@@ -187,7 +222,8 @@ function AddAccountForm({ colors, busy, error, onSave }: { colors: Colors; busy:
     onSave({ ...(pick === 'other' ? { bankName: custom } : { bankKey: pick }), last4: last4.trim() || null, label });
   };
   return <>
-    <Labeled label="BANK" colors={colors}><BankGrid selected={pick} onSelect={setPick} otherLabel="Other" colors={colors} /></Labeled>
+    <Labeled label="BANK" colors={colors}><BankGrid selected={pick} otherLabel="Other" colors={colors}
+      onSelect={(key, query) => { setPick(key); if (key === 'other' && query.trim() && !custom.trim()) setCustom(query.trim()); }} /></Labeled>
     {pick === 'other' ? <Labeled label="BANK NAME" colors={colors}><Input colors={colors} value={custom} onChangeText={setCustom} placeholder="For example, Saraswat Bank" maxLength={60} accessibilityLabel="Bank name" /></Labeled> : null}
     <Labeled label="LAST 4 DIGITS (OPTIONAL)" colors={colors} hint="Only the last digits are stored. They link the account to your bank messages.">
       <Input colors={colors} value={last4} onChangeText={(t) => setLast4(t.replace(/\D/g, ''))} placeholder="1234" keyboardType="number-pad" maxLength={4} accessibilityLabel="Last 4 digits" />
