@@ -23,6 +23,10 @@ import { balanceLineFor, describeCheck, type BalanceLine, type InvestCheckLogEnt
 import { RemindersSection } from './RemindersSection';
 import { PlanTxnSection, TxnFormSheet, type TxnTarget } from './InvestmentTxnUi';
 import { showToast } from '../ui/Toast';
+import { InsightsView } from './InsightsView';
+import { InvestCalendar } from './InvestCalendar';
+import { loadInvestData, type InvestData } from './analytics';
+import { onInvestmentTxnsChanged, summarizeTxns } from './txnService';
 import { formatDisplayDate, formatDisplayTime, localYmd, type Ymd } from '../services/dateUtils';
 import { parseMoneyToPaise, paiseToInput } from '../services/splitDraft';
 import { describeSchedule, relativeDayLabel, WEEKDAY_NAMES } from './schedule';
@@ -55,6 +59,9 @@ export function InvestmentsPage({ visible, scope, colors, onClose, onOpenAccount
   const [balances, setBalances] = useState<Record<string, BalanceSnapshot | null>>({});
   const [staleHours, setStaleHours] = useState(48);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [tab, setTab] = useState<'plans' | 'insights' | 'calendar'>('plans');
+  const [data, setData] = useState<InvestData | null>(null);
+  const [accountNames, setAccountNames] = useState<Map<string, string>>(new Map());
   const animate = useAnimateNext();
 
   const load = useCallback(async () => {
@@ -64,10 +71,14 @@ export function InvestmentsPage({ visible, scope, colors, onClose, onOpenAccount
       const map: Record<string, BalanceSnapshot | null> = {};
       for (const v of list) if (v.account && !(v.account.id in map)) map[v.account.id] = await latestBalance(db, scope, v.account.id);
       setStaleHours(await getStaleHours(db));
+      setData(await loadInvestData(db, scope));
+      setAccountNames(new Map((await listAccounts(db, scope, new Date(), { includeArchived: true })).map((a) => [a.id, accountLabel(a)])));
       setBalances(map); setViews(list); setLoadError(false); setRefreshKey((k) => k + 1);
     } catch { setLoadError(true); }
   }, [scope]);
-  useEffect(() => { if (visible) { setViews(null); void load(); } else { setEditing(null); setOpenId(null); } }, [visible, load]);
+  useEffect(() => { if (visible) { setViews(null); void load(); } else { setEditing(null); setOpenId(null); setTab('plans'); } }, [visible, load]);
+  // Recorded transactions change the totals, insights and calendar.
+  useEffect(() => (visible ? onInvestmentTxnsChanged(() => { void load(); }) : undefined), [visible, load]);
 
   const current = (views ?? []).filter((v) => v.state !== 'archived');
   const archived = (views ?? []).filter((v) => v.state === 'archived');
@@ -76,6 +87,7 @@ export function InvestmentsPage({ visible, scope, colors, onClose, onOpenAccount
   const opened = (views ?? []).find((v) => v.plan.id === openId) ?? null;
   const today = localYmd(new Date());
   const money = moneyFormatFor(activeCurrency());
+  const totals = useMemo(() => summarizeTxns(data?.txns ?? []), [data]);
   const lineFor = (v: PlanView) => balanceLineFor(v, views ?? [], v.account ? balances[v.account.id] ?? null : null, staleHours, money, new Date());
 
   return <FullPage visible={visible} onClose={onClose} colors={colors} title="Investments" closeLabel="Close investments">
@@ -93,8 +105,23 @@ export function InvestmentsPage({ visible, scope, colors, onClose, onOpenAccount
         {upcoming ? <>
           <Text style={{ color: colors.text, ...type.heading, marginTop: 6 }}>{formatPaise(upcoming.plan.amount_paise)} · {upcoming.plan.name}</Text>
           <Text style={{ color: colors.muted, ...type.caption, marginTop: 2 }}>Next: {relativeDayLabel(upcoming.next!.date, today)} · {formatDisplayTime(upcoming.plan.reminder_time)}</Text>
+          <View style={{ marginTop: 4 }}><BalanceLineText line={lineFor(upcoming)} colors={colors} /></View>
         </> : <Text style={{ color: colors.muted, ...type.caption, marginTop: 6 }}>Nothing scheduled right now.</Text>}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: space.md, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: space.sm }}>
+          <Figure label="CONTRIBUTED" value={formatPaise(totals.contributedPaise)} sub={totals.pendingCount ? `${formatPaise(totals.pendingPaise)} pending` : `${totals.contributionCount} recorded`} colors={colors} />
+          <Figure label="CURRENT VALUE" value="Not available" sub="No valuation data" colors={colors} />
+          {totals.redemptionCount ? <Figure label="REDEEMED" value={formatPaise(totals.redeemedPaise)} sub={`${totals.redemptionCount} recorded`} colors={colors} /> : null}
+          {totals.redemptionCount ? <Figure label="REALIZED" value={totals.realizedPaise === null ? 'Unknown' : `${totals.realizedPaise < 0 ? '−' : ''}${formatPaise(Math.abs(totals.realizedPaise))}`} sub={totals.realizedPaise === null ? 'Cost of redeemed units missing' : 'From costs you entered'} colors={colors} /> : null}
+        </View>
       </View> : null}
+
+      {(views ?? []).length ? <View style={{ marginBottom: space.lg }}>
+        <Segmented options={[['plans', 'Plans'], ['insights', 'Insights'], ['calendar', 'Calendar']] as const} value={tab} onChange={(x) => { animate(); setTab(x); }} colors={colors} />
+      </View> : null}
+
+      {tab === 'insights' && data ? <InsightsView data={data} accounts={accountNames} today={today} colors={colors} />
+      : tab === 'calendar' && data ? <InvestCalendar data={data} today={today} colors={colors} onOpenPlan={setOpenId} />
+      : <>
 
       <Button title="Add investment plan" icon={Plus} onPress={() => setEditing({ plan: null })} />
 
@@ -114,6 +141,7 @@ export function InvestmentsPage({ visible, scope, colors, onClose, onOpenAccount
         </Pressable>
         {showArchived ? <View style={{ gap: space.md }}>{archived.map((v) => <PlanCard key={v.plan.id} view={v} line={null} today={today} colors={colors} onPress={() => setOpenId(v.plan.id)} />)}</View> : null}
       </View> : null}
+      </>}
     </>}
 
     <PlanDetailSheet view={opened} scope={scope} colors={colors} today={today} onClose={() => setOpenId(null)} onChanged={load}
@@ -170,6 +198,14 @@ function PlanCard({ view, line, today, colors, onPress }: { view: PlanView; line
 }
 
 // ───────────────────────── detail ─────────────────────────
+
+function Figure({ label, value, sub, colors }: { label: string; value: string; sub: string; colors: Colors }) {
+  return <View style={{ width: '50%', paddingVertical: 6, paddingRight: 8 }}>
+    <Text style={{ color: colors.muted, ...type.label }}>{label}</Text>
+    <Text style={{ color: colors.text, ...type.bodyStrong, marginTop: 2 }}>{value}</Text>
+    <Text style={{ color: colors.muted, ...type.caption }}>{sub}</Text>
+  </View>;
+}
 
 function DetailRow({ label, value, colors }: { label: string; value: string; colors: Colors }) {
   return <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.border }}>

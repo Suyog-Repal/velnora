@@ -95,6 +95,21 @@ reminder was shown. A plan date only reads "Recorded" once you record its contri
 | T10 | Sign out / sign in as another person; guest mode | Each sees only their own investment entries. |
 | T11 | Profile > delete local data | Investment entries and links are removed with the rest. |
 
+## Dashboard, insights, calendar and exports
+
+| # | Step | Expected |
+|---|------|----------|
+| D1 | Open Investments with a few recorded entries | Top card: next plan with its balance line, Contributed (pending shown apart), **Current value: Not available**. Redeemed/Realized appear only once there is a redemption. |
+| D2 | Tabs: Plans / Insights / Calendar, in light and dark theme | Each renders; text and bars are readable in both themes. |
+| D3 | Insights: switch 1M, 3M, 6M, 1Y, All, Custom | Summary, bars and allocation change with the range; failed and pending never appear in the bars. |
+| D4 | Tap a bar | The Month section below jumps to that month. |
+| D5 | Month: step back and forward | Contributed, plan dates recorded "x of y", failed, pending, redemptions, realized (or "Unknown"), per-plan breakdown; "Compared with last month" only when last month had records. |
+| D6 | Year: Financial vs Calendar | Titles read "FY 2026–27 (Apr–Mar)" and "2026 (calendar year)"; the months and totals follow. |
+| D7 | Allocation: By plan / platform / type | Percentages add up to 100%; note says it's by amount contributed, not value. |
+| D8 | Calendar: move between months, tap days | Dots: recorded (green), upcoming (blue ring), not recorded (grey), pending, failed, extra contribution (green ring). Tapping an entry opens its plan. |
+| D9 | Export PDF and CSV for a custom range | Share sheet opens; the file only has entries in that range; PDF says current value "Not available". CSV opens in a spreadsheet with ₹ intact. |
+| D10 | Cancel the share sheet; or make sharing fail | No error for a cancel; on a failure, "Save to device instead" saves the file to a chosen folder. |
+
 ## Known limits
 
 - Without exact timing (P3), Android decides when the alarm runs; checks more than 6 hours late are dropped.
