@@ -160,7 +160,19 @@ jobs:
           grep -Fq 'android.permission.RECEIVE_SMS' "$manifest"
           grep -Fq 'android.permission.BROADCAST_SMS' "$manifest"
           chmod +x gradlew
-          projects="$(./gradlew --no-daemon projects --console plain)"
+          # On a cold Gradle cache this step downloads the settings plugins (e.g. foojay-resolver-convention)
+          # from the Gradle Plugin Portal, which can fail transiently. Retry before giving up.
+          for attempt in 1 2 3; do
+            if projects="$(./gradlew --no-daemon projects --console plain)"; then
+              break
+            fi
+            if [[ "$attempt" == 3 ]]; then
+              echo "::error::Gradle could not configure the Android project after 3 attempts"
+              exit 1
+            fi
+            echo "::warning::Gradle configuration failed (attempt $attempt), possibly a plugin download error. Retrying in 30s..."
+            sleep 30
+          done
           printf '%s\n' "$projects"
           if ! grep -Eiq 'velnora.sms|velnora-sms' <<<"$projects"; then
             echo "::error::The Velnora SMS Android Gradle project is missing from autolinking"
