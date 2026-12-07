@@ -59,7 +59,10 @@ export async function deleteUserLocalData(
         id,
         id,
       );
-      // Investments (local only): history and pauses first, then the plans they point at.
+      // Investments (local only): links, transactions, history and pauses first, then the plans they point at.
+      await db.runAsync('DELETE FROM investment_txn_links WHERE user_id = ? OR transaction_id IN (SELECT id FROM transactions WHERE user_id = ?)', id, id);
+      await db.runAsync('DELETE FROM transaction_marks WHERE user_id = ? OR transaction_id IN (SELECT id FROM transactions WHERE user_id = ?)', id, id);
+      await db.runAsync('DELETE FROM investment_transactions WHERE user_id = ? OR plan_id IN (SELECT id FROM investment_plans WHERE user_id = ?)', id, id);
       for (const table of ['investment_plan_events', 'investment_plan_pauses']) {
         await db.runAsync(`DELETE FROM ${table} WHERE user_id = ? OR plan_id IN (SELECT id FROM investment_plans WHERE user_id = ?)`, id, id);
       }

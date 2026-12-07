@@ -13,6 +13,8 @@ import { deleteTransaction, getServiceDb, hasSplit, syncPendingTransactions, upd
 import { SELF } from '../services/splitMath';
 import { SplitReentryRequired, contactLabels, createSplitExpense, deleteSplitExpense, getSplitForTransaction, listContacts, updateSplitExpense, type SplitExpense, type SplitExpenseInput } from '../services/splitService';
 import { SplitSheet } from './SplitEditor';
+import { LedgerClassifyCard } from './LedgerClassifyCard';
+import { linkedTransactionIds } from '../investments/txnService';
 import { rememberAlias } from '../services/merchantAliasService';
 import { removeReceipt } from '../services/receiptService';
 import { downloadReceipt, expoReceiptFs } from '../services/receiptFiles';
@@ -57,6 +59,8 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
   const [attachDraft, setAttachDraft] = useState<AttachmentDraft>(EMPTY_DRAFT);
   const [attachLoading, setAttachLoading] = useState(false);
   const [kind, setKind] = useState<TransactionKind>('payment');
+  /** Recorded as an investment: never split (one payment counted one way). */
+  const [investLinked, setInvestLinked] = useState(false);
   const [bank, setBank] = useState('');
   const [last4, setLast4] = useState('');
   const [note, setNote] = useState('');
@@ -91,6 +95,7 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
     if (!tx) return;
     setCurrent(tx); setMode(initialMode); fillForm(tx);
     void loadAttachments(tx); void loadSplit(tx);
+    void linkedTransactionIds(getServiceDb(), tx.user_id ?? null).then((ids) => setInvestLinked(ids.has(tx.id))).catch(() => setInvestLinked(false));
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
@@ -246,7 +251,7 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
     { text: 'Cancel', style: 'cancel' },
     { text: 'Remove', style: 'destructive', onPress: () => { if (!sp) return; void deleteSplitExpense(getServiceDb(), splitScope, sp.id).then(async () => { setSplitMode(null); await loadSplit(t); onChanged(); }); } },
   ]);
-  const canSplit = t.direction === 'expense' && (t.txn_kind ?? 'payment') !== 'transfer';
+  const canSplit = t.direction === 'expense' && (t.txn_kind ?? 'payment') !== 'transfer' && !investLinked;
   const splitCard = !canSplit && !sp ? null : <View style={{ marginTop: 14, borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, padding: 14 }}>
     {sp ? <>
       <Text style={{ color: colors.text, fontWeight: '700' }}>Split with {sp.rows.filter((r) => r.party !== SELF).map((r) => nameOf(r.party)).join(', ') || 'friends'}</Text>
@@ -310,6 +315,7 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
         </View>)}
       </View>
       {splitCard}
+      <LedgerClassifyCard tx={t} split={!!sp} session={session} colors={colors} onChanged={() => { void refresh(); onChanged(); void linkedTransactionIds(getServiceDb(), t.user_id ?? null).then((ids) => setInvestLinked(ids.has(t.id))).catch(() => undefined); }} />
       <AttachmentSection draft={attachDraft} onChange={setAttachDraft} colors={colors} signedIn={!!session} loading={attachLoading} readOnly />
       <Text style={{ color: colors.muted, fontSize: 12, marginTop: 18 }}>Created {new Date(t.created_at).toLocaleString('en-IN')}</Text>
     </Sheet>{splitSheets}</>;

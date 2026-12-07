@@ -1,7 +1,7 @@
 import type { IDatabase } from '../db/types.ts';
 import type { Scope } from './categoryService.ts';
 import { currentMonth, monthRange } from './budgetService.ts';
-import { SQL_COUNTS_AS_EXPENSE, SQL_COUNTS_AS_INCOME, SQL_COUNTS_AS_REFUND } from './ledgerRules.ts';
+import { SQL_COUNTS_AS_EXPENSE, SQL_COUNTS_AS_INCOME, SQL_COUNTS_AS_REFUND, SQL_IS_INVESTMENT_FLOW } from './ledgerRules.ts';
 
 /** Home-screen money summary, all in exact integer paise. */
 export interface CashFlowSummary {
@@ -82,7 +82,9 @@ export async function getCashFlowSummary(db: IDatabase, scope: Scope, now: Date 
     `SELECT
        SUM(CASE WHEN ${SQL_COUNTS_AS_INCOME} AND transaction_date >= ? AND transaction_date < ? THEN ${PAISE} ELSE 0 END) AS income,
        SUM(CASE WHEN ${SQL_COUNTS_AS_REFUND} AND transaction_date >= ? AND transaction_date < ? THEN ${PAISE} ELSE 0 END) AS refund,
-       SUM(CASE WHEN ${SQL_COUNTS_AS_INCOME} OR ${SQL_COUNTS_AS_REFUND} THEN ${PAISE} WHEN ${SQL_COUNTS_AS_EXPENSE} THEN -${PAISE} ELSE 0 END) AS balance
+       SUM(CASE WHEN ${SQL_COUNTS_AS_INCOME} OR ${SQL_COUNTS_AS_REFUND} THEN ${PAISE} WHEN ${SQL_COUNTS_AS_EXPENSE} THEN -${PAISE}
+                -- Money moved into or out of an investment really left or reached the bank, so the balance follows it.
+                WHEN ${SQL_IS_INVESTMENT_FLOW} THEN (CASE WHEN direction = 'expense' THEN -${PAISE} ELSE ${PAISE} END) ELSE 0 END) AS balance
      FROM transactions
      WHERE deleted_at IS NULL AND ${scopeSql}`,
     start, end, start, end, scope, scope,

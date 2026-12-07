@@ -59,16 +59,16 @@ export function checkInLabel(prefs: CheckInPrefs, canNotify = true): string {
 
 export interface DaySummary { count: number; spentPaise: number }
 
-export interface DayRow { amount_paise: number; direction: string; txn_kind?: string | null; possible_duplicate_of?: string | null }
+export interface DayRow { amount_paise: number; direction: string; txn_kind?: string | null; possible_duplicate_of?: string | null; investment_linked?: number | boolean | null }
 
-/** Same counting rule as every other total: duplicates and own transfers do not count as spending. */
+/** Same counting rule as every other total: duplicates, own transfers and investments do not count as spending. */
 export function summarizeDay(rows: DayRow[]): DaySummary {
   let count = 0;
   let spentPaise = 0;
   for (const row of rows) {
     if (row.possible_duplicate_of) continue;
     count += 1;
-    if (row.direction === 'expense' && (row.txn_kind ?? 'payment') !== 'transfer') spentPaise += row.amount_paise;
+    if (row.direction === 'expense' && (row.txn_kind ?? 'payment') !== 'transfer' && !row.investment_linked) spentPaise += row.amount_paise;
   }
   return { count, spentPaise };
 }
@@ -89,7 +89,7 @@ export async function getDaySummary(db: IDatabase, scope: Scope, now: number = D
   const interval = rangeToIsoInterval(day, day);
   if (!interval) return { count: 0, spentPaise: 0 };
   const rows = await db.getAllAsync<DayRow>(
-    `SELECT amount_paise, direction, txn_kind, possible_duplicate_of FROM transactions
+    `SELECT amount_paise, direction, txn_kind, possible_duplicate_of, id IN (SELECT transaction_id FROM investment_txn_links) AS investment_linked FROM transactions
      WHERE deleted_at IS NULL AND capture_source IN ('sms', 'notification')
        AND (user_id = ? OR (user_id IS NULL AND ? IS NULL))
        AND transaction_date >= ? AND transaction_date <= ?`,

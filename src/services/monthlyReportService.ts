@@ -75,7 +75,7 @@ export interface MonthlyReport {
 interface Row {
   id: string; counterparty: string; description: string | null; category: string; transaction_date: string; direction: string;
   txn_kind: TransactionKind | null; possible_duplicate_of: string | null; reference_id: string | null;
-  amount: number; amount_paise: number | null; verification_status: string | null; created_at: string;
+  amount: number; amount_paise: number | null; verification_status: string | null; created_at: string; investment_linked: number;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -127,7 +127,7 @@ export async function buildMonthlyReport(db: IDatabase, scope: Scope, month: str
   const { start, end } = monthRange(month);
   const rows = await db.getAllAsync<Row>(
     `SELECT id, counterparty, description, category, transaction_date, direction, txn_kind, possible_duplicate_of, reference_id,
-            amount, amount_paise, verification_status, created_at
+            amount, amount_paise, verification_status, created_at, id IN (SELECT transaction_id FROM investment_txn_links) AS investment_linked
      FROM ${SPEND_VIEW}
      WHERE deleted_at IS NULL AND amount_paise > 0 AND (user_id = ? OR (user_id IS NULL AND ? IS NULL)) AND transaction_date >= ? AND transaction_date < ?
      ORDER BY transaction_date ASC, created_at ASC, id ASC`, scope, scope, start, end);
@@ -137,11 +137,11 @@ export async function buildMonthlyReport(db: IDatabase, scope: Scope, month: str
   const expenseInputs: { category: string; paise: number }[] = [];
   const incomeInputs: { category: string; paise: number }[] = [];
   let incomePaise = 0; let expensePaise = 0; let refundPaise = 0;
-  let incomeCount = 0; let expenseCount = 0; let refundCount = 0; let transferCount = 0; let duplicateCount = 0; let unverifiedCount = 0;
+  let incomeCount = 0; let expenseCount = 0; let refundCount = 0; let transferCount = 0; let duplicateCount = 0; let unverifiedCount = 0; let investmentCount = 0;
 
   for (const r of rows) {
     const paise = r.amount_paise ?? Math.round(r.amount * 100);
-    const ledger = { direction: r.direction, txn_kind: r.txn_kind ?? undefined, possible_duplicate_of: r.possible_duplicate_of };
+    const ledger = { direction: r.direction, txn_kind: r.txn_kind ?? undefined, possible_duplicate_of: r.possible_duplicate_of, investment_linked: r.investment_linked };
     const category = r.category?.trim() || 'Uncategorized';
     let kind: ReportRowKind;
     if (countsAsExpense(ledger)) { kind = 'expense'; expensePaise += paise; expenseCount += 1; expenseInputs.push({ category, paise }); }
@@ -149,7 +149,7 @@ export async function buildMonthlyReport(db: IDatabase, scope: Scope, month: str
     else if (countsAsRefund(ledger)) { kind = 'refund'; refundPaise += paise; refundCount += 1; }
     else {
       // Not counted by the ledger. Say why in the notes instead of guessing a classification.
-      if (r.possible_duplicate_of) duplicateCount += 1; else transferCount += 1;
+      if (r.possible_duplicate_of) duplicateCount += 1; else if (r.investment_linked) investmentCount += 1; else transferCount += 1;
       continue;
     }
     if (r.verification_status === 'detected' || r.verification_status === 'needs_review') unverifiedCount += 1;
@@ -172,6 +172,7 @@ export async function buildMonthlyReport(db: IDatabase, scope: Scope, month: str
   const expenseCategories = groupCategories(expenseInputs, colors);
   const incomeCategories = groupCategories(incomeInputs, colors);
   const notes: string[] = [];
+  if (investmentCount) notes.push(`${investmentCount} payment${investmentCount === 1 ? '' : 's'} recorded as investment${investmentCount === 1 ? '' : 's'} ${investmentCount === 1 ? 'is' : 'are'} not counted as income or spending and not listed.`);
   if (transferCount) notes.push(`${transferCount} own transfer${transferCount === 1 ? '' : 's'} between your accounts ${transferCount === 1 ? 'is' : 'are'} not counted as income or spending and not listed.`);
   if (duplicateCount) notes.push(`${duplicateCount} possible duplicate${duplicateCount === 1 ? '' : 's'} ${duplicateCount === 1 ? 'is' : 'are'} left out until you resolve ${duplicateCount === 1 ? 'it' : 'them'} in Velnora.`);
   if (refundCount) notes.push('Refunds and reversals are money back, not income. They are shown separately and included in net cash flow.');

@@ -278,6 +278,7 @@ async function prepare(db: IDatabase, scope: Scope, input: SplitExpenseInput, se
       `SELECT amount_paise, amount, direction FROM transactions WHERE id = ? AND deleted_at IS NULL AND ${scopeWhere()}`, input.transactionId, scope, scope);
     if (!tx) throw new SplitError('That transaction was not found.');
     if (tx.direction !== 'expense') throw new SplitError('Only an expense can be split.');
+    if (await db.getFirstAsync('SELECT 1 AS x FROM investment_txn_links WHERE transaction_id = ?', input.transactionId)) throw new SplitError('This payment is recorded as an investment, so it can’t be split.');
     if ((tx.amount_paise ?? Math.round(tx.amount * 100)) !== input.totalPaise) throw new SplitError('The split total must match the transaction amount.');
     const dup = await db.getFirstAsync<{ id: string }>(`SELECT id FROM split_expenses WHERE transaction_id = ? AND deleted_at IS NULL AND id != ?`, input.transactionId, selfId ?? '');
     if (dup) throw new SplitError('This transaction is already split.');

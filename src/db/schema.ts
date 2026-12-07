@@ -592,6 +592,68 @@ export const MIGRATIONS = [
       CREATE UNIQUE INDEX IF NOT EXISTS uq_investment_plan_open_pause ON investment_plan_pauses(plan_id) WHERE resumed_on IS NULL;
     `,
   },
+  {
+    version: 14,
+    description: 'Investment transactions and their links to ledger rows; credit-card bill marks (local only)',
+    up: `
+      -- Local only: no sync_status, never queued. Confirmed investment events, kept apart from planned reminders.
+      -- amount_paise is positive, except an adjustment, which may be either sign (never zero).
+      -- scheduled_date ties a contribution to one plan date; cost_basis_paise (redemptions only) is what the redeemed
+      -- units cost, so a realized gain or loss is only ever worked out when it is known.
+      -- platform is copied from the plan when recorded, so editing the plan later never rewrites history.
+      CREATE TABLE IF NOT EXISTS investment_transactions (
+        id TEXT PRIMARY KEY,
+        user_id TEXT,
+        plan_id TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK(kind IN ('contribution', 'redemption', 'dividend', 'fee', 'realized_gain', 'realized_loss', 'adjustment')),
+        amount_paise INTEGER NOT NULL CHECK((kind = 'adjustment' AND amount_paise != 0) OR (kind != 'adjustment' AND amount_paise > 0)),
+        occurred_at TEXT NOT NULL,
+        occurred_date TEXT NOT NULL,
+        scheduled_date TEXT,
+        account_id TEXT,
+        platform TEXT NOT NULL,
+        platform_name TEXT,
+        status TEXT NOT NULL CHECK(status IN ('pending', 'completed', 'failed', 'cancelled', 'confirmed')),
+        source TEXT NOT NULL CHECK(source IN ('manual', 'sms', 'statement', 'verified_integration')),
+        cost_basis_paise INTEGER CHECK(cost_basis_paise IS NULL OR (kind = 'redemption' AND cost_basis_paise >= 0)),
+        external_ref TEXT,
+        notes TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        deleted_at TEXT,
+        CHECK(scheduled_date IS NULL OR kind = 'contribution'),
+        FOREIGN KEY (plan_id) REFERENCES investment_plans(id),
+        FOREIGN KEY (account_id) REFERENCES account_profiles(id) ON DELETE SET NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_investment_txn_plan ON investment_transactions(plan_id, occurred_date);
+      CREATE INDEX IF NOT EXISTS idx_investment_txn_user ON investment_transactions(user_id, occurred_date);
+      -- One live contribution per plan date: recording the same SIP twice is refused.
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_investment_txn_schedule ON investment_transactions(plan_id, scheduled_date)
+        WHERE scheduled_date IS NOT NULL AND deleted_at IS NULL AND status IN ('pending', 'completed', 'confirmed');
+
+      -- A bank debit or credit the person confirmed IS an investment contribution or redemption. Linked rows are no longer
+      -- ordinary spending or income (see ledgerRules.ts), so one event is never counted both ways. Both sides are unique.
+      -- The ledger row itself is not changed (it still syncs exactly as before); only this local link knows.
+      CREATE TABLE IF NOT EXISTS investment_txn_links (
+        transaction_id TEXT PRIMARY KEY,
+        investment_txn_id TEXT NOT NULL UNIQUE,
+        user_id TEXT,
+        -- 1: the entry was created from this payment (removing the link removes it); 0: an entry typed earlier was attached.
+        created_entry INTEGER NOT NULL DEFAULT 1 CHECK(created_entry IN (0, 1)),
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (investment_txn_id) REFERENCES investment_transactions(id) ON DELETE CASCADE
+      );
+
+      -- How the person described a ledger row, shown instead of the generic kind. 'card_bill_payment' goes with
+      -- txn_kind 'transfer' (paying the card is repaying a debt, not a second expense).
+      CREATE TABLE IF NOT EXISTS transaction_marks (
+        transaction_id TEXT PRIMARY KEY,
+        user_id TEXT,
+        mark TEXT NOT NULL CHECK(mark IN ('card_bill_payment')),
+        created_at TEXT NOT NULL
+      );
+    `,
+  },
 ];
 
 export const DEFAULT_CATEGORIES = [

@@ -73,6 +73,7 @@ import { CompleteTransactionSheet, ReviewSheet, StatementImportSheet } from './s
 import { AccountsSheet } from './src/screens/AccountsSheet';
 import { InvestmentsPage } from './src/investments/InvestmentsPage';
 import { requestInvestmentAlarmSync } from './src/investments/alarmMirror';
+import { linkedTransactionIds, onInvestmentTxnsChanged } from './src/investments/txnService';
 import { DateField } from './src/ui/CalendarDatePicker';
 import { TimeField } from './src/ui/TimePicker';
 import { ToastHost, notices, showToast } from './src/ui/Toast';
@@ -90,7 +91,7 @@ import { CategoryManager, MerchantNamesManager } from './src/screens/ManageSheet
 type Tab = 'home' | 'transactions' | 'analytics' | 'budgets' | 'people' | 'profile';
 /** Inlined at build time; absent in normal builds, so the timing code is dead code there. */
 const PERF_LOG = process.env.EXPO_PUBLIC_PERF_LOG === '1';
-type Transaction = TransactionEntity & { date: string; referenceId?: string };
+type Transaction = TransactionEntity & { date: string; referenceId?: string; investment_linked?: boolean };
 type Contact = { name: string; received: number; paid: number; count: number };
 
 const DEFAULT_CATEGORIES = ['Food & Dining', 'Groceries', 'Transportation', 'Bills & Utilities', 'Other Expenses'];
@@ -191,6 +192,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
   const [showAliases, setShowAliases] = useState(false);
   const [drillCategory, setDrillCategory] = useState<string | null>(null);
   const [dataTick, setDataTick] = useState(0);
+  const [investLinked, setInvestLinked] = useState<Set<string>>(() => new Set());
   const [showSettings, setShowSettings] = useState(false);
   const [showPrivacy, setShowPrivacy] = useState(false);
   const online = useOnline();
@@ -466,8 +468,14 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
     try { db = getServiceDb(); } catch { return; }
     getCashFlowSummary(db, scope).then((s) => { if (live) setCashFlow(s); }).catch(() => undefined);
     getLedgerHealth(db, scope).then((h) => { if (live) setLedgerHealth(h); }).catch(() => undefined);
+    linkedTransactionIds(db, scope).then((ids) => { if (live) setInvestLinked(ids); }).catch(() => undefined);
     return () => { live = false; };
   }, [dbReady, scope, transactions, dataTick]);
+
+  // Recording a payment as an investment (or undoing it) changes what counts as spending: re-read every total.
+  useEffect(() => onInvestmentTxnsChanged(() => setDataTick((n) => n + 1)), []);
+  // Rows recorded as investments are neither income nor spending in the in-memory views either (see ledgerRules).
+  const homeTransactions = useMemo(() => (investLinked.size ? transactions.map((x) => (investLinked.has(x.id) ? { ...x, investment_linked: true } : x)) : transactions), [transactions, investLinked]);
 
   // A session restored while offline (or one the server could not verify) may hold an expired access token: try the refresh again.
   // Only a 401 ends the session. 400 / 403 / 422 keep it and show "Can't verify your sign-in"; a network failure just waits.
@@ -754,7 +762,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
       {tab === 'home' ? <SyncStatus offline={!!session && sessionStale && !verifyProblem} colors={colors} />
         : session && sessionStale && !verifyProblem ? <Text style={[styles.caption, { color: colors.muted, marginBottom: 12 }]}>Offline · working from local data; sync resumes when you reconnect.</Text> : null}
       <Animated.View style={{ opacity: enter.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1] }), transform: [{ translateX: enter.interpolate({ inputRange: [0, 1], outputRange: [slideDir.current * TAB_ENTER.offsetDp, 0] }) }] }}>
-      {visited.has('home') && <KeepAlive active={tab === 'home'}><HomeScreen scope={scope} onOpen={setOpenTx} transactions={transactions} cashFlow={cashFlow} health={ledgerHealth} onReview={() => setShowReview(true)} colors={colors} dark={dark} onAddExpense={() => openForm('expense')} onViewAll={() => navTo('transactions')} onAnalytics={() => navTo('analytics')}
+      {visited.has('home') && <KeepAlive active={tab === 'home'}><HomeScreen scope={scope} onOpen={setOpenTx} transactions={homeTransactions} cashFlow={cashFlow} health={ledgerHealth} onReview={() => setShowReview(true)} colors={colors} dark={dark} onAddExpense={() => openForm('expense')} onViewAll={() => navTo('transactions')} onAnalytics={() => navTo('analytics')}
         onTransactions={(type) => { navTo('transactions'); setTxPreset(type); }} onQuickAccess={(id) => quickAccess(id)}
           dataTick={dataTick} onSplitDues={openSplitFriends} onPayables={openPayables} /></KeepAlive>}
       {visited.has('transactions') && <KeepAlive active={tab === 'transactions'}><TransactionsView scope={scope} key={`${drillCategory ?? 'all'}-${txPreset}`} transactions={transactions} categories={catViews} colors={colors} loading={txLoading} online={online} onOpen={setOpenTx} onAdd={() => openForm('expense')} initialCategory={drillCategory} initialType={txPreset} /></KeepAlive>}

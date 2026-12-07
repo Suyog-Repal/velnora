@@ -37,9 +37,9 @@ async function setup(scope: string | null = 'u1') {
 
 // ───────────────────────── migration ─────────────────────────
 
-await test('a fresh database is at version 13 with the plan tables, none of them syncable', async () => {
+await test('a fresh database has the plan tables (v13), none of them syncable', async () => {
   const db = await fresh();
-  assert.equal(await getCurrentSchemaVersion(db), 13);
+  assert.ok(await getCurrentSchemaVersion(db) >= 13);
   for (const table of ['investment_plans', 'investment_plan_events', 'investment_plan_pauses']) {
     const cols = (await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${table})`)).map((c) => c.name);
     assert.ok(cols.length > 0, table);
@@ -54,7 +54,7 @@ await test('upgrading a populated v12 database adds the plan tables and keeps ev
   for (const m of MIGRATIONS.filter((x) => x.version <= 12)) { await db.execAsync(m.up); await db.runAsync('INSERT INTO schema_migrations VALUES (?, ?)', m.version, 'x'); }
   await db.runAsync(`INSERT INTO account_profiles (id, user_id, bank_name, last4, status, created_at, updated_at) VALUES ('p1', 'u1', 'SBI', '1234', 'confirmed', 'x', 'x')`);
   await db.runAsync(`INSERT INTO account_balance_snapshots (id, user_id, account_id, amount_paise, captured_at, source, reliable, created_at) VALUES ('s1', 'u1', 'p1', 500, 'x', 'manual', 1, 'x')`);
-  assert.equal(await runMigrations(db), 1);
+  assert.equal(await runMigrations(db), MIGRATIONS.length - 12);
   assert.equal((await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM account_balance_snapshots'))!.n, 1);
   assert.deepEqual(await listPlans(db, 'u1'), []);
 });

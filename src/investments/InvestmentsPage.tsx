@@ -21,6 +21,8 @@ import { investReminders } from '../../sms';
 import { moneyFormatFor } from './alarmMirror';
 import { balanceLineFor, describeCheck, type BalanceLine, type InvestCheckLogEntry } from './reminderStatus';
 import { RemindersSection } from './RemindersSection';
+import { PlanTxnSection, TxnFormSheet, type TxnTarget } from './InvestmentTxnUi';
+import { showToast } from '../ui/Toast';
 import { formatDisplayDate, formatDisplayTime, localYmd, type Ymd } from '../services/dateUtils';
 import { parseMoneyToPaise, paiseToInput } from '../services/splitDraft';
 import { describeSchedule, relativeDayLabel, WEEKDAY_NAMES } from './schedule';
@@ -183,6 +185,8 @@ function PlanDetailSheet({ view, scope, colors, today, onClose, onChanged, onEdi
   const [checks, setChecks] = useState<InvestCheckLogEntry[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [txnTarget, setTxnTarget] = useState<TxnTarget>(null);
+  const [txnKey, setTxnKey] = useState(0);
   const id = view?.plan.id;
   useEffect(() => {
     setError('');
@@ -203,7 +207,7 @@ function PlanDetailSheet({ view, scope, colors, today, onClose, onChanged, onEdi
     { text: 'Delete', style: 'destructive', onPress: () => void run(() => deletePlan(db, scope, p.id), true) },
   ]);
 
-  return <Sheet visible onClose={onClose} title={p.name} colors={colors}
+  return <><Sheet visible onClose={onClose} title={p.name} colors={colors}
     headerAction={view.state !== 'archived' ? <Pressable onPress={() => onEdit(p)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Edit plan"
       style={{ width: 36, height: 36, borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' }}><Pencil color={colors.muted} size={16} /></Pressable> : undefined}>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: space.md }}>
@@ -222,6 +226,8 @@ function PlanDetailSheet({ view, scope, colors, today, onClose, onChanged, onEdi
       <DetailRow label="Reminder" value={CHECK_MODES.find((m) => m.id === p.check_mode)?.label ?? ''} colors={colors} />
       {p.notes ? <Text style={{ color: colors.muted, ...type.body, marginTop: space.md }}>{p.notes}</Text> : null}
     </View>
+
+    <PlanTxnSection view={view} scope={scope} colors={colors} refreshKey={txnKey} today={today} onRecord={setTxnTarget} />
 
     {error ? <Text style={{ color: palette.expenseText, ...type.caption, marginTop: space.md }}>{error}</Text> : null}
     <View style={{ marginTop: space.lg }}>
@@ -242,13 +248,15 @@ function PlanDetailSheet({ view, scope, colors, today, onClose, onChanged, onEdi
     </View> : null}
 
     {events.length ? <View style={{ marginTop: space.xl }}>
-      <Text style={{ color: colors.text, ...type.section, marginBottom: space.sm }}>History</Text>
+      <Text style={{ color: colors.text, ...type.section, marginBottom: space.sm }}>Plan history</Text>
       {events.map((e) => <View key={e.id} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 8 }}>
         <Text style={{ color: colors.text, ...type.body }}>{EVENT_LABEL[e.kind]}</Text>
         <Text style={{ color: colors.muted, ...type.caption }}>{formatDisplayDate(e.effective_date)}</Text>
       </View>)}
     </View> : null}
-  </Sheet>;
+  </Sheet>
+  <TxnFormSheet target={txnTarget} scope={scope} colors={colors} onClose={() => setTxnTarget(null)}
+    onSaved={(message) => { setTxnTarget(null); setTxnKey((k) => k + 1); showToast(message, 'success', 'invest-txn'); }} /></>;
 }
 
 // ───────────────────────── editor ─────────────────────────

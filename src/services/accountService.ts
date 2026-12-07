@@ -5,6 +5,7 @@ import type { IDatabase } from '../db/types.ts';
 import type { Scope } from './categoryService.ts';
 import { bankByKey, resolveBankKey, type BankKey } from './bankRegistry.ts';
 import { latestBalance, notifyAccountDataChanged, type BalanceSnapshot } from './accountBalanceService.ts';
+import { SQL_COUNTS_AS_EXPENSE } from './ledgerRules.ts';
 
 /**
  * Accounts discovered from what messages actually state; no bank connection, and only a suffix is ever stored.
@@ -61,7 +62,7 @@ export async function listAccounts(db: IDatabase, scope: Scope, now = new Date()
   const out: AccountView[] = [];
   for (const row of rows) {
     const stats = await db.getFirstAsync<{ n: number; spent: number | null }>(
-      `SELECT COUNT(*) AS n, SUM(CASE WHEN direction = 'expense' AND COALESCE(txn_kind, 'payment') != 'transfer' AND possible_duplicate_of IS NULL AND transaction_date >= ? AND transaction_date < ? THEN amount_paise ELSE 0 END) AS spent
+      `SELECT COUNT(*) AS n, SUM(CASE WHEN ${SQL_COUNTS_AS_EXPENSE} AND transaction_date >= ? AND transaction_date < ? THEN amount_paise ELSE 0 END) AS spent
        FROM transactions WHERE deleted_at IS NULL AND ${scopeWhere} AND COALESCE(bank_name, '') = ? AND COALESCE(account_last4, '') = ?`,
       start, end, scope, scope, row.bank_name ?? '', row.last4 ?? '',
     );
@@ -160,6 +161,7 @@ export async function mergeAccounts(db: IDatabase, scope: Scope, fromId: string,
       await db.runAsync('UPDATE OR IGNORE account_balance_snapshots SET account_id = ? WHERE account_id = ?', intoId, fromId);
       // Investment plans funded from the merged-away account keep working, funded from the surviving one.
       await db.runAsync('UPDATE investment_plans SET funding_account_id = ? WHERE funding_account_id = ?', intoId, fromId);
+      await db.runAsync('UPDATE investment_transactions SET account_id = ? WHERE account_id = ?', intoId, fromId);
       await db.runAsync('UPDATE account_profiles SET merged_into = ?, updated_at = ? WHERE id = ?', intoId, new Date().toISOString(), fromId);
       await db.execAsync('COMMIT');
     } catch (e) {

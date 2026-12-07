@@ -77,7 +77,23 @@ Use invented plans and small amounts. Nothing here touches the backend: plans, b
 ## What a pass does NOT mean
 
 A notification is only a reminder. Velnora does not make the payment, and nothing is marked paid or completed because a
-reminder was shown (Phase 4 adds the investment transactions themselves).
+reminder was shown. A plan date only reads "Recorded" once you record its contribution (see below).
+
+## Investment transactions and accounting
+
+| # | Step | Expected |
+|---|------|----------|
+| T1 | Plan detail > Record a transaction: a ₹500 contribution, completed | Shows under History; "Total contributed" goes up by ₹500. Home spending does not change. |
+| T2 | Plan dates: tap **Record** on a past date | Form opens with that plan date and the plan amount. Saving makes the date read "Recorded"; recording the same date again is refused. |
+| T3 | Record one as **Failed**, one as **Pending** | Failed is struck through and counts nowhere; pending shows as "₹… pending", not in the total. |
+| T4 | Open a bank debit in Transactions > **Record as investment**, pick the plan | Card reads "Recorded as a contribution to …". Home, Analytics, Budgets, the calendar and the monthly report no longer count it as spending; the recorded balance does not change. |
+| T5 | T4, then **Remove from investments** | It counts as spending again everywhere. |
+| T6 | Record a contribution by hand, then link the matching bank debit (same amount, within 3 days) | The sheet offers "Already recorded by hand?"; matching it leaves one entry, not two. |
+| T7 | A bank credit > Record as investment (redemption), with and without the units' cost | Not income. Without a cost: "Realized gain/loss unknown". With it: the gain or loss. |
+| T8 | A credit-card bill debit > **It's a credit-card bill payment** | Spending drops by the bill amount (purchases counted once). "Not a card bill" restores it. Signed in: the kind change syncs like any edit. |
+| T9 | Try to split a payment recorded as an investment | No "Split this" card; the split is refused. |
+| T10 | Sign out / sign in as another person; guest mode | Each sees only their own investment entries. |
+| T11 | Profile > delete local data | Investment entries and links are removed with the rest. |
 
 ## Known limits
 
@@ -85,5 +101,9 @@ reminder was shown (Phase 4 adds the investment transactions themselves).
 - Some phone makers (Xiaomi, Oppo, Vivo, Realme, OnePlus, Samsung with "Deep sleeping apps") stop background alarms
   until the person allows the app in their battery or auto-start settings. Velnora can only point to the setting.
 - Dates are handed over for about 400 days and refreshed every time the app opens.
+- A smart check still runs on a plan date that was already recorded as paid (the reminder engine doesn't read
+  recorded transactions yet).
+- An entry recorded from a bank payment keeps the amount it had when linked; if the payment is edited later, remove and
+  record it again.
 - If the phone's notifications are off at check time, the check is still logged ("not shown: notifications were off")
   and is not repeated later.
