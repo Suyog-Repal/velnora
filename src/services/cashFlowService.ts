@@ -17,9 +17,13 @@ export interface CashFlowSummary {
   expenseRatioPercent: number | null;
   /** Money returned this month (refunds, reversals). Not income; included in net. */
   monthRefundPaise: number;
+  /** Bank payments recorded as investment contributions this month: shown on their own, never in expenses or net. */
+  monthInvestedPaise: number;
+  /** Bank credits recorded as investment redemptions this month: shown on their own, never in income or net. */
+  monthRedeemedPaise: number;
 }
 
-export const EMPTY_CASH_FLOW: CashFlowSummary = { monthIncomePaise: 0, monthExpensePaise: 0, netPaise: 0, balancePaise: 0, expenseRatioPercent: null, monthRefundPaise: 0 };
+export const EMPTY_CASH_FLOW: CashFlowSummary = { monthIncomePaise: 0, monthExpensePaise: 0, netPaise: 0, balancePaise: 0, expenseRatioPercent: null, monthRefundPaise: 0, monthInvestedPaise: 0, monthRedeemedPaise: 0 };
 
 /** Today's figures and how much of the ledger has been confirmed, so uncertain data is never shown as settled. */
 export interface LedgerHealth {
@@ -78,16 +82,18 @@ export async function getCashFlowSummary(db: IDatabase, scope: Scope, now: Date 
   const { start, end } = monthRange(currentMonth(now));
   const scopeSql = '(user_id = ? OR (user_id IS NULL AND ? IS NULL))';
   // Income, refunds and the running balance are money that actually moved: they read the transactions as the bank saw them.
-  const row = await db.getFirstAsync<{ income: number | null; refund: number | null; balance: number | null }>(
+  const row = await db.getFirstAsync<{ income: number | null; refund: number | null; balance: number | null; invested: number | null; redeemed: number | null }>(
     `SELECT
        SUM(CASE WHEN ${SQL_COUNTS_AS_INCOME} AND transaction_date >= ? AND transaction_date < ? THEN ${PAISE} ELSE 0 END) AS income,
        SUM(CASE WHEN ${SQL_COUNTS_AS_REFUND} AND transaction_date >= ? AND transaction_date < ? THEN ${PAISE} ELSE 0 END) AS refund,
+       SUM(CASE WHEN ${SQL_IS_INVESTMENT_FLOW} AND direction = 'expense' AND transaction_date >= ? AND transaction_date < ? THEN ${PAISE} ELSE 0 END) AS invested,
+       SUM(CASE WHEN ${SQL_IS_INVESTMENT_FLOW} AND direction = 'income' AND transaction_date >= ? AND transaction_date < ? THEN ${PAISE} ELSE 0 END) AS redeemed,
        SUM(CASE WHEN ${SQL_COUNTS_AS_INCOME} OR ${SQL_COUNTS_AS_REFUND} THEN ${PAISE} WHEN ${SQL_COUNTS_AS_EXPENSE} THEN -${PAISE}
                 -- Money moved into or out of an investment really left or reached the bank, so the balance follows it.
                 WHEN ${SQL_IS_INVESTMENT_FLOW} THEN (CASE WHEN direction = 'expense' THEN -${PAISE} ELSE ${PAISE} END) ELSE 0 END) AS balance
      FROM transactions
      WHERE deleted_at IS NULL AND ${scopeSql}`,
-    start, end, start, end, scope, scope,
+    start, end, start, end, start, end, start, end, scope, scope,
   );
   // This month's spending is cash too: the full transaction amounts, the same as Profile and the recorded balance.
   const spend = await db.getFirstAsync<{ expense: number | null }>(
@@ -95,7 +101,7 @@ export async function getCashFlowSummary(db: IDatabase, scope: Scope, now: Date 
      WHERE ${SQL_COUNTS_AS_EXPENSE} AND deleted_at IS NULL AND ${scopeSql} AND transaction_date >= ? AND transaction_date < ?`,
     scope, scope, start, end,
   );
-  return summarize(Number(row?.income ?? 0), Number(spend?.expense ?? 0), Number(row?.balance ?? 0), Number(row?.refund ?? 0));
+  return summarize(Number(row?.income ?? 0), Number(spend?.expense ?? 0), Number(row?.balance ?? 0), Number(row?.refund ?? 0), Number(row?.invested ?? 0), Number(row?.redeemed ?? 0));
 }
 
 /**
@@ -106,7 +112,7 @@ export function profileCashFigures(cashFlow: CashFlowSummary, health: LedgerHeal
   return { spentPaise: cashFlow.monthExpensePaise, transactionCount: health.totalCount };
 }
 
-export function summarize(monthIncomePaise: number, monthExpensePaise: number, balancePaise: number, monthRefundPaise = 0): CashFlowSummary {
+export function summarize(monthIncomePaise: number, monthExpensePaise: number, balancePaise: number, monthRefundPaise = 0, monthInvestedPaise = 0, monthRedeemedPaise = 0): CashFlowSummary {
   return {
     monthIncomePaise,
     monthExpensePaise,
@@ -114,5 +120,7 @@ export function summarize(monthIncomePaise: number, monthExpensePaise: number, b
     balancePaise,
     expenseRatioPercent: monthIncomePaise > 0 ? Math.round((monthExpensePaise * 100) / monthIncomePaise) : null,
     monthRefundPaise,
+    monthInvestedPaise,
+    monthRedeemedPaise,
   };
 }

@@ -110,15 +110,23 @@ reminder was shown. A plan date only reads "Recorded" once you record its contri
 | D9 | Export PDF and CSV for a custom range | Share sheet opens; the file only has entries in that range; PDF says current value "Not available". CSV opens in a spreadsheet with ₹ intact. |
 | D10 | Cancel the share sheet; or make sharing fail | No error for a cancel; on a failure, "Save to device instead" saves the file to a chosen folder. |
 
+## Hardening (sign-in, sync, edits)
+
+| # | Step | Expected |
+|---|------|----------|
+| H1 | Record today's plan date as completed before its reminder time | No balance check or reminder for that date. A failed entry does not stop it. |
+| H2 | Edit the amount or date of a bank payment recorded as an investment, then open Investments | The entry shows the new amount/date. Delete the payment instead: the entry created from it disappears. |
+| H3 | Signed in, record an SMS payment as an investment, let it sync (it may get the server's id) | Still "Recorded as investment" and still not spending after sync and after a restart. |
+| H4 | As a guest: add a plan, link a payment; then sign in and choose to keep guest data | Plans, entries and the bank accounts move to the account; the payment still isn't spending. With only plans (no transactions), the keep-data offer still appears. |
+| H5 | Home with an investment payment this month | Expenses card shows "+ ₹… invested" under it; tapping opens Investments. Net and Expenses don't include it. |
+| H6 | Airplane mode throughout T1–T11 and D1–D10 | Everything works; nothing waits for the network. |
+| H7 | Kill the app and restart after each of the above | Same data, same totals; reminders still armed. |
+
 ## Known limits
 
 - Without exact timing (P3), Android decides when the alarm runs; checks more than 6 hours late are dropped.
 - Some phone makers (Xiaomi, Oppo, Vivo, Realme, OnePlus, Samsung with "Deep sleeping apps") stop background alarms
   until the person allows the app in their battery or auto-start settings. Velnora can only point to the setting.
 - Dates are handed over for about 400 days and refreshed every time the app opens.
-- A smart check still runs on a plan date that was already recorded as paid (the reminder engine doesn't read
-  recorded transactions yet).
-- An entry recorded from a bank payment keeps the amount it had when linked; if the payment is edited later, remove and
-  record it again.
 - If the phone's notifications are off at check time, the check is still logged ("not shown: notifications were off")
   and is not repeated later.

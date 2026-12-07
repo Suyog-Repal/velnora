@@ -116,13 +116,17 @@ function SummaryCard({ title, value, color, Icon, colors, onPress, hint, footer 
   </Pressable>;
 }
 
-export const MonthlySummary = memo(function MonthlySummary({ cashFlow, colors, onIncome, onExpenses, owedBackPaise = 0, onOwedBack }: { cashFlow: CashFlowSummary; colors: Colors; onIncome: () => void; onExpenses: () => void; owedBackPaise?: number; onOwedBack?: () => void }) {
+export const MonthlySummary = memo(function MonthlySummary({ cashFlow, colors, onIncome, onExpenses, owedBackPaise = 0, onOwedBack, onInvestments }: { cashFlow: CashFlowSummary; colors: Colors; onIncome: () => void; onExpenses: () => void; owedBackPaise?: number; onOwedBack?: () => void; onInvestments?: () => void }) {
+  // Money moved into investments is not an expense: it is shown under Expenses, on its own line, so it is not missed.
+  const invested = cashFlow.monthInvestedPaise > 0 && onInvestments ? <Pressable onPress={onInvestments} hitSlop={6} accessibilityRole="button" accessibilityLabel={`${formatMinor(cashFlow.monthInvestedPaise)} moved to investments this month, not counted as expenses. Open Investments`} style={{ marginTop: space.xs }}>
+    <Text style={[type.caption, { color: colors.muted }]} numberOfLines={1}>+ {formatMinor(cashFlow.monthInvestedPaise)} invested</Text>
+  </Pressable> : null;
   return <View style={s.summaryRow}>
     <SummaryCard title="Income" value={formatMinor(cashFlow.monthIncomePaise)} color={palette.accentText} Icon={ArrowDownLeft} colors={colors} onPress={onIncome} hint="Shows your income transactions" />
     <SummaryCard title="Expenses" value={formatMinor(cashFlow.monthExpensePaise)} color={palette.expenseText} Icon={ArrowUpRight} colors={colors} onPress={onExpenses} hint="Shows your expense transactions"
-      footer={owedBackPaise > 0 && onOwedBack ? <Pressable onPress={onOwedBack} hitSlop={6} accessibilityRole="button" accessibilityLabel={`${formatMinor(owedBackPaise)} owed back by friends. Open Friends`} style={{ marginTop: space.sm }}>
+      footer={<>{owedBackPaise > 0 && onOwedBack ? <Pressable onPress={onOwedBack} hitSlop={6} accessibilityRole="button" accessibilityLabel={`${formatMinor(owedBackPaise)} owed back by friends. Open Friends`} style={{ marginTop: space.sm }}>
         <Text style={[type.caption, { color: palette.accentText }]} numberOfLines={1}>{formatMinor(owedBackPaise)} owed back by friends</Text>
-      </Pressable> : null} />
+      </Pressable> : null}{invested}</>} />
   </View>;
 });
 

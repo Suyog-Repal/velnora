@@ -14,6 +14,7 @@
 import type { IDatabase } from '../db/types.ts';
 import type { Scope } from '../services/categoryService.ts';
 import { latestBalance, getStaleHours, onAccountDataChanged } from '../services/accountBalanceService.ts';
+import { onInvestmentTxnsChanged, reconcileLinkedEntries } from './txnService.ts';
 import { accountLabel } from '../services/accountService.ts';
 import { localYmd } from '../services/dateUtils.ts';
 import { CURRENCIES, activeCurrency, type CurrencyInfo } from '../ui/currency.ts';
@@ -54,6 +55,11 @@ export async function buildMirror(db: IDatabase, scope: Scope, now: Date, curren
   const plans: MirrorPlan[] = [];
   const occurrences: RuleOccurrence[] = [];
   const balances: Record<string, RuleBalance> = {};
+  // A plan date already recorded as paid (or pending) needs no balance check or reminder: it is left out, so it is not
+  // part of any requirement either. Failed and cancelled attempts keep the date (the money may still be needed).
+  const recorded = new Set((await db.getAllAsync<{ plan_id: string; scheduled_date: string }>(
+    `SELECT plan_id, scheduled_date FROM investment_transactions WHERE scheduled_date >= ? AND deleted_at IS NULL AND status IN ('pending', 'completed', 'confirmed')
+       AND (user_id = ? OR (user_id IS NULL AND ? IS NULL))`, from, scope, scope)).map((x) => `${x.plan_id}|${x.scheduled_date}`));
   for (const v of views) {
     const p = v.plan;
     const account = v.funding === 'missing' ? null : v.account;
@@ -61,7 +67,7 @@ export async function buildMirror(db: IDatabase, scope: Scope, now: Date, curren
       id: p.id, name: p.name, amountPaise: p.amount_paise, frequency: p.frequency, accountId: account?.id ?? null, accountLabel: account ? accountLabel(account) : '',
       bufferPaise: p.buffer_paise, mode: p.check_mode, platformLabel: platformLabel(p), word: p.investment_type === 'mutual_fund' ? 'SIP' : 'investment', reminderTime: p.reminder_time,
     });
-    for (const date of occurrencesBetween(p, from, to, v.pauses, HORIZON_DAYS + 2)) occurrences.push({ planId: p.id, date });
+    for (const date of occurrencesBetween(p, from, to, v.pauses, HORIZON_DAYS + 2)) if (!recorded.has(`${p.id}|${date}`)) occurrences.push({ planId: p.id, date });
     if (account && !(account.id in balances)) {
       const snap = await latestBalance(db, scope, account.id);
       const at = snap ? Date.parse(snap.captured_at) : NaN;
@@ -106,6 +112,8 @@ export async function syncInvestmentAlarmsNow(scope: Scope, claim: boolean, now 
     if (!claim && port.owner() !== (scope ?? '')) return 'skipped_owner';
     const code = deps.currencyCode ? await deps.currencyCode().catch(() => null) : null;
     const currency = CURRENCIES.find((c) => c.code === code) ?? activeCurrency();
+    // A linked entry whose bank payment was deleted must not keep its plan date marked as recorded.
+    await reconcileLinkedEntries(deps.getDb(), scope, now).catch(() => undefined);
     const mirror = await buildMirror(deps.getDb(), scope, now, currency);
     return (await port.replace(JSON.stringify(mirror))) ? 'synced' : 'failed';
   } catch {
@@ -130,7 +138,8 @@ export function installInvestmentAlarmSync(next: SyncDeps): () => void {
   deps = next;
   const offPlans = onPlansChanged((scope) => requestInvestmentAlarmSync(scope));
   const offAccounts = onAccountDataChanged((scope) => requestInvestmentAlarmSync(scope));
-  return () => { offPlans(); offAccounts(); deps = null; };
+  const offTxns = onInvestmentTxnsChanged((scope) => requestInvestmentAlarmSync(scope));
+  return () => { offPlans(); offAccounts(); offTxns(); deps = null; };
 }
 
 /** For tests: waits for a scheduled hand-over to finish. */

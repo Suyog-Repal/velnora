@@ -731,6 +731,25 @@ export class TransactionRepository {
       if (tables.has('transaction_attachments') && !(canonical && options?.discardCopyAttachments)) {
         await this.db.runAsync('UPDATE transaction_attachments SET transaction_id = ? WHERE transaction_id = ?', canonicalId, localId);
       }
+      // Local-only investment links and card-bill marks follow the payment, so it never starts counting as spending again
+      // because its id changed. If the canonical row already has its own link, the copy's entry was the same payment
+      // recorded twice: an entry created from the copy is removed with its link (one typed by hand stays, unlinked).
+      if (tables.has('investment_txn_links')) {
+        const taken = await this.db.getFirstAsync<{ x: number }>('SELECT 1 AS x FROM investment_txn_links WHERE transaction_id = ?', canonicalId);
+        if (taken) {
+          await this.db.runAsync(
+            `UPDATE investment_transactions SET deleted_at = ?, updated_at = ? WHERE id IN (SELECT investment_txn_id FROM investment_txn_links WHERE transaction_id = ? AND created_entry = 1)`,
+            new Date().toISOString(), new Date().toISOString(), localId,
+          );
+          await this.db.runAsync('DELETE FROM investment_txn_links WHERE transaction_id = ?', localId);
+        } else {
+          await this.db.runAsync('UPDATE investment_txn_links SET transaction_id = ? WHERE transaction_id = ?', canonicalId, localId);
+        }
+      }
+      if (tables.has('transaction_marks')) {
+        await this.db.runAsync('UPDATE OR IGNORE transaction_marks SET transaction_id = ? WHERE transaction_id = ?', canonicalId, localId);
+        await this.db.runAsync('DELETE FROM transaction_marks WHERE transaction_id = ?', localId);
+      }
       await this.db.runAsync('UPDATE transactions SET possible_duplicate_of = ? WHERE possible_duplicate_of = ?', canonicalId, localId);
       await this.db.runAsync('DELETE FROM transactions WHERE id = ?', localId);
       await this.db.execAsync('RELEASE adopt_canonical_id');

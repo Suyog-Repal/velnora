@@ -11,7 +11,7 @@ import { Button, type Colors } from '../ui/common';
 import { showToast } from '../ui/Toast';
 import { getServiceDb, syncPendingTransactions } from '../services/transactionService';
 import { isCardBillPayment, markCardBillPayment, unmarkCardBillPayment } from '../services/cardBillService';
-import { TXN_KIND_LABELS, investmentForLedger, ledgerIneligibility, unlinkLedger, type LedgerInvestment } from '../investments/txnService';
+import { TXN_KIND_LABELS, investmentForLedger, ledgerIneligibility, reconcileLinkedEntries, unlinkLedger, type LedgerInvestment } from '../investments/txnService';
 import { RecordFromLedgerSheet } from '../investments/InvestmentTxnUi';
 import type { Session, TransactionEntity } from '../db/types';
 
@@ -26,6 +26,7 @@ export function LedgerClassifyCard({ tx, split, session, colors, onChanged }: {
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
     const db = getServiceDb();
+    await reconcileLinkedEntries(db, scope).catch(() => undefined);
     const [i, c] = await Promise.all([investmentForLedger(db, scope, tx.id).catch(() => null), isCardBillPayment(db, tx.id).catch(() => false)]);
     setInvest(i); setCardBill(c); setLoaded(true);
   }, [scope, tx.id]);

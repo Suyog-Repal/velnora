@@ -461,3 +461,59 @@ export async function unlinkLedger(db: IDatabase, scope: Scope, transactionId: s
   });
   notify(scope);
 }
+
+// ───────────────────────── keeping links true to the bank record ─────────────────────────
+
+export interface ReconcileResult { updated: number; unlinked: number }
+
+/**
+ * A linked entry follows its bank payment (the bank's record wins). Run before showing investment data:
+ * - the payment's amount or date changed: the entry takes the new amount and date;
+ * - the payment was deleted, marked a duplicate, or turned into something that cannot be an investment (an own
+ *   transfer, a refund, a cash withdrawal, the other direction): the link is removed. An entry created from the payment
+ *   goes with it; one typed by hand earlier stays, as typed.
+ * Idempotent; one database transaction.
+ */
+export async function reconcileLinkedEntries(db: IDatabase, scope: Scope, now = new Date()): Promise<ReconcileResult> {
+  const rows = await db.getAllAsync<{
+    transaction_id: string; investment_txn_id: string; created_entry: number; kind: InvestTxnKind; amount_paise: number; occurred_at: string;
+    t_amount: number | null; t_date: string | null; t_direction: string | null; t_kind: string | null; t_dup: string | null; t_deleted: string | null; t_exists: number | null;
+  }>(
+    `SELECT l.transaction_id, l.investment_txn_id, l.created_entry, e.kind, e.amount_paise, e.occurred_at,
+            t.amount_paise AS t_amount, t.transaction_date AS t_date, t.direction AS t_direction, t.txn_kind AS t_kind,
+            t.possible_duplicate_of AS t_dup, t.deleted_at AS t_deleted, CASE WHEN t.id IS NULL THEN 0 ELSE 1 END AS t_exists
+       FROM investment_txn_links l
+       JOIN investment_transactions e ON e.id = l.investment_txn_id
+       LEFT JOIN transactions t ON t.id = l.transaction_id
+      WHERE e.deleted_at IS NULL AND (l.user_id = ? OR (l.user_id IS NULL AND ? IS NULL))`,
+    scope, scope,
+  );
+  const result: ReconcileResult = { updated: 0, unlinked: 0 };
+  const work: (() => Promise<void>)[] = [];
+  const nowIso = now.toISOString();
+  for (const r of rows) {
+    const expected: InvestTxnKind | null = r.t_direction === 'expense' ? 'contribution' : r.t_direction === 'income' ? 'redemption' : null;
+    const broken = !r.t_exists || !!r.t_deleted || !!r.t_dup || expected !== r.kind
+      || !!ledgerIneligibility({ direction: r.t_direction as 'expense', txn_kind: (r.t_kind ?? undefined) as never, possible_duplicate_of: r.t_dup, deleted_at: r.t_deleted }, false);
+    if (broken) {
+      work.push(async () => {
+        await db.runAsync('DELETE FROM investment_txn_links WHERE transaction_id = ?', r.transaction_id);
+        if (r.created_entry) await db.runAsync('UPDATE investment_transactions SET deleted_at = ?, updated_at = ? WHERE id = ?', nowIso, nowIso, r.investment_txn_id);
+      });
+      result.unlinked += 1;
+      continue;
+    }
+    const at = new Date(r.t_date!);
+    if (r.t_amount !== null && r.t_amount > 0 && !Number.isNaN(at.getTime()) && (r.t_amount !== r.amount_paise || at.toISOString() !== new Date(r.occurred_at).toISOString())) {
+      work.push(async () => {
+        await db.runAsync('UPDATE investment_transactions SET amount_paise = ?, occurred_at = ?, occurred_date = ?, updated_at = ? WHERE id = ?',
+          r.t_amount, at.toISOString(), localYmd(at), nowIso, r.investment_txn_id);
+      });
+      result.updated += 1;
+    }
+  }
+  if (!work.length) return result;
+  await inTransaction(db, async () => { for (const w of work) await w(); });
+  notify(scope);
+  return result;
+}

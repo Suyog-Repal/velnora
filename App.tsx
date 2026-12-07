@@ -74,6 +74,7 @@ import { AccountsSheet } from './src/screens/AccountsSheet';
 import { InvestmentsPage } from './src/investments/InvestmentsPage';
 import { requestInvestmentAlarmSync } from './src/investments/alarmMirror';
 import { linkedTransactionIds, onInvestmentTxnsChanged } from './src/investments/txnService';
+import { countGuestInvestmentData } from './src/investments/guestClaim';
 import { DateField } from './src/ui/CalendarDatePicker';
 import { TimeField } from './src/ui/TimePicker';
 import { ToastHost, notices, showToast } from './src/ui/Toast';
@@ -595,9 +596,10 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
       // Guest data is never attached silently: ask first, and only if there is something to import.
       const guest = await getGuestDataSummary().catch(() => ({ transactionCount: 0, budgetCount: 0, categoryCount: 0, expectedCount: 0 }));
       const guestSplits = await countGuestSplitData(getServiceDb()).catch(() => 0); // friends and split expenses move with the guest data
+      const guestInvest = await countGuestInvestmentData(getServiceDb()).catch(() => 0); // so do investment plans (local only)
       setSession(next); setSessionStale(false); setShowAuth(false); setPassword(''); setConfirmPassword('');
       setGuestMode(false); void setGuestModeChosen(false).catch(() => undefined); // an account session replaces the guest choice
-      if (guest.transactionCount + guest.budgetCount + guest.categoryCount + guest.expectedCount + guestSplits > 0) setImportPrompt({ count: guest.transactionCount }); } catch (caught) { setAuthError(caught instanceof Error ? caught.message : 'Authentication failed. Try again.'); } finally { setAuthBusy(false); }
+      if (guest.transactionCount + guest.budgetCount + guest.categoryCount + guest.expectedCount + guestSplits + guestInvest > 0) setImportPrompt({ count: guest.transactionCount }); } catch (caught) { setAuthError(caught instanceof Error ? caught.message : 'Authentication failed. Try again.'); } finally { setAuthBusy(false); }
   };
   const submitForgot = async () => { setAuthBusy(true); setAuthError(''); try { await requestPasswordReset(email.trim().toLowerCase()); setAuthNotice('Password reset delivery is not configured in this environment.'); } catch (caught) { setAuthError(caught instanceof Error ? caught.message : 'Password reset is unavailable.'); } finally { setAuthBusy(false); } };
 
@@ -857,6 +859,7 @@ function HomeScreen({ scope, onOpen, transactions, cashFlow, health, onReview, c
   const onOpenList = useStableCallback(() => onTransactions('all'));
   const onReviewStable = useStableCallback(onReview);
   const onQuickAccessStable = useStableCallback(onQuickAccess);
+  const onInvestments = useStableCallback(() => onQuickAccess('investments'));
   const dues = useSplitDues(scope, dataTick);
   const payableDues = usePayables(scope, dataTick);
   const onSeePayables = useStableCallback(() => onPayables());
@@ -868,7 +871,7 @@ function HomeScreen({ scope, onOpen, transactions, cashFlow, health, onReview, c
   }, [byId, colors, onOpen]);
   return <>
     <RecordedBalanceCard balancePaise={cashFlow.balancePaise} colors={colors} dark={dark} />
-    <MonthlySummary cashFlow={cashFlow} colors={colors} onIncome={onIncome} onExpenses={onExpenses} owedBackPaise={dues.totals.owed} onOwedBack={onSplitDues} />
+    <MonthlySummary cashFlow={cashFlow} colors={colors} onIncome={onIncome} onExpenses={onExpenses} owedBackPaise={dues.totals.owed} onOwedBack={onSplitDues} onInvestments={onInvestments} />
     <QuickAccessSection colors={colors} onAction={onQuickAccessStable} />
     <SplitDuesCard dues={dues} colors={colors} onOpen={onSplitDues} />
     <YoullPayCard card={payableDues} colors={colors} onSeeAll={onSeePayables} onOpen={onOpenPayable} />

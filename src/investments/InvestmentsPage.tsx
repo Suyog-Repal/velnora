@@ -26,7 +26,7 @@ import { showToast } from '../ui/Toast';
 import { InsightsView } from './InsightsView';
 import { InvestCalendar } from './InvestCalendar';
 import { loadInvestData, type InvestData } from './analytics';
-import { onInvestmentTxnsChanged, summarizeTxns } from './txnService';
+import { onInvestmentTxnsChanged, reconcileLinkedEntries, summarizeTxns } from './txnService';
 import { formatDisplayDate, formatDisplayTime, localYmd, type Ymd } from '../services/dateUtils';
 import { parseMoneyToPaise, paiseToInput } from '../services/splitDraft';
 import { describeSchedule, relativeDayLabel, WEEKDAY_NAMES } from './schedule';
@@ -67,6 +67,8 @@ export function InvestmentsPage({ visible, scope, colors, onClose, onOpenAccount
   const load = useCallback(async () => {
     try {
       const db = getServiceDb();
+      // Linked entries first follow any edit or delete of their bank payment.
+      await reconcileLinkedEntries(db, scope).catch(() => undefined);
       const list = await listPlanViews(db, scope, new Date(), { includeArchived: true });
       const map: Record<string, BalanceSnapshot | null> = {};
       for (const v of list) if (v.account && !(v.account.id in map)) map[v.account.id] = await latestBalance(db, scope, v.account.id);
