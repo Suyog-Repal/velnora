@@ -14,7 +14,7 @@ import type { SmsStagingStore, StagedSms } from '../smsStagingTypes.ts';
 let passed = 0;
 async function test(name: string, fn: () => void | Promise<void>) { await fn(); passed += 1; console.log(`✓ ${name}`); }
 
-const kotlin = (file: string) => readFileSync(new URL(`../../../modules/velnora-sms/android/src/main/java/com/velnora/sms/${file}`, import.meta.url), 'utf8');
+const kotlin = (file: string) => readFileSync(new URL(`../../../modules/velnora-sms/android/src/main/java/com/velnora/sms/${file}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const SQL = Object.fromEntries([...kotlin('VelnoraCaptureLogSql.kt').matchAll(/const val (\w+) = """([\s\S]*?)"""/g)].map((m) => [m[1], m[2]]));
 const RULES = kotlin('VelnoraCaptureRules.kt');
 const constant = (name: string) => Function(`return (${new RegExp(`const val ${name} = ([0-9L *]+)`).exec(RULES)![1].replace(/L/g, '')})`)() as number;
