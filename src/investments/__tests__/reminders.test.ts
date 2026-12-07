@@ -242,16 +242,16 @@ await test('plan cards: balance status for the next date by the alarm\'s own rul
   const views = await listPlanViews(db, 'u1', NOW);
   const va = views.find((v) => v.plan.id === a.id)!;
   const bal = (rupees: number, hoursAgo = 1, reliable: 0 | 1 = 1) => ({ amount_paise: rupees * 100, captured_at: new Date(NOW.getTime() - hoursAgo * 3_600_000).toISOString(), reliable });
-  assert.deepEqual(balanceLineFor(va, views, bal(100), 48, money, NOW), { state: 'low', text: 'Balance ₹100 may be too low · needs ₹550 for 2 plans' });
-  assert.deepEqual(balanceLineFor(va, views, bal(550), 48, money, NOW), { state: 'enough', text: 'Balance ₹550 covers ₹550 for 2 plans' });
+  assert.deepEqual(balanceLineFor(va, views, bal(100), 48, money, NOW), { state: 'low', text: 'Balance ₹100 may be too low · needs ₹550 (₹520 + ₹30 buffer) for 2 plans' });
+  assert.deepEqual(balanceLineFor(va, views, bal(550), 48, money, NOW), { state: 'enough', text: 'Balance ₹550 covers ₹550 (₹520 + ₹30 buffer) for 2 plans' });
   assert.equal(balanceLineFor(va, views, bal(9999, 72), 48, money, NOW)!.state, 'unknown', 'stale: no verdict');
   assert.equal(balanceLineFor(va, views, bal(9999, 1, 0), 48, money, NOW)!.state, 'unknown', 'unreliable: no verdict');
-  assert.deepEqual(balanceLineFor(va, views, null, 48, money, NOW), { state: 'unknown', text: 'Balance not set · needs ₹550 for 2 plans' });
+  assert.deepEqual(balanceLineFor(va, views, null, 48, money, NOW), { state: 'unknown', text: 'Balance not set · needs ₹550 (₹520 + ₹30 buffer) for 2 plans' });
   assert.equal(balanceLineFor(views.find((v) => v.plan.id === r.id)!, views, null, 48, money, NOW)!.state, 'not_checked');
   // Tomorrow only the daily plan is due: no monthly amount.
   const later = new Date(2026, 11, 7, 9, 0);
   const tomorrowViews = await listPlanViews(db, 'u1', later);
-  assert.equal(balanceLineFor(tomorrowViews.find((v) => v.plan.id === a.id)!, tomorrowViews, bal(100), 48, money, later)!.text, 'Balance ₹100 covers ₹50');
+  assert.equal(balanceLineFor(tomorrowViews.find((v) => v.plan.id === a.id)!, tomorrowViews, bal(100), 48, money, later)!.text, 'Balance ₹100 covers ₹50 (₹20 + ₹30 buffer)');
 });
 
 // ───────────────────────── link and Android wiring ─────────────────────────

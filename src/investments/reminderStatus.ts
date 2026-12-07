@@ -79,7 +79,8 @@ export function balanceLineFor(view: PlanView, all: readonly PlanView[], balance
   const at = balance ? Date.parse(balance.captured_at) : NaN;
   const b = balance && Number.isFinite(at) ? { amountPaise: balance.amount_paise, capturedAtMs: at, reliable: balance.reliable === 1 } : null;
   const state = balanceState(b, now.getTime(), staleHours);
-  const need = formatMoney(req.requiredPaise, money);
+  // The buffer is on top of the investment (spec section 5): show the sum, so "needs ₹1,100" is never a mystery.
+  const need = `${formatMoney(req.requiredPaise, money)}${req.bufferPaise > 0 ? ` (${formatMoney(req.investPaise, money)} + ${formatMoney(req.bufferPaise, money)} buffer)` : ''}`;
   const others = req.plans.length > 1 ? ` for ${req.plans.length} plans` : '';
   if (state !== 'fresh') return { state: 'unknown', text: !b ? `Balance not set · needs ${need}${others}` : `Balance not verified · needs ${need}${others}` };
   const word = balance?.estimated ? 'Estimated balance' : 'Balance';
