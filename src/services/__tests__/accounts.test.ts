@@ -14,7 +14,7 @@ import { parseSmsTransaction, type SmsReceivedPayload } from '../../../transacti
 import { BANKS, PICKABLE_BANKS, bankByKey, bankIdentity, bankKeyFromSender, colorFor, monogramFor, resolveBankKey } from '../bankRegistry.ts';
 import {
   DEFAULT_STALE_HOURS, balanceFreshness, balanceHistory, balanceStatus, captureSmsBalance, deleteManualBalance, getStaleHours, latestBalance,
-  parseBalanceInput, recordBalance, relativeAge, setStaleHours, smsBalanceCandidate,
+  parseBalanceInput, recordBalance, relativeAge, smsBalanceCandidate,
 } from '../accountBalanceService.ts';
 import { accountLabel, createAccount, listAccounts, mergeAccounts, recordAccountEvidence, setAccountArchived, updateAccount } from '../accountService.ts';
 import { deleteUserLocalData } from '../localDataService.ts';
@@ -127,13 +127,14 @@ await test('the bundled logo map matches assets/banks exactly and only uses regi
 await test('freshness: missing or unreliable is unknown, older than the threshold is stale, otherwise fresh', () => {
   assert.deepEqual(balanceFreshness(null, NOW), { state: 'unknown', ageMs: null });
   assert.equal(balanceFreshness({ captured_at: hoursAgo(1), reliable: 0 }, NOW).state, 'unknown');
-  assert.equal(balanceFreshness({ captured_at: hoursAgo(47.9), reliable: 1 }, NOW).state, 'fresh');
-  assert.equal(balanceFreshness({ captured_at: hoursAgo(48), reliable: 1 }, NOW).state, 'fresh', 'exactly at the threshold is still current');
-  assert.equal(balanceFreshness({ captured_at: hoursAgo(48.01), reliable: 1 }, NOW).state, 'stale');
+  assert.equal(balanceFreshness({ captured_at: hoursAgo(47.9), reliable: 1 }, NOW, 48).state, 'fresh');
+  assert.equal(balanceFreshness({ captured_at: hoursAgo(48), reliable: 1 }, NOW, 48).state, 'fresh', 'exactly at the threshold is still current');
+  assert.equal(balanceFreshness({ captured_at: hoursAgo(48.01), reliable: 1 }, NOW, 48).state, 'stale');
+  assert.equal(balanceFreshness({ captured_at: hoursAgo(24 * 365), reliable: 1 }, NOW).state, 'fresh', 'by default a year-old balance is still used');
   assert.equal(balanceFreshness({ captured_at: hoursAgo(30), reliable: 1 }, NOW, 24).state, 'stale', 'a custom threshold is honoured');
   assert.equal(balanceFreshness({ captured_at: new Date(NOW.getTime() + 60_000).toISOString(), reliable: 1 }, NOW).ageMs, 0, 'clock drift counts as just taken');
   assert.equal(balanceFreshness({ captured_at: 'garbage', reliable: 1 }, NOW).state, 'unknown');
-  assert.equal(DEFAULT_STALE_HOURS, 48);
+  assert.ok(DEFAULT_STALE_HOURS >= 24 * 365 * 50, 'balances do not go out of date in practice');
 });
 
 await test('wording never calls an old, unverified or missing balance current', () => {
@@ -141,7 +142,8 @@ await test('wording never calls an old, unverified or missing balance current', 
   assert.deepEqual([balanceStatus(null, NOW).state, balanceStatus(null, NOW).badge], ['unknown', 'Not set']);
   assert.equal(balanceStatus(snap(2, 1, 'sms'), NOW).badge, 'Current');
   assert.equal(balanceStatus(snap(2, 1, 'sms'), NOW).detail, 'From bank SMS · 2 h ago');
-  assert.equal(balanceStatus(snap(72, 1), NOW).badge, 'Out of date');
+  assert.equal(balanceStatus(snap(72, 1), NOW, 48).badge, 'Out of date', 'the rule still works with a threshold');
+  assert.equal(balanceStatus(snap(72 * 30, 1), NOW).badge, 'Current', 'by default an old stated balance stays current');
   assert.equal(balanceStatus(snap(1, 0), NOW).badge, 'Not verified');
   assert.deepEqual([relativeAge(null), relativeAge(30_000), relativeAge(12 * 60_000), relativeAge(5 * 3_600_000), relativeAge(24 * 3_600_000), relativeAge(72 * 3_600_000)],
     ['never', 'just now', '12 min ago', '5 h ago', '1 day ago', '3 days ago']);
@@ -184,15 +186,11 @@ await test('only a balance typed by the person can be removed; message balances 
   assert.deepEqual((await balanceHistory(db, null, id)).map((s) => s.id), [sms!.id]);
 });
 
-await test('staleness threshold: default 48 h, configurable within bounds', async () => {
+await test('no staleness setting: a value saved by the old setting is ignored', async () => {
   const db = await fresh();
-  assert.equal(await getStaleHours(db), 48);
-  await setStaleHours(db, 24);
-  assert.equal(await getStaleHours(db), 24);
-  await assert.rejects(setStaleHours(db, 0));
-  await assert.rejects(setStaleHours(db, 1.5));
-  await db.runAsync("UPDATE app_metadata SET value = 'junk' WHERE key = 'balance_stale_hours'");
-  assert.equal(await getStaleHours(db), 48, 'an unreadable value falls back to the default');
+  assert.equal(await getStaleHours(db), DEFAULT_STALE_HOURS);
+  await db.runAsync("INSERT INTO app_metadata (key, value, updated_at) VALUES ('balance_stale_hours', '24', '2026-12-07T00:00:00.000Z')");
+  assert.equal(await getStaleHours(db), DEFAULT_STALE_HOURS);
 });
 
 // ───────────────────────── accounts ─────────────────────────
@@ -311,7 +309,6 @@ await test('accounts and balances never enter the sync queue or the sync vocabul
   const b = await createAccount(db, 'u1', { bankName: 'Saraswat Bank', last4: '1234' });
   await recordBalance(db, 'u1', a, 1000, { now: NOW });
   await updateAccount(db, 'u1', a, { label: 'Main' });
-  await setStaleHours(db, 72);
   await setAccountArchived(db, 'u1', b, true);
   await setAccountArchived(db, 'u1', b, false);
   await mergeAccounts(db, 'u1', b, a);

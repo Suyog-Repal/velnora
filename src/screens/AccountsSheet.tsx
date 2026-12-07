@@ -8,13 +8,12 @@ import { BankLogo } from '../ui/BankLogo';
 import { getServiceDb } from '../services/transactionService';
 import { accountLabel, confirmAccount, createAccount, listAccounts, mergeAccounts, setAccountArchived, updateAccount, type AccountView } from '../services/accountService';
 import {
-  SOURCE_LABELS, balanceHistory, balanceStatus, deleteManualBalance, getStaleHours, parseBalanceInput, recordBalance, relativeAge, setStaleHours,
+  SOURCE_LABELS, balanceHistory, balanceStatus, deleteManualBalance, getStaleHours, parseBalanceInput, recordBalance, relativeAge,
   balanceFreshness, type BalanceSnapshot, type FreshnessState,
 } from '../services/accountBalanceService';
 import { PICKABLE_BANKS, bankIdentity, type BankKey } from '../services/bankRegistry';
 
 type Mode = { kind: 'list' } | { kind: 'add' } | { kind: 'edit'; id: string } | { kind: 'balance'; id: string };
-const STALE_CHOICES = [24, 48, 72, 168];
 
 /**
  * Accounts and balances (Profile > Accounts). Accounts come from bank messages or are added here; balances are only what
@@ -70,7 +69,7 @@ export function AccountsSheet({ visible, scope, colors, onClose, onChanged }: { 
   return <Sheet visible={visible} onClose={onClose} title={title} colors={colors} headerAction={back}
     footer={mode.kind === 'list' ? <>{errorLine}<Button title="Add account" onPress={() => go({ kind: 'add' })} /></> : undefined}>
     {mode.kind === 'list' ? <>
-      <Text style={{ color: colors.muted, marginBottom: space.md, lineHeight: 19 }}>Accounts are found from your bank messages or added here. Velnora never connects to your bank. Balances are only what you enter or what a bank SMS clearly states, and they stay on this phone.</Text>
+      <Text style={{ color: colors.muted, marginBottom: space.md, lineHeight: 19 }}>Accounts are found from your bank messages or added here. Velnora never connects to your bank. A balance starts from what you enter or a bank SMS states, then moves with each payment tagged to that bank. It stays on this phone.</Text>
       {loading ? <Text style={{ color: colors.muted }}>Loading accounts…</Text> : null}
       {!loading && active.length === 0 ? <View style={{ alignItems: 'center', paddingVertical: space.xl }}>
         <BankLogo bankKey="generic" size={52} colors={colors} />
@@ -80,7 +79,6 @@ export function AccountsSheet({ visible, scope, colors, onClose, onChanged }: { 
       {active.map((a) => <AccountRow key={a.id} account={a} staleHours={staleHours} colors={colors} mergeFrom={mergeFrom}
         onBalance={() => go({ kind: 'balance', id: a.id })} onEdit={() => go({ kind: 'edit', id: a.id })} onMerge={() => pressMerge(a)}
         onConfirm={() => void act(() => confirmAccount(getServiceDb(), scope, a.id))} />)}
-      {!loading ? <StaleSetting hours={staleHours} colors={colors} onChange={(h) => void act(() => setStaleHours(getServiceDb(), h))} /> : null}
       {archived.length ? <Pressable onPress={() => { animate(); setShowArchived((v) => !v); }} accessibilityRole="button" style={{ paddingVertical: space.md }}>
         <Text style={{ color: palette.accentText, fontWeight: '700' }}>{showArchived ? 'Hide' : 'Show'} archived ({archived.length})</Text>
       </Pressable> : null}
@@ -145,15 +143,6 @@ function AccountRow({ account: a, staleHours, colors, mergeFrom, onBalance, onEd
       <Chip label={mergeFrom === a.id ? 'Cancel merge' : mergeFrom ? 'Merge into this' : 'Merge'} active={mergeFrom === a.id} colors={colors} onPress={onMerge} />
     </View>
   </View>;
-}
-
-function StaleSetting({ hours, colors, onChange }: { hours: number; colors: Colors; onChange: (h: number) => void }) {
-  const choices = STALE_CHOICES.includes(hours) ? STALE_CHOICES : [...STALE_CHOICES, hours].sort((x, y) => x - y);
-  return <Labeled label="BALANCE STAYS CURRENT FOR" colors={colors} hint="After this, a balance is shown as out of date and is not used to say whether money is enough.">
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-      {choices.map((h) => <Chip key={h} label={h % 24 === 0 ? `${h / 24} day${h === 24 ? '' : 's'}` : `${h} h`} active={h === hours} colors={colors} onPress={() => onChange(h)} />)}
-    </View>
-  </Labeled>;
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();

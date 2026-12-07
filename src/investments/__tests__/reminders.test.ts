@@ -10,7 +10,7 @@ import { NodeSqliteAdapter } from '../../db/__tests__/testAdapter.ts';
 import { runMigrations } from '../../db/migrations.ts';
 import type { IDatabase } from '../../db/types.ts';
 import { createAccount, mergeAccounts, setAccountArchived } from '../../services/accountService.ts';
-import { recordBalance, setStaleHours } from '../../services/accountBalanceService.ts';
+import { DEFAULT_STALE_HOURS, recordBalance } from '../../services/accountBalanceService.ts';
 import { parseReviewLink } from '../../services/reviewLinks.ts';
 import { CURRENCIES } from '../../ui/currency.ts';
 import { buildMirror, flushInvestmentAlarmSync, HORIZON_DAYS, installInvestmentAlarmSync, requestInvestmentAlarmSync, syncInvestmentAlarmsNow, type InvestMirror } from '../alarmMirror.ts';
@@ -93,12 +93,11 @@ await test('a missing funding account is handed over as none; an archived one is
 await test('options, staleness and money format travel with the copy; the guest is owner ""', async () => {
   const { db, sbi } = await setup(null);
   await createPlan(db, null, input(sbi), NOW);
-  await setStaleHours(db, 24);
   await setNotifyPref(db, 'advanceReminder', true);
   await setNotifyPref(db, 'unknownAlert', false);
   const m = await buildMirror(db, null, NOW, CURRENCIES.find((c) => c.code === 'EUR')!);
   assert.equal(m.owner, '');
-  assert.deepEqual(m.prefs, { staleHours: 24, unknownAlert: false, generalReminder: false, advanceReminder: true, money: { symbol: '€', groupSeparator: '.', indianGrouping: false } });
+  assert.deepEqual(m.prefs, { staleHours: DEFAULT_STALE_HOURS, unknownAlert: false, generalReminder: false, advanceReminder: true, money: { symbol: '€', groupSeparator: '.', indianGrouping: false } });
   assert.deepEqual((await buildMirror(db, null, NOW, INR)).prefs.money, { symbol: '₹', groupSeparator: ',', indianGrouping: true });
 });
 

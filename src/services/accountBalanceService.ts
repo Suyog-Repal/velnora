@@ -1,5 +1,4 @@
 import { generateUUID } from '../db/repositories/syncQueueRepository.ts';
-import { MetadataRepository } from '../db/repositories/metadataRepository.ts';
 import { withWriteLock } from '../db/writeLock.ts';
 import type { IDatabase } from '../db/types.ts';
 import type { Scope } from './categoryService.ts';
@@ -34,10 +33,12 @@ export interface BalanceSnapshot {
 export type FreshnessState = 'fresh' | 'stale' | 'unknown';
 export interface Freshness { state: FreshnessState; ageMs: number | null }
 
-export const DEFAULT_STALE_HOURS = 48;
-export const STALE_HOURS_KEY = 'balance_stale_hours';
-export const MIN_STALE_HOURS = 1;
-export const MAX_STALE_HOURS = 24 * 30;
+/**
+ * Balances do not go out of date (the person's choice, 2026-12-08): payments tagged to an account keep its estimate
+ * current, so the "balance stays current for" setting was removed. The freshness rule stays (and takes an explicit
+ * threshold in tests and the native twin); the threshold is simply far away. An unverified balance is still never used.
+ */
+export const DEFAULT_STALE_HOURS = 24 * 365 * 100;
 /** About a trillion rupees: anything larger is a typing or parsing mistake. */
 const MAX_ABS_PAISE = 100_000_000_000_000;
 /** A balance dated further ahead than this is a clock or parsing problem, not a real reading. */
@@ -55,15 +56,9 @@ export function notifyAccountDataChanged(scope: Scope): void {
   for (const l of [...accountListeners]) { try { l(scope); } catch { /* a listener never breaks a save */ } }
 }
 
-export async function getStaleHours(db: IDatabase): Promise<number> {
-  const raw = Number(await new MetadataRepository(db).get(STALE_HOURS_KEY));
-  return Number.isInteger(raw) && raw >= MIN_STALE_HOURS && raw <= MAX_STALE_HOURS ? raw : DEFAULT_STALE_HOURS;
-}
-
-export async function setStaleHours(db: IDatabase, hours: number): Promise<number> {
-  if (!Number.isInteger(hours) || hours < MIN_STALE_HOURS || hours > MAX_STALE_HOURS) throw new Error(`Choose between ${MIN_STALE_HOURS} and ${MAX_STALE_HOURS} hours.`);
-  await new MetadataRepository(db).set(STALE_HOURS_KEY, String(hours));
-  return hours;
+/** The threshold in use. A value saved by the old setting ('balance_stale_hours') is ignored. */
+export async function getStaleHours(_db: IDatabase): Promise<number> {
+  return DEFAULT_STALE_HOURS;
 }
 
 /**

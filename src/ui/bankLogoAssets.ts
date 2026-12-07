@@ -2,4 +2,27 @@
 // Banks missing here show their initials badge (see BankLogo.tsx).
 /* eslint-disable @typescript-eslint/no-require-imports */
 export const BANK_LOGOS: Readonly<Record<string, number>> = {
+  au: require('../../assets/banks/au.png'),
+  axis: require('../../assets/banks/axis.png'),
+  bandhan: require('../../assets/banks/bandhan.png'),
+  bob: require('../../assets/banks/bob.png'),
+  boi: require('../../assets/banks/boi.png'),
+  canara: require('../../assets/banks/canara.png'),
+  central: require('../../assets/banks/central.png'),
+  federal: require('../../assets/banks/federal.png'),
+  hdfc: require('../../assets/banks/hdfc.png'),
+  icici: require('../../assets/banks/icici.png'),
+  idbi: require('../../assets/banks/idbi.png'),
+  idfc: require('../../assets/banks/idfc.png'),
+  indian: require('../../assets/banks/indian.png'),
+  indusind: require('../../assets/banks/indusind.png'),
+  iob: require('../../assets/banks/iob.png'),
+  ippb: require('../../assets/banks/ippb.png'),
+  kotak: require('../../assets/banks/kotak.png'),
+  paytm: require('../../assets/banks/paytm.png'),
+  pnb: require('../../assets/banks/pnb.png'),
+  sbi: require('../../assets/banks/sbi.png'),
+  uco: require('../../assets/banks/uco.png'),
+  union: require('../../assets/banks/union.png'),
+  yes: require('../../assets/banks/yes.png'),
 };

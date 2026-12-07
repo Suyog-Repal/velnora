@@ -19,4 +19,4 @@ app does not see a new file until you run the script. A test fails if the two dr
 A bank with no file shows a coloured initials badge instead, never a broken image. Logos load from the app bundle only,
 never from the network, so they work offline.
 
-Only use logo files you are allowed to use. No logos are bundled yet: every bank currently shows its initials badge.
+Only use logo files you are allowed to use. The current files were cut from a grid image the owner supplied (about 80 px each, upscaled); replace any with a sharper official file of the same name and re-run the script.
