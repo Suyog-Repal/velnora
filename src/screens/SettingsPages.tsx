@@ -1,15 +1,18 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, Share, Text, View } from 'react-native';
+import { Alert, Image, Modal, Pressable, ScrollView, Share, Text, View } from 'react-native';
 import Constants from 'expo-constants';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { palette } from '../../theme';
-import { Bell, Check, Clock, FileText, X } from '../../icons';
+import { Bell, Camera, Check, Clock, FileText, UserRound, X } from '../../icons';
+import { NameSheet } from '../components/NameSheet';
+import { pickProfilePhoto, removeProfilePhoto } from '../services/profilePhoto';
+import { showToast } from '../ui/Toast';
 import { CaptureSourcesSection } from '../components/CaptureSourcesSection';
 import { openAppNotificationSettings } from '../../sms';
 import { currencySymbol, Sheet, type Colors } from '../ui/common';
 import { CURRENCIES } from '../ui/currency';
 import { useCapturePermissions } from '../ui/useCapturePermissions';
-import { ActionRow, Group, Segmented, SwitchRow, Tap, ValueRow, useAnimateNext } from '../ui/rows';
+import { ActionRow, Group, NavRow, Segmented, SwitchRow, Tap, ValueRow, useAnimateNext } from '../ui/rows';
 import { TimePickerModal } from '../ui/TimePicker';
 import { getServiceDb } from '../services/transactionService';
 import { getReviewPref } from '../services/reviewNotifications';
@@ -102,14 +105,46 @@ function SettingsContent({ colors, mode, setMode, accent, setAccent, scope, curr
   </>;
 }
 
-/** Full-screen Settings page: Appearance, Automatic capture, Notifications, General. */
-export function SettingsPage({ visible, onClose, colors, mode, setMode, accent, setAccent, scope, currency, setCurrency }: {
+/** Profile photo (gallery, cropped square, kept on this device) and the name Velnora calls you. */
+function ProfileSettings({ colors, name, onSaveName, photoUri, onPhotoChange }: {
+  colors: Colors; name: string | null; onSaveName: (name: string) => Promise<void>; photoUri: string | null; onPhotoChange: (uri: string | null) => void;
+}) {
+  const [editName, setEditName] = useState(false);
+  const choose = () => {
+    void pickProfilePhoto(getServiceDb()).then((uri) => { if (uri) { onPhotoChange(uri); showToast('Profile photo updated.', 'success', 'profile-photo'); } })
+      .catch((e: unknown) => showToast(e instanceof Error && e.message.startsWith('Allow') ? e.message : 'Could not use that photo. Try another one.', 'warning', 'profile-photo'));
+  };
+  const onPhoto = () => {
+    if (!photoUri) { choose(); return; }
+    Alert.alert('Profile photo', undefined, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Remove photo', style: 'destructive', onPress: () => { void removeProfilePhoto(getServiceDb()).then(() => onPhotoChange(null)).catch(() => undefined); } },
+      { text: 'Choose new photo', onPress: choose },
+    ]);
+  };
+  const photoIcon = photoUri
+    ? <Image source={{ uri: photoUri }} style={{ width: 30, height: 30, borderRadius: 15 }} accessibilityIgnoresInvertColors />
+    : <Camera size={18} color={palette.emerald} />;
+  return <>
+    <Group title="Profile" colors={colors}>
+      <NavRow icon={photoIcon} title="Profile photo" subtitle={photoUri ? 'Change or remove · kept on this phone only' : 'Choose from your gallery and crop'} onPress={onPhoto} colors={colors} />
+      <ValueRow icon={<UserRound size={18} color={palette.emerald} />} title="Name" value={name ?? 'Add'} onPress={() => setEditName(true)} last colors={colors} />
+    </Group>
+    <NameSheet visible={editName} colors={colors} initial={name} title="Your name" skipLabel="Cancel"
+      onSave={async (n) => { await onSaveName(n); setEditName(false); }} onClose={() => setEditName(false)} />
+  </>;
+}
+
+/** Full-screen Settings page: Profile, Appearance, Automatic capture, Notifications, General. */
+export function SettingsPage({ visible, onClose, colors, mode, setMode, accent, setAccent, scope, currency, setCurrency, name, onSaveName, photoUri, onPhotoChange }: {
   visible: boolean; onClose: () => void; colors: Colors; mode: ThemeMode; setMode: (m: ThemeMode) => void; accent: AccentId; setAccent: (a: AccentId) => void;
   /** Signed-in user id, or null for guest data (scopes the review-reminder pass). */
   scope: string | null; currency: string; setCurrency: (c: string) => void;
+  name: string | null; onSaveName: (name: string) => Promise<void>; photoUri: string | null; onPhotoChange: (uri: string | null) => void;
 }) {
   const [showCurrency, setShowCurrency] = useState(false);
   return <FullPage visible={visible} onClose={onClose} colors={colors} title="Settings" closeLabel="Close settings">
+    <Reveal index={0}><ProfileSettings colors={colors} name={name} onSaveName={onSaveName} photoUri={photoUri} onPhotoChange={onPhotoChange} /></Reveal>
     <SettingsContent colors={colors} mode={mode} setMode={setMode} accent={accent} setAccent={setAccent} scope={scope} currency={currency} openCurrency={() => setShowCurrency(true)} />
     <CurrencySheet visible={showCurrency} onClose={() => setShowCurrency(false)} colors={colors} code={currency} setCode={setCurrency} />
   </FullPage>;

@@ -14,6 +14,7 @@ import { SELF } from '../services/splitMath';
 import { SplitReentryRequired, contactLabels, createSplitExpense, deleteSplitExpense, getSplitForTransaction, listContacts, updateSplitExpense, type SplitExpense, type SplitExpenseInput } from '../services/splitService';
 import { SplitSheet } from './SplitEditor';
 import { LedgerClassifyCard } from './LedgerClassifyCard';
+import { AccountPicker } from '../ui/AccountPicker';
 import { linkedTransactionIds } from '../investments/txnService';
 import { rememberAlias } from '../services/merchantAliasService';
 import { removeReceipt } from '../services/receiptService';
@@ -353,10 +354,10 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
     <Labeled label="COUNTS AS" colors={colors} hint={kind === 'transfer' ? 'Left out of income and expenses.' : kind === 'refund' || kind === 'reversal' ? 'Money back: not counted as income.' : undefined}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>{(Object.keys(KIND_LABELS) as TransactionKind[]).map((k) => <Chip key={k} label={KIND_LABELS[k]} active={kind === k} onPress={() => setKind(k)} colors={colors} />)}</ScrollView>
     </Labeled>
-    <View style={{ flexDirection: 'row', gap: 10 }}>
-      <View style={{ flex: 2 }}><Labeled label="BANK" colors={colors}><Input colors={colors} value={bank} onChangeText={setBank} placeholder="Unknown" maxLength={60} accessibilityLabel="Bank" /></Labeled></View>
-      <View style={{ flex: 1 }}><Labeled label="LAST 4" colors={colors}><Input colors={colors} value={last4} onChangeText={setLast4} placeholder="Unknown" keyboardType="number-pad" maxLength={4} accessibilityLabel="Account last 4 digits" /></Labeled></View>
-    </View>
+    <Labeled label={direction === 'income' ? 'RECEIVED IN' : 'PAID FROM'} colors={colors} hint="The account's estimated balance follows this payment.">
+      <AccountPicker scope={t.user_id ?? null} value={{ bank_name: bank.trim() || null, account_last4: last4.trim() || null }} noneLabel="Cash / other" colors={colors}
+        onChange={(v) => { setBank(v?.bank_name ?? ''); setLast4(v?.account_last4 ?? ''); }} />
+    </Labeled>
     {t.payment_app ? <Text style={{ color: colors.muted, marginBottom: 14 }}>Seen in {t.payment_app}. The app does not show which bank paid.</Text> : null}
     <Labeled label="PAYMENT METHOD (OPTIONAL)" colors={colors}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>{PAYMENT_METHODS.map((m) => <Chip key={m} label={m} active={payment === m} onPress={() => setPayment(payment === m ? null : m)} colors={colors} />)}</ScrollView>

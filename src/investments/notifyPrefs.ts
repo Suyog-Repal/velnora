@@ -10,11 +10,11 @@ export interface InvestNotifyPrefs {
   unknownAlert: boolean;
   /** Smart plans: a plain reminder on the day even when the balance is enough (off: silence when it is enough). */
   generalReminder: boolean;
-  /** Every plan: the same check the day before, at the same time, so there is time to add money. */
+  /** Every plan: the same check the day before, at the same time, so there is time to add money. On unless switched off. */
   advanceReminder: boolean;
 }
 
-export const DEFAULT_NOTIFY_PREFS: InvestNotifyPrefs = { unknownAlert: true, generalReminder: false, advanceReminder: false };
+export const DEFAULT_NOTIFY_PREFS: InvestNotifyPrefs = { unknownAlert: true, generalReminder: false, advanceReminder: true };
 const KEYS: Record<keyof InvestNotifyPrefs, string> = {
   unknownAlert: 'invest_notify_unknown', generalReminder: 'invest_notify_general', advanceReminder: 'invest_notify_advance',
 };

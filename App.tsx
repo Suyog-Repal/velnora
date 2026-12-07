@@ -52,6 +52,7 @@ import { expoReceiptFs, expoReceiptUploader } from './src/services/receiptFiles'
 import { commitAttachmentChanges, syncDeletedAttachments, uploadPendingAttachments } from './src/services/attachmentService';
 import { expoAttachmentApi, expoAttachmentFs } from './src/services/attachmentFiles';
 import { AttachmentSection, EMPTY_DRAFT, draftChanges, type AttachmentDraft } from './src/components/AttachmentSection';
+import { AccountPicker, type AccountChoice } from './src/ui/AccountPicker';
 import { setSyncSessionRefresher, startSyncEngine, stopSyncEngine, triggerSync } from './src/services/syncEngine';
 import { createSessionRefresher } from './src/services/sessionRefresh';
 import { API_URL } from './auth';
@@ -65,6 +66,7 @@ import { Splash } from './src/ui/Splash';
 import { WelcomeScreen } from './src/screens/WelcomeScreen';
 import { WelcomeName } from './src/screens/WelcomeName';
 import { NameSheet } from './src/components/NameSheet';
+import { getProfilePhoto } from './src/services/profilePhoto';
 import { firstName, getDisplayName, initialOf, markNamePrompted, resolveDisplayName, setDisplayName, shouldPromptForName } from './src/services/profileService';
 import { VelnoraLogo } from './src/ui/VelnoraLogo';
 import { PermissionSetup } from './src/components/PermissionSetup';
@@ -143,6 +145,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
   const [direction, setDirection] = useState<Direction>('expense');
   const [amount, setAmount] = useState('');
   const [counterparty, setCounterparty] = useState('');
+  const [txAccount, setTxAccount] = useState<AccountChoice | null>(null);
   const [category, setCategory] = useState(DEFAULT_CATEGORIES[0]);
   const [formError, setFormError] = useState('');
   const [attachDraft, setAttachDraft] = useState<AttachmentDraft>(EMPTY_DRAFT);
@@ -166,10 +169,11 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
   // Name set on this device (local SQLite, never sent to the server). The one-time prompt is for existing guests without a name.
   const [localName, setLocalName] = useState<string | null>(null);
   const [namePromptDue, setNamePromptDue] = useState(false);
-  const [editingName, setEditingName] = useState(false);
+  const [photoUri, setPhotoUri] = useState<string | null>(null);
   const shownName = resolveDisplayName(localName, session?.user.full_name);
   const [showAuth, setShowAuth] = useState(false);
   const [dbReady, setDbReady] = useState(false);
+  useEffect(() => { if (dbReady) void getProfilePhoto(getServiceDb()).then(setPhotoUri).catch(() => undefined); }, [dbReady]);
   useEffect(() => { if (authReady && dbReady) onReady(); }, [authReady, dbReady]); // eslint-disable-line react-hooks/exhaustive-deps
   // Sync, SMS parsing and network calls wait until the first frame is on screen (the splash has finished); launch never waits for them.
   const settledResolve = useRef<() => void>(() => undefined);
@@ -661,6 +665,8 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
         source: 'manual',
         ...(receiptRef ? { reference_id: receiptRef } : {}),
         ...(when ? { transaction_date: when } : {}),
+        // The bank it came from or went to: the account's estimated balance follows it.
+        ...(txAccount ? { bank_name: txAccount.bank_name, account_last4: txAccount.account_last4 } : {}),
       }, session);
       notices.localSave(savedDirection, !!session);
       if (splitEval?.input) {
@@ -693,6 +699,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
       setDataTick((n) => n + 1); // refresh analytics, budgets and the cash-flow summary
       setAmount('');
       setCounterparty('');
+      setTxAccount(null);
       closeForm();
     } catch (err) {
       console.error('Failed to record transaction in local SQLite database:', err);
@@ -715,7 +722,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
     const db = getServiceDb();
     if (!(await setDisplayName(db, name))) throw new Error('Invalid name');
     await markNamePrompted(db).catch(() => undefined);
-    setLocalName(await getDisplayName(db)); setNamePromptDue(false); setEditingName(false);
+    setLocalName(await getDisplayName(db)); setNamePromptDue(false);
   };
   const dismissNamePrompt = () => { setNamePromptDue(false); void markNamePrompted(getServiceDb()).catch(() => undefined); };
   const confirmImport = async () => {
@@ -753,10 +760,10 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
   if (!authReady || !dbReady) return <AuthLoading colors={colors} />;
   if (!session && !inGuest) return <AuthScreens onGuest={continueAsGuest} screen={authScreen} setScreen={setAuthScreen} fullName={fullName} setFullName={setFullName} email={email} setEmail={setEmail} password={password} setPassword={setPassword} confirmPassword={confirmPassword} setConfirmPassword={setConfirmPassword} showPassword={showPassword} setShowPassword={setShowPassword} termsAccepted={termsAccepted} setTermsAccepted={setTermsAccepted} busy={authBusy} error={authError} notice={authNotice} onSubmit={submitAuth} onForgot={submitForgot} colors={colors} />;
 
-  return <SafeAreaView edges={['top', 'left', 'right']} style={[styles.safe, { backgroundColor: colors.canvas }]}><StatusBar style={dark ? 'light' : 'dark'} /><NameSheet visible={namePromptDue && inGuest && settled && !editingName} colors={colors} onSave={saveName} onClose={dismissNamePrompt} /><NameSheet visible={editingName} colors={colors} initial={shownName} title="Your name" skipLabel="Cancel" onSave={saveName} onClose={() => setEditingName(false)} /><View style={styles.shell}>
+  return <SafeAreaView edges={['top', 'left', 'right']} style={[styles.safe, { backgroundColor: colors.canvas }]}><StatusBar style={dark ? 'light' : 'dark'} /><NameSheet visible={namePromptDue && inGuest && settled} colors={colors} onSave={saveName} onClose={dismissNamePrompt} /><View style={styles.shell}>
     <ScrollView ref={scrollRef} onScroll={(e) => { const n = e.nativeEvent; scrollY.current[tab] = n.contentOffset.y; if (n.contentSize.height - (n.contentOffset.y + n.layoutMeasurement.height) < 1200) notifyNearEnd(); }} scrollEventThrottle={64} keyboardDismissMode="on-drag"
       contentContainerStyle={[styles.content, narrow && { padding: 16 }, { paddingBottom: keyboard ? keyboard + 24 : layout.navHeight + insets.bottom + 54 + 40 }]} keyboardShouldPersistTaps="handled"><View ref={contentRef} collapsable={false}>
-      {tab === 'home' ? <HomeHeader greeting={`${greeting}${firstName(shownName) ? `, ${firstName(shownName)}` : ''}`} initial={initialOf(shownName)} reviewCount={ledgerHealth.needsReviewCount} colors={colors} dark={dark} onProfile={() => navTo('profile')} onSearch={() => navTo('transactions')} onNotifications={() => setShowReview(true)} />
+      {tab === 'home' ? <HomeHeader greeting={`${greeting}${firstName(shownName) ? `, ${firstName(shownName)}` : ''}`} initial={initialOf(shownName)} photoUri={photoUri} reviewCount={ledgerHealth.needsReviewCount} colors={colors} dark={dark} onProfile={() => navTo('profile')} onSearch={() => navTo('transactions')} onNotifications={() => setShowReview(true)} />
       : <View style={styles.header}><View><Text style={[styles.overline, { color: palette.accentText }]}>VELNORA</Text><Text style={[styles.title, { color: colors.text }]}>{tab.charAt(0).toUpperCase() + tab.slice(1)}</Text></View><Pressable style={[styles.iconButton, { backgroundColor: colors.card, borderColor: colors.border }]} onPress={() => changeTab('profile')}><Text style={[styles.avatarText, { color: colors.text }]}>{initialOf(shownName)}</Text></Pressable></View>}
       {!session && <Text style={[styles.caption, { color: colors.muted, marginBottom: 12 }]}>Stored on this device only</Text>}
       {importNotice ? <Text style={styles.noticeText}>{importNotice}</Text> : null}
@@ -772,7 +779,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
       {visited.has('budgets') && <KeepAlive active={tab === 'budgets'}><BudgetsView scope={scope} categories={catViews} colors={colors} refreshKey={dataTick} /></KeepAlive>}
             {visited.has('people') && <KeepAlive active={tab === 'people'}><PeopleView key={`${peoplePreset}:${payTarget?.nonce ?? 0}`} initialTab={peoplePreset} initialFilter={payTarget ? 'pay' : undefined} initialExpectedId={payTarget?.itemId} transactions={transactions} categories={catViews} session={session} colors={colors} refreshKey={dataTick} onOpenTx={setOpenTx} onChanged={() => void reloadData()} onAddTransaction={() => openForm('expense')}
               onAddSplit={(g) => { openForm('expense'); split.reset(g ? setGroup({ ...emptyDraft(), enabled: true }, g.id, g.memberIds) : { ...emptyDraft(), enabled: true }); }} /></KeepAlive>}
-      {visited.has('profile') && <KeepAlive active={tab === 'profile'}><ProfileView session={session} displayName={shownName} onEditName={() => setEditingName(true)} colors={colors} transactions={transactions} cashFlow={cashFlow} health={ledgerHealth} online={online} onOpenSettings={() => setShowSettings(true)} onOpenPrivacy={() => setShowPrivacy(true)}
+      {visited.has('profile') && <KeepAlive active={tab === 'profile'}><ProfileView session={session} displayName={shownName} photoUri={photoUri} colors={colors} transactions={transactions} cashFlow={cashFlow} health={ledgerHealth} online={online} onOpenSettings={() => setShowSettings(true)} onOpenPrivacy={() => setShowPrivacy(true)}
         onOpenCategories={() => setShowCats(true)} onOpenAliases={() => setShowAliases(true)} reviewCount={ledgerHealth.needsReviewCount} onOpenReview={() => setShowReview(true)} onOpenAccounts={() => setShowAccounts(true)} onOpenInvestments={() => setShowInvestments(true)} onOpenImport={() => setShowImport('csv')} onOpenImportPdf={() => setShowImport('pdf')} onSignIn={() => openAuth('signin')} onCreate={() => openAuth('signup')}
         onLogout={async () => { if (!session) return; await clearReviewNotifications(getServiceDb(), session.user.id).catch(() => undefined); await logout(session); setSession(null); setSessionStale(false); setTransactions([]); setAuthScreen('welcome'); setShowAuth(true); }} /></KeepAlive>}
       </Animated.View>
@@ -826,6 +833,8 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
     <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingRight: 8 }}>
       {formCategories.map((item) => <Chip key={item} label={item} active={category.toLowerCase() === item.toLowerCase()} color={catViews.find((c) => c.type === direction && c.name === item)?.color} onPress={() => { setCategory(item); setCategoryTouched(true); }} colors={colors} />)}
     </ScrollView>
+    <Text style={[styles.label, { color: colors.muted }]}>{direction === 'income' ? 'RECEIVED IN' : 'PAID FROM'}</Text>
+    <AccountPicker scope={scope} value={txAccount} onChange={setTxAccount} colors={colors} noneLabel="Cash / other" />
     {direction === 'expense' ? <SplitSection split={split} totalPaise={parseMoneyToPaise(amount)} colors={colors} /> : null}
     <AttachmentSection draft={attachDraft} onChange={setAttachDraft} colors={colors} signedIn={!!session} receipt={{
       session, categories: catViews,
@@ -843,7 +852,8 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
     }} />
   </Sheet>
   <TransactionSheet key={openTx?.id ?? 'none'} tx={openTx} initialMode={openTxMode} session={session} categories={catViews} colors={colors} onClose={() => setOpenTx(null)} onChanged={() => void reloadData()} />
-  <SettingsPage visible={showSettings} onClose={() => setShowSettings(false)} colors={colors} mode={mode} setMode={setMode} accent={accent} setAccent={setAccent} scope={scope} currency={currency} setCurrency={setCurrency} />
+  <SettingsPage visible={showSettings} onClose={() => setShowSettings(false)} colors={colors} mode={mode} setMode={setMode} accent={accent} setAccent={setAccent} scope={scope} currency={currency} setCurrency={setCurrency}
+    name={shownName} onSaveName={saveName} photoUri={photoUri} onPhotoChange={setPhotoUri} />
   <PrivacyPage visible={showPrivacy && !!session} onClose={() => setShowPrivacy(false)} colors={colors}
     deleteSection={session ? <LocalDataSection userId={session.user.id} colors={colors} onDeleted={() => { setTransactions([]); setSmsStatusTick((n) => n + 1); }} /> : null}
     smsSection={session ? <SmsStagingStatusSection userId={session.user.id} colors={colors} refreshKey={smsStatusTick} /> : null} />

@@ -13,7 +13,7 @@
  */
 import type { IDatabase } from '../db/types.ts';
 import type { Scope } from '../services/categoryService.ts';
-import { latestBalance, getStaleHours, onAccountDataChanged } from '../services/accountBalanceService.ts';
+import { currentBalance, getStaleHours, onAccountDataChanged } from '../services/accountBalanceService.ts';
 import { onInvestmentTxnsChanged, reconcileLinkedEntries } from './txnService.ts';
 import { accountLabel } from '../services/accountService.ts';
 import { localYmd } from '../services/dateUtils.ts';
@@ -69,9 +69,9 @@ export async function buildMirror(db: IDatabase, scope: Scope, now: Date, curren
     });
     for (const date of occurrencesBetween(p, from, to, v.pauses, HORIZON_DAYS + 2)) if (!recorded.has(`${p.id}|${date}`)) occurrences.push({ planId: p.id, date });
     if (account && !(account.id in balances)) {
-      const snap = await latestBalance(db, scope, account.id);
+      const snap = await currentBalance(db, scope, account.id, now);
       const at = snap ? Date.parse(snap.captured_at) : NaN;
-      if (snap && Number.isFinite(at)) balances[account.id] = { amountPaise: snap.amount_paise, capturedAtMs: at, reliable: snap.reliable === 1 };
+      if (snap && Number.isFinite(at)) balances[account.id] = { amountPaise: snap.amount_paise, capturedAtMs: at, reliable: snap.reliable === 1, ...(snap.estimated ? { estimated: true } : {}) };
     }
   }
   const notify = await getNotifyPrefs(db);

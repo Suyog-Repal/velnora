@@ -6,11 +6,14 @@ import type { Scope } from './categoryService.ts';
 import { parseMoneyToPaise } from './splitDraft.ts';
 
 /**
- * Account balances, local only (never queued for sync). A balance is only ever what someone or something stated: typed
- * in by the person, read from a bank SMS that clearly gave the available balance, or (later) a verified integration.
- * It is never worked out from transactions, because Velnora never sees every transaction or an opening balance.
+ * Account balances, local only (never queued for sync). A stored balance is only ever what someone or something stated:
+ * typed in by the person, read from a bank SMS that clearly gave the available balance, or (later) a verified integration.
  *
- * The newest snapshot is "the" balance. Whether it can be relied on is a separate question (balanceFreshness): an old or
+ * What is shown and checked (currentBalance) is the newest stated balance moved by the payments tagged to that account
+ * since it was true: an ESTIMATE, labelled as one, because Velnora may not see every payment. The person chose this
+ * (a deliberate departure from spec section 4); a newly stated balance always replaces the estimate.
+ *
+ * The newest snapshot is the starting point. Whether it can be relied on is a separate question (balanceFreshness): an old or
  * unreliable one is "unknown", and unknown must never be presented as sufficient or insufficient.
  */
 export type BalanceSource = 'manual' | 'sms' | 'verified_integration';
@@ -108,13 +111,14 @@ export interface BalanceStatus {
 /**
  * How a balance is described on screen. Wording never calls an old, unreliable or missing balance "current".
  */
-export function balanceStatus(snapshot: BalanceSnapshot | null, now: Date, staleHours = DEFAULT_STALE_HOURS): BalanceStatus {
+export function balanceStatus(snapshot: (BalanceSnapshot & Partial<Pick<BalanceView, 'estimated' | 'changes'>>) | null, now: Date, staleHours = DEFAULT_STALE_HOURS): BalanceStatus {
   const f = balanceFreshness(snapshot, now, staleHours);
   if (!snapshot) return { state: 'unknown', badge: 'Not set', detail: 'Add the balance so Velnora can check it before payments.' };
-  const source = SOURCE_LABELS[snapshot.source];
+  const n = snapshot.changes ?? 0;
+  const source = snapshot.estimated ? `${SOURCE_LABELS[snapshot.source]}, then ${n} payment${n === 1 ? '' : 's'}` : SOURCE_LABELS[snapshot.source];
   if (!snapshot.reliable) return { state: 'unknown', badge: 'Not verified', detail: `${source} · ${relativeAge(f.ageMs)} · not used for balance checks` };
   if (f.state === 'stale') return { state: 'stale', badge: 'Out of date', detail: `${source} · ${relativeAge(f.ageMs)} · update it to use balance checks` };
-  return { state: 'fresh', badge: 'Current', detail: `${source} · ${relativeAge(f.ageMs)}` };
+  return { state: 'fresh', badge: snapshot.estimated ? 'Estimated' : 'Current', detail: `${source} · ${relativeAge(f.ageMs)}` };
 }
 
 async function activeAccount(db: IDatabase, scope: Scope, accountId: string): Promise<{ id: string } | null> {
@@ -158,6 +162,45 @@ export async function latestBalance(db: IDatabase, scope: Scope, accountId: stri
     `SELECT * FROM account_balance_snapshots WHERE account_id = ? AND ${scopeWhere} ORDER BY captured_at DESC, created_at DESC LIMIT 1`,
     accountId, scope, scope,
   );
+}
+
+/** A balance as shown and checked: the newest stated one, moved by the payments tagged to the account since. */
+export interface BalanceView extends BalanceSnapshot {
+  /** True when payments since the stated balance moved it: the amount is Velnora's estimate. */
+  estimated: boolean;
+  /** The stated balance it started from, and when that was true. */
+  stated_paise: number;
+  stated_at: string;
+  /** Payments counted since the stated balance. */
+  changes: number;
+}
+
+/**
+ * The newest stated balance plus money in and minus money out on this account (matched by bank and last 4 digits, the
+ * same rule the account list uses) dated after it. Every kind counts, because each moved money in the bank: payments,
+ * refunds, transfers, card bills, investments. Not counted: deleted rows, possible duplicates (until resolved), and the
+ * payment whose SMS stated the balance (already in it). captured_at becomes the newest of the two, so a recent tagged
+ * payment keeps the estimate fresh. Null when no balance was ever stated.
+ */
+export async function currentBalance(db: IDatabase, scope: Scope, accountId: string, now = new Date()): Promise<BalanceView | null> {
+  const base = await latestBalance(db, scope, accountId);
+  if (!base) return null;
+  const plain: BalanceView = { ...base, estimated: false, stated_paise: base.amount_paise, stated_at: base.captured_at, changes: 0 };
+  const account = await db.getFirstAsync<{ bank_name: string | null; last4: string | null }>('SELECT bank_name, last4 FROM account_profiles WHERE id = ?', accountId);
+  if (!account) return plain;
+  const statedBy = base.source_ref?.startsWith('txn:') ? base.source_ref.slice(4) : '';
+  const row = await db.getFirstAsync<{ n: number; delta: number | null; last: string | null }>(
+    `SELECT COUNT(*) AS n, SUM(CASE WHEN direction = 'income' THEN amount_paise ELSE -amount_paise END) AS delta, MAX(transaction_date) AS last
+     FROM transactions
+     WHERE deleted_at IS NULL AND possible_duplicate_of IS NULL AND ${scopeWhere}
+       AND COALESCE(bank_name, '') = ? AND COALESCE(account_last4, '') = ? AND transaction_date > ? AND id <> ?`,
+    scope, scope, account.bank_name ?? '', account.last4 ?? '', base.captured_at, statedBy,
+  );
+  const n = row?.n ?? 0;
+  if (n === 0) return plain;
+  const lastMs = Math.min(Date.parse(row?.last ?? ''), now.getTime());
+  const asOf = Number.isFinite(lastMs) && lastMs > Date.parse(base.captured_at) ? new Date(lastMs).toISOString() : base.captured_at;
+  return { ...plain, amount_paise: base.amount_paise + Number(row?.delta ?? 0), captured_at: asOf, estimated: true, changes: n };
 }
 
 export async function balanceHistory(db: IDatabase, scope: Scope, accountId: string, limit = 20): Promise<BalanceSnapshot[]> {

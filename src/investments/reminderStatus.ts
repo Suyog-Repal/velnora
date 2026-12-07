@@ -63,7 +63,7 @@ export interface BalanceLine { state: BalanceLineState; text: string }
  * The balance status for a plan's next date, by the same rules the alarm uses: everything due from that account that
  * day plus the largest buffer. Only smart plans get a verdict; nothing is claimed from a stale or unverified balance.
  */
-export function balanceLineFor(view: PlanView, all: readonly PlanView[], balance: { amount_paise: number; captured_at: string; reliable: 0 | 1 } | null,
+export function balanceLineFor(view: PlanView, all: readonly PlanView[], balance: { amount_paise: number; captured_at: string; reliable: 0 | 1; estimated?: boolean } | null,
   staleHours: number, money: RuleMoney, now: Date): BalanceLine | null {
   if (view.state !== 'active' || !view.next) return null;
   if (view.plan.check_mode !== 'smart') return { state: 'not_checked', text: view.plan.check_mode === 'reminder' ? 'Reminder only: balance not checked' : 'You confirm the balance yourself' };
@@ -82,7 +82,8 @@ export function balanceLineFor(view: PlanView, all: readonly PlanView[], balance
   const need = formatMoney(req.requiredPaise, money);
   const others = req.plans.length > 1 ? ` for ${req.plans.length} plans` : '';
   if (state !== 'fresh') return { state: 'unknown', text: !b ? `Balance not set · needs ${need}${others}` : `Balance not verified · needs ${need}${others}` };
+  const word = balance?.estimated ? 'Estimated balance' : 'Balance';
   return b!.amountPaise < req.requiredPaise
-    ? { state: 'low', text: `Balance ${formatMoney(b!.amountPaise, money)} may be too low · needs ${need}${others}` }
-    : { state: 'enough', text: `Balance ${formatMoney(b!.amountPaise, money)} covers ${need}${others}` };
+    ? { state: 'low', text: `${word} ${formatMoney(b!.amountPaise, money)} may be too low · needs ${need}${others}` }
+    : { state: 'enough', text: `${word} ${formatMoney(b!.amountPaise, money)} covers ${need}${others}` };
 }

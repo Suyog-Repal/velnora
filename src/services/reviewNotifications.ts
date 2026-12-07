@@ -76,7 +76,7 @@ export function describeReview(tx: TransactionEntity, missing: ReviewField[]): {
   if (missing.includes('merchant') && missing.includes('category')) return { title: 'Complete your transaction', body: `${detected} Add who it was for and a category.` };
   if (missing.includes('category')) return { title: 'Complete your transaction', body: `${detected} Add a category to complete your transaction.` };
   if (missing.includes('merchant')) return { title: 'Complete your transaction', body: `${detected} Add who it was for.` };
-  if (missing.includes('account')) return { title: 'Confirm the payment account', body: `${detected} Choose the account it came from.` };
+  if (missing.includes('account')) return { title: 'Which bank was this?', body: `${detected} Choose the bank account so its balance stays up to date.` };
   if (missing.length) return { title: 'Complete missing transaction details', body: `${detected} Some details need checking.` };
   return { title: 'Transaction needs review', body: `${detected} Please check the details.` };
 }

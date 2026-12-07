@@ -130,3 +130,22 @@ reminder was shown. A plan date only reads "Recorded" once you record its contri
 - Dates are handed over for about 400 days and refreshed every time the app opens.
 - If the phone's notifications are off at check time, the check is still logged ("not shown: notifications were off")
   and is not repeated later.
+
+## Bank on each payment, estimated balances, profile
+
+- **E1.** Add an expense, tap SBI under "Paid from", save. In Profile › Accounts & balances, SBI shows the stated balance
+  minus that amount, badge "Estimated", detail "Entered by you, then 1 payment".
+- **E2.** Type a new SBI balance: the badge goes back to "Current" and the amount is exactly what you typed.
+- **E3.** A bank SMS that states "Avl Bal" replaces the estimate. The payment in that SMS is not subtracted a second time.
+- **E4.** With one bank account added, a UPI-app notification payment with no bank shows "Which bank was this?". Picking
+  the bank in the review sheet completes it and moves that account's estimate. Picking "Not a bank" also completes it.
+- **E5.** Edit a transaction and change "Paid from" to another bank: both accounts' estimates move.
+- **E6.** A smart plan whose estimated balance is below the amount: the alert says "Estimated balance: ₹…". It fires the
+  day before and on the day (the day-before check is now on by default; Investments › Reminders can switch it off).
+- **E7.** Settings › Profile › Profile photo: pick a gallery photo, crop it square. It shows on the Profile card and the
+  Home header, survives an app restart, and "Remove photo" brings the initial back.
+- **E8.** Settings › Profile › Name edits the name; the Profile card no longer has an "Edit" link.
+
+Known limits: the estimate is only as good as the payments Velnora sees. A card swipe or debit with no SMS and not added
+by hand is missing from it, so a stated balance (yours or an SMS "Avl Bal") is what corrects it. Payments dated before
+the stated balance are treated as already included in it. The photo stays on this phone and is not synced.

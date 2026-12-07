@@ -15,7 +15,7 @@ import { TimeField } from '../ui/TimePicker';
 import { FullPage } from '../screens/SettingsPages';
 import { getServiceDb } from '../services/transactionService';
 import { accountLabel, listAccounts, type AccountView } from '../services/accountService';
-import { getStaleHours, latestBalance, type BalanceSnapshot } from '../services/accountBalanceService';
+import { currentBalance, getStaleHours, type BalanceView } from '../services/accountBalanceService';
 import { activeCurrency } from '../ui/currency';
 import { investReminders } from '../../sms';
 import { moneyFormatFor } from './alarmMirror';
@@ -56,7 +56,7 @@ export function InvestmentsPage({ visible, scope, colors, onClose, onOpenAccount
   const [editing, setEditing] = useState<Editing>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [showArchived, setShowArchived] = useState(false);
-  const [balances, setBalances] = useState<Record<string, BalanceSnapshot | null>>({});
+  const [balances, setBalances] = useState<Record<string, BalanceView | null>>({});
   const [staleHours, setStaleHours] = useState(48);
   const [refreshKey, setRefreshKey] = useState(0);
   const [tab, setTab] = useState<'plans' | 'insights' | 'calendar'>('plans');
@@ -70,8 +70,8 @@ export function InvestmentsPage({ visible, scope, colors, onClose, onOpenAccount
       // Linked entries first follow any edit or delete of their bank payment.
       await reconcileLinkedEntries(db, scope).catch(() => undefined);
       const list = await listPlanViews(db, scope, new Date(), { includeArchived: true });
-      const map: Record<string, BalanceSnapshot | null> = {};
-      for (const v of list) if (v.account && !(v.account.id in map)) map[v.account.id] = await latestBalance(db, scope, v.account.id);
+      const map: Record<string, BalanceView | null> = {};
+      for (const v of list) if (v.account && !(v.account.id in map)) map[v.account.id] = await currentBalance(db, scope, v.account.id);
       setStaleHours(await getStaleHours(db));
       setData(await loadInvestData(db, scope));
       setAccountNames(new Map((await listAccounts(db, scope, new Date(), { includeArchived: true })).map((a) => [a.id, accountLabel(a)])));

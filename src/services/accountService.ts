@@ -4,7 +4,7 @@ import { withWriteLock } from '../db/writeLock.ts';
 import type { IDatabase } from '../db/types.ts';
 import type { Scope } from './categoryService.ts';
 import { bankByKey, resolveBankKey, type BankKey } from './bankRegistry.ts';
-import { latestBalance, notifyAccountDataChanged, type BalanceSnapshot } from './accountBalanceService.ts';
+import { currentBalance, notifyAccountDataChanged, type BalanceView } from './accountBalanceService.ts';
 import { SQL_COUNTS_AS_EXPENSE } from './ledgerRules.ts';
 
 /**
@@ -20,7 +20,7 @@ export interface AccountProfile {
   /** Hidden from pickers; history and balances stay. */
   archived_at?: string | null;
 }
-export interface AccountView extends AccountProfile { transactionCount: number; monthSpentPaise: number; balance: BalanceSnapshot | null }
+export interface AccountView extends AccountProfile { transactionCount: number; monthSpentPaise: number; balance: BalanceView | null }
 
 /** What to call an account on screen: its nickname, else "Bank ··1234". */
 export function accountLabel(a: Pick<AccountProfile, 'label' | 'bank_name' | 'last4'>): string {
@@ -66,7 +66,7 @@ export async function listAccounts(db: IDatabase, scope: Scope, now = new Date()
        FROM transactions WHERE deleted_at IS NULL AND ${scopeWhere} AND COALESCE(bank_name, '') = ? AND COALESCE(account_last4, '') = ?`,
       start, end, scope, scope, row.bank_name ?? '', row.last4 ?? '',
     );
-    out.push({ ...row, transactionCount: stats?.n ?? 0, monthSpentPaise: stats?.spent ?? 0, balance: await latestBalance(db, scope, row.id) });
+    out.push({ ...row, transactionCount: stats?.n ?? 0, monthSpentPaise: stats?.spent ?? 0, balance: await currentBalance(db, scope, row.id, now) });
   }
   return out;
 }

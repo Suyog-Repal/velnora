@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Alert, Animated, Easing, Pressable, Text, View } from 'react-native';
+import { Alert, Animated, Easing, Image, Pressable, Text, View } from 'react-native';
 import { ACCENTS, palette, type AccentId, type ThemeMode } from '../../theme';
 import { Check, FileText, LogOut, MessageSquare, ReceiptIcon, Settings, ShieldCheck, Sliders, TagIcon as Tag, TrendingUp, UserRound, WalletCards, WifiOff } from '../../icons';
 import { isSmsDetectionAvailable } from '../../sms';
@@ -82,8 +82,9 @@ export function profileStats(transactions: TransactionEntity[]) {
   return { pending, failed };
 }
 
-export function ProfileView({ session, displayName, onEditName, colors, transactions, cashFlow, health, online, onOpenSettings, onOpenPrivacy, onOpenCategories, onOpenAliases, onOpenReview, onOpenAccounts, onOpenInvestments, onOpenImport, onOpenImportPdf, reviewCount, onSignIn, onCreate, onLogout }: {
-  session: Session | null; displayName: string | null; onEditName: () => void; colors: Colors;
+export function ProfileView({ session, displayName, photoUri, colors, transactions, cashFlow, health, online, onOpenSettings, onOpenPrivacy, onOpenCategories, onOpenAliases, onOpenReview, onOpenAccounts, onOpenInvestments, onOpenImport, onOpenImportPdf, reviewCount, onSignIn, onCreate, onLogout }: {
+  /** Name and photo are changed in Settings › Profile. */
+  session: Session | null; displayName: string | null; photoUri: string | null; colors: Colors;
   transactions: TransactionEntity[]; cashFlow: CashFlowSummary; health: LedgerHealth; online: boolean; onOpenSettings: () => void; onOpenPrivacy: () => void; onOpenCategories: () => void; onOpenAliases: () => void; onOpenReview: () => void; onOpenAccounts: () => void; onOpenInvestments: () => void; onOpenImport: () => void; onOpenImportPdf: () => void; reviewCount: number; onSignIn: () => void; onCreate: () => void; onLogout: () => void;
 }) {
   const stats = profileStats(transactions);
@@ -103,14 +104,15 @@ export function ProfileView({ session, displayName, onEditName, colors, transact
       <View style={{ backgroundColor: palette.navy, borderRadius: 28, padding: 20, overflow: 'hidden' }}>
         <View style={{ position: 'absolute', right: -40, top: -50, width: 180, height: 180, borderRadius: 90, backgroundColor: palette.emerald, opacity: 0.22 }} />
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-          <Animated.View style={{ width: 68, height: 68, borderRadius: 34, backgroundColor: palette.emerald, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: 'rgba(255,255,255,0.35)', transform: [{ scale: avatarPulse.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }) }], opacity: avatarPulse }}>
-            {displayName ? <Text style={{ color: '#FFFFFF', fontSize: 28, fontWeight: '700' }}>{Array.from(displayName)[0].toUpperCase()}</Text> : <UserRound size={30} color="#FFFFFF" />}
+          <Animated.View style={{ width: 68, height: 68, borderRadius: 34, backgroundColor: palette.emerald, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', borderWidth: 3, borderColor: 'rgba(255,255,255,0.35)', transform: [{ scale: avatarPulse.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }) }], opacity: avatarPulse }}>
+            {photoUri ? <Image source={{ uri: photoUri }} style={{ width: '100%', height: '100%' }} accessibilityLabel="Your profile photo" />
+              : displayName ? <Text style={{ color: '#FFFFFF', fontSize: 28, fontWeight: '700' }}>{Array.from(displayName)[0].toUpperCase()}</Text> : <UserRound size={30} color="#FFFFFF" />}
           </Animated.View>
           <View style={{ flex: 1, marginLeft: 14 }}>
-            <Pressable onPress={onEditName} accessibilityRole="button" accessibilityLabel={displayName ? `Name: ${displayName}. Edit` : 'Add your name'} hitSlop={6} style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44 }}>
-              {displayName ? <Text style={{ color: '#FFFFFF', fontSize: 20, fontWeight: '700', flexShrink: 1 }} numberOfLines={1}>{displayName}</Text> : null}
-              <Text style={{ color: palette.onNavySoft, fontSize: 13, marginLeft: displayName ? 10 : 0 }}>{displayName ? 'Edit' : 'Add your name'}</Text>
-            </Pressable>
+            {displayName ? <Text style={{ color: '#FFFFFF', fontSize: 20, fontWeight: '700' }} numberOfLines={1}>{displayName}</Text>
+              : <Pressable onPress={onOpenSettings} accessibilityRole="button" accessibilityLabel="Add your name in Settings" hitSlop={6} style={{ justifyContent: 'center', minHeight: 44 }}>
+                <Text style={{ color: palette.onNavySoft, fontSize: 13 }}>Add your name in Settings</Text>
+              </Pressable>}
             <Text style={{ color: palette.onNavySoft, fontSize: 13, marginTop: 2 }} numberOfLines={1}>{session?.user.email ?? 'Not signed in'}</Text>
           </View>
         </View>

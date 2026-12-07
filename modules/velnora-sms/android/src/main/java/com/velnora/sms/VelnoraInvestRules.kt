@@ -20,7 +20,7 @@ data class InvestPlan(
   val id: String, val name: String, val amountPaise: Long, val frequency: String, val accountId: String?, val accountLabel: String,
   val bufferPaise: Long, val mode: String, val platformLabel: String, val word: String, val reminderTime: String,
 )
-data class InvestBalance(val amountPaise: Long, val capturedAtMs: Long, val reliable: Boolean)
+data class InvestBalance(val amountPaise: Long, val capturedAtMs: Long, val reliable: Boolean, val estimated: Boolean = false)
 data class InvestMoney(val symbol: String, val groupSeparator: String, val indianGrouping: Boolean)
 data class InvestPrefs(val staleHours: Int, val unknownAlert: Boolean, val generalReminder: Boolean, val advanceReminder: Boolean, val money: InvestMoney)
 data class InvestOccurrence(val planId: String, val date: String)
@@ -51,7 +51,7 @@ data class InvestMirror(
       val b = o.optJSONObject("balances") ?: JSONObject()
       for (key in b.keys()) {
         val v = b.getJSONObject(key)
-        balances[key] = InvestBalance(v.getLong("amountPaise"), v.getLong("capturedAtMs"), v.getBoolean("reliable"))
+        balances[key] = InvestBalance(v.getLong("amountPaise"), v.getLong("capturedAtMs"), v.getBoolean("reliable"), v.optBoolean("estimated", false))
       }
       return InvestMirror(o.optString("owner", ""), plans, occurrences, balances, parsePrefs(o.getJSONObject("prefs")))
     }
@@ -183,7 +183,7 @@ object VelnoraInvestRules {
             val bufferNote = if (req.bufferPaise > 0) " (${money(req.investPaise)} + ${money(req.bufferPaise)} safety buffer)" else ""
             push(
               "low", "$acct balance may be too low",
-              "Your $acct balance may be insufficient for $breakdown. Please maintain at least ${money(req.requiredPaise)} in this account$bufferNote. Last balance: ${money(bal.amountPaise)}, ${ageText(max(0L, nowMs - bal.capturedAtMs))}.",
+              "Your $acct balance may be insufficient for $breakdown. Please maintain at least ${money(req.requiredPaise)} in this account$bufferNote. ${if (bal.estimated) "Estimated balance" else "Last balance"}: ${money(bal.amountPaise)}, ${ageText(max(0L, nowMs - bal.capturedAtMs))}.",
               smart,
             )
             for (p in smart) out(p, "low")
@@ -192,7 +192,7 @@ object VelnoraInvestRules {
           } else if (prefs.generalReminder) {
             push(
               "ok", "$whenCap: ${if (smart.size == 1) "${money(smart[0].amountPaise)} ${smart[0].name}" else "${smart.size} investments"}",
-              "${subject(smart)} due $whenWord, paid from $acct. Your last $acct balance (${money(bal.amountPaise)}, ${ageText(max(0L, nowMs - bal.capturedAtMs))}) covers it. Velnora doesn't make the payment.",
+              "${subject(smart)} due $whenWord, paid from $acct. Your ${if (bal.estimated) "estimated" else "last"} $acct balance (${money(bal.amountPaise)}, ${ageText(max(0L, nowMs - bal.capturedAtMs))}) covers it. Velnora doesn't make the payment.",
               smart,
             )
             for (p in smart) out(p, "ok")

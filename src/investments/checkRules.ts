@@ -25,7 +25,8 @@ export interface RulePlan {
   /** What one payment is called in messages: "SIP" for mutual funds, otherwise "investment". */
   word: string;
 }
-export interface RuleBalance { amountPaise: number; capturedAtMs: number; reliable: boolean }
+/** estimated: the last stated balance moved by the payments tagged since (accountBalanceService.currentBalance); the text says so. */
+export interface RuleBalance { amountPaise: number; capturedAtMs: number; reliable: boolean; estimated?: boolean }
 export interface RuleMoney { symbol: string; groupSeparator: string; indianGrouping: boolean }
 export interface RulePrefs { staleHours: number; unknownAlert: boolean; generalReminder: boolean; money: RuleMoney }
 export interface RuleOccurrence { planId: string; date: string }
@@ -156,14 +157,14 @@ export function evaluateDue(input: RuleInput): RuleResult {
             : `${when}'s investments: ${req.plans.map((p) => `${p.name} ${money(p.amountPaise)}`).join(', ')}`;
           const bufferNote = req.bufferPaise > 0 ? ` (${money(req.investPaise)} + ${money(req.bufferPaise)} safety buffer)` : '';
           push('low', `${acct} balance may be too low`,
-            `Your ${acct} balance may be insufficient for ${breakdown}. Please maintain at least ${money(req.requiredPaise)} in this account${bufferNote}. Last balance: ${money(bal!.amountPaise)}, ${ageText(Math.max(0, nowMs - bal!.capturedAtMs))}.`,
+            `Your ${acct} balance may be insufficient for ${breakdown}. Please maintain at least ${money(req.requiredPaise)} in this account${bufferNote}. ${bal!.estimated ? 'Estimated balance' : 'Last balance'}: ${money(bal!.amountPaise)}, ${ageText(Math.max(0, nowMs - bal!.capturedAtMs))}.`,
             smart);
           for (const p of smart) out(p, 'low');
           // The alert already named every smart plan on this account and date: their own checks later today stay quiet.
           for (const p of req.plans) if (p.mode === 'smart' && !smart.includes(p)) out(p, 'covered');
         } else if (prefs.generalReminder) {
           push('ok', `${When}: ${smart.length === 1 ? `${money(smart[0].amountPaise)} ${smart[0].name}` : `${smart.length} investments`}`,
-            `${subject(smart)} due ${when}, paid from ${acct}. Your last ${acct} balance (${money(bal!.amountPaise)}, ${ageText(Math.max(0, nowMs - bal!.capturedAtMs))}) covers it. Velnora doesn't make the payment.`, smart);
+            `${subject(smart)} due ${when}, paid from ${acct}. Your ${bal!.estimated ? 'estimated' : 'last'} ${acct} balance (${money(bal!.amountPaise)}, ${ageText(Math.max(0, nowMs - bal!.capturedAtMs))}) covers it. Velnora doesn't make the payment.`, smart);
           for (const p of smart) out(p, 'ok');
         } else for (const p of smart) out(p, 'sufficient');
       }

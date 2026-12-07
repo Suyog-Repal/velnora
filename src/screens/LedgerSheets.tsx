@@ -6,6 +6,7 @@ import { palette } from '../../theme';
 import { Button, Chip, Input, Labeled, Sheet, TypeToggle, formatPaise, type Colors } from '../ui/common';
 import { completeTransactionReview, getReviewDetails, getReviewQueue, getServiceDb, type ReviewDetails, type ReviewItem } from '../services/transactionService';
 import { REVIEW_FIELD_LABELS } from '../services/transactionCompleteness';
+import { AccountPicker } from '../ui/AccountPicker';
 import { VERIFICATION_LABELS, sourceLabel } from '../services/ledgerRules';
 import type { CategoryView } from '../services/categoryService';
 import { MAX_STATEMENT_BYTES, applyStatement, defaultExcludedLines, displayName, flagStatementOverlaps, parseStatementCsv, previewStatement, type ImportSummary, type PreviewRow, type PreviewStatus } from '../services/statementImport';
@@ -125,10 +126,9 @@ export function CompleteTransactionSheet({ transactionId, session, categories, c
     {needs('category') && duplicate !== 'merge' ? <Labeled label="CATEGORY" colors={colors}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>{typeCats.map((c) => <Chip key={c.id} label={c.name} color={c.color} active={category.toLowerCase() === c.name.toLowerCase()} onPress={() => setCategory(c.name)} colors={colors} />)}</View>
     </Labeled> : null}
-    {needs('account') && duplicate !== 'merge' ? <Labeled label="ACCOUNT (LEAVE BLANK IF UNKNOWN)" colors={colors}>
-      <Input colors={colors} value={bank} onChangeText={setBank} placeholder="Bank" maxLength={60} accessibilityLabel="Bank" />
-      <View style={{ height: 8 }} />
-      <Input colors={colors} value={last4} onChangeText={setLast4} placeholder="Last 4 digits" keyboardType="number-pad" maxLength={4} accessibilityLabel="Account last 4 digits" />
+    {needs('account') && duplicate !== 'merge' ? <Labeled label={tx?.direction === 'income' ? 'WHICH BANK RECEIVED IT?' : 'WHICH BANK PAID?'} colors={colors} hint="Its balance is updated with this payment. Choose “Not a bank” for cash or a wallet.">
+      <AccountPicker scope={tx?.user_id ?? null} value={{ bank_name: bank || null, account_last4: last4 || null }} noneLabel="Not a bank" colors={colors}
+        onChange={(v) => { setBank(v?.bank_name ?? ''); setLast4(v?.account_last4 ?? ''); }} />
     </Labeled> : null}
   </Sheet>;
 }

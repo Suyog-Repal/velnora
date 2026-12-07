@@ -5,7 +5,7 @@ import { SyncQueueRepository } from '../db/repositories/syncQueueRepository.ts';
 import { migrateFromAsyncStorage } from '../db/asyncStorageMigration.ts';
 import type { CategoryEntity, CreateTransactionInput, DetectionSource, Direction, IDatabase, Session, TransactionEntity, UpdateTransactionInput } from '../db/types.ts';
 import { recordAccountEvidence } from './accountService.ts';
-import { captureSmsBalance } from './accountBalanceService.ts';
+import { captureSmsBalance, notifyAccountDataChanged } from './accountBalanceService.ts';
 import { isGenericMerchant } from './duplicateMatcher.ts';
 import { evaluateCompleteness, isAutoDetected, type ReviewField } from './transactionCompleteness.ts';
 import { cancelReviewNotification, reviewContext, runReviewPass } from './reviewNotifications.ts';
@@ -118,6 +118,7 @@ export async function addTransaction(
 
   // If this payment matches something the person was expected to pay/receive (exact name + exact outstanding amount), settle it.
   try { await autoSettleFromTransaction(getServiceDb(), session?.user.id ?? null, created); } catch { /* never block recording a transaction */ }
+  if (created.bank_name || created.account_last4) notifyAccountDataChanged(session?.user.id ?? null);
 
   if (session) {
     void syncPendingTransactions(session);
@@ -220,8 +221,10 @@ export async function ingestDetectedTransaction(
 }
 
 /** Fire-and-forget: notification bookkeeping must never fail or slow a ledger write. */
+/** After any ledger change: re-check review notifications, and tell account listeners (an estimated balance may have moved). */
 function kickReviewPass(scope: string | null): void {
   try { void runReviewPass(getServiceDb(), scope).catch(() => undefined); } catch { /* database not ready */ }
+  notifyAccountDataChanged(scope);
 }
 
 /**
@@ -260,6 +263,7 @@ export async function updateTransaction(
   const plan = before && !before.deleted_at ? await planSplitForTransactionEdit(getServiceDb(), before.user_id, id, afterEdit(before, updates)) : null;
   const updated = await transactionRepository.update(id, updates);
   if (before && plan) await applySplitPlan(getServiceDb(), before.user_id, plan, updated);
+  if (updated.bank_name || updated.account_last4) notifyAccountDataChanged(updated.user_id ?? null);
 
   if (session) {
     void syncPendingTransactions(session);

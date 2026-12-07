@@ -10,6 +10,7 @@ const INR = { symbol: '₹', groupSeparator: ',', indianGrouping: true };
 const prefs = (over = {}) => ({ staleHours: 48, unknownAlert: true, generalReminder: false, money: INR, ...over });
 const plan = (id, over = {}) => ({ id, name: id, amountPaise: 2000, frequency: 'daily', accountId: 'sbi', accountLabel: 'SBI ··1234', bufferPaise: 0, mode: 'smart', platformLabel: 'PhonePe', word: 'SIP', ...over });
 const bal = (rupees, hoursAgo = 1, reliable = true) => ({ amountPaise: Math.round(rupees * 100), capturedAtMs: NOW - hoursAgo * H, reliable });
+const est = (rupees, hoursAgo = 1) => ({ ...bal(rupees, hoursAgo), estimated: true });
 const D = '2026-12-07';
 const occ = (...ids) => ids.map((planId) => ({ planId, date: D }));
 const due = (...ids) => ids.map((planId) => ({ planId, date: D, kind: 'check' }));
@@ -41,6 +42,9 @@ const cases = [
   ['duplicate and unknown due events are ignored', { plans: [plan('A')], occurrences: occ('A'), balances: { sbi: bal(10) }, prefs: prefs(), due: [...due('A'), ...due('A'), { planId: 'ghost', date: D, kind: 'check' }] }],
   ['large amounts use Indian grouping', { plans: [plan('Big', { amountPaise: 12500050, frequency: 'weekly', word: 'investment' })], occurrences: occ('Big'), balances: { sbi: bal(99999.99, 30) }, prefs: prefs(), due: due('Big') }],
   ['other currencies keep their own grouping', { plans: [plan('Big', { amountPaise: 12500000 })], occurrences: occ('Big'), balances: { sbi: bal(12345.5, 26) }, prefs: prefs({ money: { symbol: '€', groupSeparator: '.', indianGrouping: false } }), due: due('Big') }],
+  ['an estimated balance below the amount alerts and says it is estimated', { plans: [plan('A')], occurrences: occ('A'), balances: { sbi: est(10) }, prefs: prefs(), due: due('A') }],
+  ['an estimated balance that covers it stays silent', { plans: [plan('A')], occurrences: occ('A'), balances: { sbi: est(50) }, prefs: prefs(), due: due('A') }],
+  ['an estimated balance with the general reminder says estimated', { plans: [plan('A')], occurrences: occ('A'), balances: { sbi: est(500) }, prefs: prefs({ generalReminder: true }), due: due('A') }],
   ['names sort by code units, not locale', { plans: [plan('b-plan'), plan('B-plan'), plan('Ä-plan')], occurrences: occ('b-plan', 'B-plan', 'Ä-plan'), balances: { sbi: bal(1, 3 * 24) }, prefs: prefs(), due: due('b-plan', 'Ä-plan', 'B-plan') }],
 ];
 

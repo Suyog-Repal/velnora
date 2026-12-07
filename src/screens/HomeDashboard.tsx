@@ -4,7 +4,7 @@
  * passed in by App. Colours come from the theme tokens, so the same components serve the dark and light themes.
  */
 import { memo, useEffect, useState, type ReactNode } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, Image, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { palette, radius, space, tint } from '../../theme';
 import { type } from '../../typography';
@@ -24,15 +24,16 @@ export const HIDE_BALANCE_STORAGE_KEY = 'velnora.home.hideBalance.v1';
 const HIDDEN_AMOUNT = '••••••';
 
 // ---------------------------------------------------------------------------------------------------------------- Header
-export function HomeHeader({ greeting, initial, reviewCount, colors, dark, onProfile, onSearch, onNotifications }: {
-  greeting: string; initial: string; reviewCount: number; colors: Colors; dark: boolean;
+export function HomeHeader({ greeting, initial, photoUri, reviewCount, colors, dark, onProfile, onSearch, onNotifications }: {
+  greeting: string; initial: string; photoUri?: string | null; reviewCount: number; colors: Colors; dark: boolean;
   onProfile: () => void; onSearch: () => void; onNotifications: () => void;
 }) {
   const round = (pressed: boolean) => [s.headerBtn, { backgroundColor: pressed ? tint(palette.emerald, 0.16) : colors.card, borderColor: colors.border }];
   return <View style={s.header}>
     <Pressable onPress={onProfile} accessibilityRole="button" accessibilityLabel="Open profile" hitSlop={4}
       style={({ pressed }) => [s.avatar, { backgroundColor: dark ? palette.emeraldSoft : palette.emeraldSoft, borderColor: tint(palette.emerald, 0.35), opacity: pressed ? 0.8 : 1 }]}>
-      <Text style={[type.cardTitle, { color: palette.accentText }]}>{initial}</Text>
+      {photoUri ? <Image source={{ uri: photoUri }} style={{ width: '100%', height: '100%' }} accessibilityIgnoresInvertColors />
+        : <Text style={[type.cardTitle, { color: palette.accentText }]}>{initial}</Text>}
     </Pressable>
     <View style={s.headerText}>
       <Text style={[type.overline, { color: palette.accentText }]}>VELNORA</Text>
@@ -229,7 +230,7 @@ export function fabColors(): { bg: string; fg: string } {
 
 const s = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginBottom: space.md },
-  avatar: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
+  avatar: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', borderWidth: 1, overflow: 'hidden' },
   headerText: { flex: 1, minWidth: 0 },
   headerBtn: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   badge: { position: 'absolute', top: -4, right: -4, minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 5, backgroundColor: '#D9434F', borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
