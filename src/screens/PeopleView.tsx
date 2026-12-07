@@ -10,11 +10,13 @@ import { TransactionCard } from './TransactionsView';
 import { useProgressiveCount } from '../ui/perf';
 import { aggregatePeople, personTransactions, totalsOf, type PersonAggregate } from '../services/peopleService';
 import {
-  createExpected, deleteExpected, isOverdue, listExpected, markSettled, outstandingPaise, recordPayment, recordPaymentWithTransaction, summarizeExpected, updateExpected,
+  createExpected, deleteExpected, expectedBadge, isOverdue, listExpected, markSettled, outstandingPaise, recordPayment, recordPaymentWithTransaction, summarizeExpected, updateExpected,
   type ExpectedDirection, type ExpectedPayment,
 } from '../services/expectedPaymentService';
 import { getServiceDb, syncPendingTransactions } from '../services/transactionService';
 import { SplitPeople } from './SplitPeople';
+import { useExpectedReminder } from './ExpectedReminder';
+import { payables } from '../services/expectedPayables';
 import type { SplitGroup } from '../services/splitService';
 import { normalizeMerchantKey } from '../services/merchantAliasService';
 import type { CategoryView } from '../services/categoryService';
@@ -51,13 +53,15 @@ const PersonRow = memo(function PersonRow({ p, last, colors, onOpen }: { p: Pers
   </Tap>;
 });
 
-export function PeopleView({ transactions, categories, session, colors, refreshKey, onOpenTx, onChanged, onAddTransaction, onAddSplit, initialTab = 'people' }: {
+export function PeopleView({ transactions, categories, session, colors, refreshKey, onOpenTx, onChanged, onAddTransaction, onAddSplit, initialTab = 'people', initialFilter, initialExpectedId }: {
   transactions: TransactionEntity[]; categories: CategoryView[]; session: Session | null; colors: Colors; refreshKey: number;
   onOpenTx: (tx: TransactionEntity) => void; onChanged: () => void; onAddTransaction: () => void;
   /** Opens the Add sheet with the split switched on (and the group chosen, if one is given). */
   onAddSplit: (group: SplitGroup | null) => void;
   /** Home "Expected Payment" shortcut opens the existing Expected section directly. */
   initialTab?: 'people' | 'expected';
+  /** Home "You'll pay" card: Expected opens showing what you will pay, with the tapped item's sheet open. */
+  initialFilter?: 'pay'; initialExpectedId?: string;
 }) {
   const scope = session?.user.id ?? null;
   // Friends and Groups are the split ledger; Payees is the earlier list of names found on transactions; Expected is unchanged.
@@ -66,7 +70,9 @@ export function PeopleView({ transactions, categories, session, colors, refreshK
   const [personKey, setPersonKey] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [form, setForm] = useState<{ edit?: ExpectedPayment; person?: string; direction?: ExpectedDirection } | null>(null);
-  const [detailId, setDetailId] = useState<string | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(initialExpectedId ?? null);
+  // Applies to the first look only: after switching sub-tabs, Expected starts on Pending as usual.
+  const [startFilter, setStartFilter] = useState(initialFilter);
 
   const load = useCallback(async () => { setExpected(await listExpected(getServiceDb(), scope)); }, [scope]);
   useEffect(() => { void load(); }, [load, refreshKey]);
@@ -83,7 +89,7 @@ export function PeopleView({ transactions, categories, session, colors, refreshK
   const summary = useMemo(() => summarizeExpected(expected), [expected]);
 
   return <View>
-    <View style={{ marginBottom: 14 }}><Segmented colors={colors} value={tab} onChange={setTab} options={[['friends', 'Friends'], ['groups', 'Groups'], ['payees', 'Payees'], ['expected', `Expected${summary.receive.count + summary.pay.count ? ` (${summary.receive.count + summary.pay.count})` : ''}`]] as const} /></View>
+    <View style={{ marginBottom: 14 }}><Segmented fitContent colors={colors} value={tab} onChange={(next) => { setStartFilter(undefined); setTab(next); }} badges={{ expected: expectedBadge(summary) }} options={[['friends', 'Friends'], ['groups', 'Groups'], ['payees', 'Payees'], ['expected', 'Expected']] as const} /></View>
 
     {tab === 'friends' || tab === 'groups' ? <SplitPeople tab={tab} scope={scope} colors={colors} refreshKey={refreshKey} onChanged={onChanged} expected={expected} onGoExpected={() => setTab('expected')}
       onOpenExpected={(e) => { setTab('expected'); setDetailId(e.id); }} onAddSplit={onAddSplit} /> : null}
@@ -101,7 +107,7 @@ export function PeopleView({ transactions, categories, session, colors, refreshK
           {shown.slice(0, limit).map((p, i) => <PersonRow key={p.key} p={p} last={i === shown.length - 1} colors={colors} onOpen={setPersonKey} />)}
         </View>}
     </View> : null}
-    {tab === 'expected' ? <ExpectedTab expected={expected} summary={summary} colors={colors} onAdd={() => setForm({})} onOpen={(e) => setDetailId(e.id)} /> : null}
+    {tab === 'expected' ? <ExpectedTab expected={expected} summary={summary} initialFilter={startFilter} colors={colors} onAdd={() => setForm({})} onOpen={(e) => setDetailId(e.id)} /> : null}
 
     <PersonSheet person={person} transactions={transactions} categories={categories} expected={expected} colors={colors} onClose={() => setPersonKey(null)} onOpenTx={onOpenTx}
       onOpenExpected={(e) => setDetailId(e.id)} onAddExpected={(name) => setForm({ person: name })} />
@@ -110,9 +116,10 @@ export function PeopleView({ transactions, categories, session, colors, refreshK
   </View>;
 }
 
-function ExpectedTab({ expected, summary, colors, onAdd, onOpen }: { expected: ExpectedPayment[]; summary: ReturnType<typeof summarizeExpected>; colors: Colors; onAdd: () => void; onOpen: (e: ExpectedPayment) => void }) {
-  const [filter, setFilter] = useState<'pending' | 'overdue' | 'settled' | 'all'>('pending');
-  const items = expected.filter((e) => filter === 'all' || (filter === 'pending' && e.status === 'pending') || (filter === 'settled' && e.status === 'settled') || (filter === 'overdue' && isOverdue(e)));
+function ExpectedTab({ expected, summary, initialFilter, colors, onAdd, onOpen }: { expected: ExpectedPayment[]; summary: ReturnType<typeof summarizeExpected>; initialFilter?: 'pay'; colors: Colors; onAdd: () => void; onOpen: (e: ExpectedPayment) => void }) {
+  const [filter, setFilter] = useState<'pending' | 'pay' | 'overdue' | 'settled' | 'all'>(initialFilter ?? 'pending');
+  // "To pay" lists in the same order as the Home card: overdue first, then by due date.
+  const items = filter === 'pay' ? payables(expected) : expected.filter((e) => filter === 'all' || (filter === 'pending' && e.status === 'pending') || (filter === 'settled' && e.status === 'settled') || (filter === 'overdue' && isOverdue(e)));
   return <View>
     <Reveal index={0}><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
       <Tile label="To receive" value={formatPaise(summary.receive.outstandingPaise)} sub={`${summary.receive.count} pending · ${summary.receive.people} ${summary.receive.people === 1 ? 'person' : 'people'}`} color={palette.accentText} colors={colors} />
@@ -120,12 +127,13 @@ function ExpectedTab({ expected, summary, colors, onAdd, onOpen }: { expected: E
     </View></Reveal>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>
       <Chip label="Pending" active={filter === 'pending'} onPress={() => setFilter('pending')} colors={colors} />
+      <Chip label="To pay" active={filter === 'pay'} onPress={() => setFilter('pay')} colors={colors} color={palette.danger} />
       <Chip label={`Overdue${summary.overdueCount ? ` (${summary.overdueCount})` : ''}`} active={filter === 'overdue'} onPress={() => setFilter('overdue')} colors={colors} color={palette.danger} />
       <Chip label="Settled" active={filter === 'settled'} onPress={() => setFilter('settled')} colors={colors} />
       <Chip label="All" active={filter === 'all'} onPress={() => setFilter('all')} colors={colors} />
     </ScrollView>
     <Button title="Add expected payment" onPress={onAdd} />
-    {items.length === 0 ? <EmptyBlock title={filter === 'settled' ? 'Nothing settled yet' : filter === 'overdue' ? 'Nothing overdue' : 'No expected payments'} text="Track money someone will pay you (or that you will pay), with a reason. It settles automatically when the matching payment arrives." colors={colors} />
+    {items.length === 0 ? <EmptyBlock title={filter === 'settled' ? 'Nothing settled yet' : filter === 'overdue' ? 'Nothing overdue' : filter === 'pay' ? 'Nothing to pay' : 'No expected payments'} text="Track money someone will pay you (or that you will pay), with a reason. It settles automatically when the matching payment arrives." colors={colors} />
       : items.map((e, i) => {
         const over = isOverdue(e); const recv = e.direction === 'receive'; const pct = Math.min(100, Math.floor((e.paid_paise * 100) / e.amount_paise));
         return <Reveal key={e.id} index={Math.min(i, 8) + 1}><Tap onPress={() => onOpen(e)} label={e.person} style={{ backgroundColor: colors.card, borderColor: over ? `${palette.danger}88` : colors.border, borderWidth: 1, borderRadius: 16, padding: 14, marginTop: 10 }}>
@@ -249,6 +257,7 @@ function ExpectedForm({ state, people, scope, colors, onClose, onSaved }: {
 function ExpectedDetail({ item, scope, colors, onClose, onChanged, onEdit }: { item: ExpectedPayment | null; scope: string | null; colors: Colors; onClose: () => void; onChanged: () => Promise<void>; onEdit: (e: ExpectedPayment) => void }) {
   const [amount, setAmount] = useState(''); const [asTx, setAsTx] = useState(true); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
   useEffect(() => { if (item) { setAmount(String(outstandingPaise(item) / 100)); setError(''); setAsTx(true); } }, [item?.id, item?.paid_paise]); // eslint-disable-line react-hooks/exhaustive-deps
+  const reminder = useExpectedReminder(item, scope, colors);
   if (!item) return null;
   const recv = item.direction === 'receive'; const left = outstandingPaise(item); const over = isOverdue(item);
   const run = async (fn: () => Promise<unknown>) => { setError(''); setBusy(true); try { await fn(); await onChanged(); } catch (e) { setError(e instanceof Error ? e.message : 'Something went wrong.'); } finally { setBusy(false); } };
@@ -257,18 +266,19 @@ function ExpectedDetail({ item, scope, colors, onClose, onChanged, onEdit }: { i
     const paise = Math.round(rupees * 100); const db = getServiceDb();
     if (asTx) await recordPaymentWithTransaction(db, scope, item.id, { amountPaise: paise }); else await recordPayment(db, scope, item.id, { amountPaise: paise });
   });
-  return <Sheet visible onClose={onClose} title={item.person} colors={colors}>
+  return <><Sheet visible onClose={onClose} title={item.person} colors={colors}>
     <Text style={{ ...typo.amountLg, fontSize: 30, color: item.status === 'settled' ? colors.muted : recv ? palette.accentText : palette.expenseText, fontVariant: ['tabular-nums'] }}>{formatPaise(item.status === 'settled' ? item.amount_paise : left)}</Text>
     <Text style={{ color: colors.muted, marginBottom: 12 }}>{item.status === 'settled' ? `Settled${item.settled_at ? ` on ${fmtDate(item.settled_at)}` : ''}` : recv ? `still to receive from ${item.person}` : `still to pay to ${item.person}`}</Text>
     {item.note ? <View style={{ backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: 14, padding: 12, marginBottom: 12 }}><Text style={{ color: colors.muted, fontSize: 12, fontWeight: '600' }}>REASON</Text><Text style={{ color: colors.text, marginTop: 4 }}>{item.note}</Text></View> : null}
     <Text style={{ color: colors.muted, marginBottom: 4, fontVariant: ['tabular-nums'] }}>Total {formatPaise(item.amount_paise)} · paid {formatPaise(item.paid_paise)}</Text>
     <Text style={{ color: over ? palette.expenseText : colors.muted, fontWeight: over ? '700' : '500', marginBottom: 12 }}>{item.due_date ? `${over ? 'Overdue since' : 'Expected by'} ${fmtDue(item.due_date)}` : 'No due date'}</Text>
 
+    {reminder.actions}
     {item.status === 'pending' ? <View style={{ marginBottom: 8 }}>
       <Labeled label={recv ? 'RECORD A PAYMENT RECEIVED' : 'RECORD A PAYMENT MADE'} colors={colors}><Input colors={colors} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" /></Labeled>
       <Pressable onPress={() => setAsTx(!asTx)} accessibilityRole="checkbox" accessibilityState={{ checked: asTx }} style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
         <View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: palette.emerald, backgroundColor: asTx ? palette.emerald : 'transparent', alignItems: 'center', justifyContent: 'center', marginRight: 10 }}>{asTx ? <Text style={{ color: readableOn(palette.emerald), fontWeight: '700' }}>✓</Text> : null}</View>
-        <Text style={{ color: colors.text, flex: 1 }}>Also add it as a {recv ? 'income' : 'expense'} transaction</Text></Pressable>
+        <Text style={{ color: colors.text, flex: 1 }}>Also add it as an {recv ? 'income' : 'expense'} transaction</Text></Pressable>
       <Button title="Record payment" onPress={() => void pay()} busy={busy} />
       <Button title="Mark as fully paid" kind="ghost" onPress={() => void run(() => markSettled(getServiceDb(), scope, item.id))} disabled={busy} />
     </View> : null}
@@ -282,6 +292,6 @@ function ExpectedDetail({ item, scope, colors, onClose, onChanged, onEdit }: { i
 
     <Button title="Edit" kind="ghost" onPress={() => onEdit(item)} />
     <Button title="Delete" kind="danger" onPress={() => Alert.alert('Delete this?', 'Linked transactions are not deleted.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => { void run(async () => { await deleteExpected(getServiceDb(), scope, item.id); onClose(); }); } }])} />
-  </Sheet>;
+  </Sheet>{reminder.sheet}</>;
 }
 void CategoryIcon;
