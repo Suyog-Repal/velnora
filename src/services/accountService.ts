@@ -4,7 +4,7 @@ import { withWriteLock } from '../db/writeLock.ts';
 import type { IDatabase } from '../db/types.ts';
 import type { Scope } from './categoryService.ts';
 import { bankByKey, resolveBankKey, type BankKey } from './bankRegistry.ts';
-import { latestBalance, type BalanceSnapshot } from './accountBalanceService.ts';
+import { latestBalance, notifyAccountDataChanged, type BalanceSnapshot } from './accountBalanceService.ts';
 
 /**
  * Accounts discovered from what messages actually state; no bank connection, and only a suffix is ever stored.
@@ -120,6 +120,7 @@ export async function updateAccount(db: IDatabase, scope: Scope, id: string, cha
     ...params, new Date().toISOString(), id, scope, scope,
   ));
   if (res.changes === 0) throw new Error('Account not found.');
+  notifyAccountDataChanged(scope);
 }
 
 /** Hides an account from pickers (or brings it back). Its transactions, balances and plan history are untouched. */
@@ -130,6 +131,7 @@ export async function setAccountArchived(db: IDatabase, scope: Scope, id: string
     archived ? now : null, now, id, scope, scope,
   ));
   if (res.changes === 0) throw new Error('Account not found.');
+  notifyAccountDataChanged(scope);
 }
 
 export async function confirmAccount(db: IDatabase, scope: Scope, id: string, label?: string | null): Promise<void> {
@@ -165,5 +167,6 @@ export async function mergeAccounts(db: IDatabase, scope: Scope, fromId: string,
       throw e;
     }
   });
+  notifyAccountDataChanged(scope);
   return rows.length;
 }

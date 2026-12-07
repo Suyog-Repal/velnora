@@ -44,6 +44,14 @@ export const SOURCE_LABELS: Record<BalanceSource, string> = { manual: 'Entered b
 
 const scopeWhere = '(user_id = ? OR (user_id IS NULL AND ? IS NULL))';
 
+type AccountDataListener = (scope: Scope) => void;
+const accountListeners = new Set<AccountDataListener>();
+/** Called after a balance is stored or removed, or an account is renamed, archived or merged (investment reminders re-check). */
+export function onAccountDataChanged(listener: AccountDataListener): () => void { accountListeners.add(listener); return () => { accountListeners.delete(listener); }; }
+export function notifyAccountDataChanged(scope: Scope): void {
+  for (const l of [...accountListeners]) { try { l(scope); } catch { /* a listener never breaks a save */ } }
+}
+
 export async function getStaleHours(db: IDatabase): Promise<number> {
   const raw = Number(await new MetadataRepository(db).get(STALE_HOURS_KEY));
   return Number.isInteger(raw) && raw >= MIN_STALE_HOURS && raw <= MAX_STALE_HOURS ? raw : DEFAULT_STALE_HOURS;
@@ -127,7 +135,7 @@ export async function recordBalance(db: IDatabase, scope: Scope, accountId: stri
   if (!Number.isFinite(at)) throw new Error('The balance date is not valid.');
   if (at - now.getTime() > FUTURE_TOLERANCE_MS) throw new Error('The balance date is in the future.');
   const source = opts.source ?? 'manual';
-  return withWriteLock(async () => {
+  const saved = await withWriteLock(async () => {
     if (!(await activeAccount(db, scope, accountId))) throw new Error('Account not found.');
     const row: BalanceSnapshot = {
       id: generateUUID(), user_id: scope, account_id: accountId, amount_paise: amountPaise, captured_at: new Date(at).toISOString(),
@@ -140,6 +148,8 @@ export async function recordBalance(db: IDatabase, scope: Scope, accountId: stri
     );
     return res.changes > 0 ? row : null;
   });
+  if (saved) notifyAccountDataChanged(scope);
+  return saved;
 }
 
 /** The newest stated balance of an account (by when it was true, then when it was recorded), or null. */
@@ -161,6 +171,7 @@ export async function balanceHistory(db: IDatabase, scope: Scope, accountId: str
 export async function deleteManualBalance(db: IDatabase, scope: Scope, snapshotId: string): Promise<void> {
   const res = await withWriteLock(() => db.runAsync(`DELETE FROM account_balance_snapshots WHERE id = ? AND source = 'manual' AND ${scopeWhere}`, snapshotId, scope, scope));
   if (res.changes === 0) throw new Error('Only a balance you entered yourself can be removed.');
+  notifyAccountDataChanged(scope);
 }
 
 /** The parts of a parsed bank message that decide whether its balance may be stored as reliable. */

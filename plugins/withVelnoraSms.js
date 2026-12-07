@@ -15,6 +15,10 @@ const LISTENER_NAME = 'com.velnora.sms.VelnoraNotificationListener';
 const RECEIVE_BOOT_COMPLETED = 'android.permission.RECEIVE_BOOT_COMPLETED';
 const CHECKIN_RECEIVER_NAME = 'com.velnora.sms.VelnoraCheckInReceiver';
 const CHECKIN_SERVICE_NAME = 'com.velnora.sms.VelnoraCheckInService';
+// Investment checks at the time the person chose. The person can refuse it in Settings; Velnora then falls back to an
+// inexact alarm. USE_EXACT_ALARM is deliberately not requested (it is reserved for alarm-clock and calendar apps).
+const SCHEDULE_EXACT_ALARM = 'android.permission.SCHEDULE_EXACT_ALARM';
+const INVEST_RECEIVER_NAME = 'com.velnora.sms.VelnoraInvestReceiver';
 
 function normalizePatterns(patterns) {
   if (!Array.isArray(patterns)) {
@@ -36,7 +40,7 @@ function withVelnoraSms(config, { supportedSenderPatterns = [] } = {}) {
     const mainApplication = AndroidConfig.Manifest.getMainApplicationOrThrow(manifest);
 
     manifest.manifest['uses-permission'] ??= [];
-    for (const name of [RECEIVE_SMS, POST_NOTIFICATIONS, WAKE_LOCK, RECEIVE_BOOT_COMPLETED]) {
+    for (const name of [RECEIVE_SMS, POST_NOTIFICATIONS, WAKE_LOCK, RECEIVE_BOOT_COMPLETED, SCHEDULE_EXACT_ALARM]) {
       if (!manifest.manifest['uses-permission'].some((permission) => permission.$['android:name'] === name)) {
         manifest.manifest['uses-permission'].push({ $: { 'android:name': name } });
       }
@@ -110,6 +114,22 @@ function withVelnoraSms(config, { supportedSenderPatterns = [] } = {}) {
     }
     if (!mainApplication.service.some((service) => service.$['android:name'] === CHECKIN_SERVICE_NAME)) {
       mainApplication.service.push({ $: { 'android:name': CHECKIN_SERVICE_NAME, 'android:exported': 'false' } });
+    }
+
+    // Investment reminders: Velnora's own alarm, plus the system events after which the alarm must be set again.
+    if (!mainApplication.receiver.some((item) => item.$['android:name'] === INVEST_RECEIVER_NAME)) {
+      mainApplication.receiver.push({
+        $: { 'android:name': INVEST_RECEIVER_NAME, 'android:exported': 'false' },
+        'intent-filter': [{
+          action: [
+            { $: { 'android:name': 'android.intent.action.BOOT_COMPLETED' } },
+            { $: { 'android:name': 'android.intent.action.MY_PACKAGE_REPLACED' } },
+            { $: { 'android:name': 'android.intent.action.TIMEZONE_CHANGED' } },
+            { $: { 'android:name': 'android.intent.action.TIME_SET' } },
+            { $: { 'android:name': 'android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED' } },
+          ],
+        }],
+      });
     }
 
     mainApplication['meta-data'] ??= [];

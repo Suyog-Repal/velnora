@@ -138,6 +138,37 @@ class VelnoraSmsModule : Module() {
       return@Function VelnoraCheckIn.post(context, title, body)
     }
 
+    /** Investment reminders: JS hands over a self-contained copy; the native engine checks and notifies on its own. */
+    AsyncFunction("investReplaceMirror") { json: String ->
+      val context = appContext.reactContext ?: return@AsyncFunction false
+      return@AsyncFunction VelnoraInvestAlarms.replace(context, json)
+    }
+
+    Function("investOwner") {
+      val context = appContext.reactContext ?: return@Function null
+      return@Function try { VelnoraInvestStore.get(context).owner() } catch (_: Throwable) { null }
+    }
+
+    AsyncFunction("investStatus") {
+      val context = appContext.reactContext ?: return@AsyncFunction null
+      return@AsyncFunction VelnoraInvestAlarms.status(context)
+    }
+
+    AsyncFunction("investRecentChecks") { planId: String?, limit: Int ->
+      val context = appContext.reactContext ?: return@AsyncFunction emptyList<Map<String, Any?>>()
+      return@AsyncFunction VelnoraInvestStore.get(context).recent(planId, limit.coerceIn(1, 200))
+    }
+
+    Function("investOpenExactAlarmSettings") {
+      val context = appContext.reactContext ?: return@Function false
+      return@Function VelnoraInvestAlarms.openExactAlarmSettings(context)
+    }
+
+    Function("investOpenBatterySettings") {
+      val context = appContext.reactContext ?: return@Function false
+      return@Function VelnoraInvestAlarms.openBatterySettings(context)
+    }
+
     AsyncFunction("setOwnerHint") { userId: String -> store().setOwnerHint(userId) }
 
     AsyncFunction("clearOwnerHint") { store().clearOwnerHint() }

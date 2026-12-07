@@ -1,4 +1,5 @@
 import { loadSession } from '../../auth';
+import { flushInvestmentAlarmSync } from '../investments/alarmMirror';
 import { diag } from './diagnostics';
 import { getNativeCheckIn, getNativeReviewNotifier } from '../../sms';
 import { drainNativeReviewActions } from './reviewActionDrain.native';
@@ -32,6 +33,8 @@ export async function runBackgroundCapture(): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, REVIEW_SETTLE_MS + 500));
     await drainNativeStagedSms(session, rules);
     await runReviewPass(getServiceDb(), session?.user.id ?? null);
+    // A bank SMS may have stated a new balance: hand it to the investment reminders before this task ends.
+    await flushInvestmentAlarmSync().catch(() => undefined);
   } catch (error) {
     await logCaptureEvent('headless', 'held', 'drain_failed');
     throw error;

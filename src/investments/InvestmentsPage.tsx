@@ -1,6 +1,6 @@
 /**
  * Investments (Quick Access > Investments, or Profile > Investments): recurring investment plans, kept on this device
- * only. This phase covers the plans themselves; reminders, balance checks and investment transactions build on them.
+ * only. Reminders and balance checks run natively (see alarmMirror.ts); this page edits plans and shows their status.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native';
@@ -15,6 +15,12 @@ import { TimeField } from '../ui/TimePicker';
 import { FullPage } from '../screens/SettingsPages';
 import { getServiceDb } from '../services/transactionService';
 import { accountLabel, listAccounts, type AccountView } from '../services/accountService';
+import { getStaleHours, latestBalance, type BalanceSnapshot } from '../services/accountBalanceService';
+import { activeCurrency } from '../ui/currency';
+import { investReminders } from '../../sms';
+import { moneyFormatFor } from './alarmMirror';
+import { balanceLineFor, describeCheck, type BalanceLine, type InvestCheckLogEntry } from './reminderStatus';
+import { RemindersSection } from './RemindersSection';
 import { formatDisplayDate, formatDisplayTime, localYmd, type Ymd } from '../services/dateUtils';
 import { parseMoneyToPaise, paiseToInput } from '../services/splitDraft';
 import { describeSchedule, relativeDayLabel, WEEKDAY_NAMES } from './schedule';
@@ -44,11 +50,20 @@ export function InvestmentsPage({ visible, scope, colors, onClose, onOpenAccount
   const [editing, setEditing] = useState<Editing>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [showArchived, setShowArchived] = useState(false);
+  const [balances, setBalances] = useState<Record<string, BalanceSnapshot | null>>({});
+  const [staleHours, setStaleHours] = useState(48);
+  const [refreshKey, setRefreshKey] = useState(0);
   const animate = useAnimateNext();
 
   const load = useCallback(async () => {
-    try { setViews(await listPlanViews(getServiceDb(), scope, new Date(), { includeArchived: true })); setLoadError(false); }
-    catch { setLoadError(true); }
+    try {
+      const db = getServiceDb();
+      const list = await listPlanViews(db, scope, new Date(), { includeArchived: true });
+      const map: Record<string, BalanceSnapshot | null> = {};
+      for (const v of list) if (v.account && !(v.account.id in map)) map[v.account.id] = await latestBalance(db, scope, v.account.id);
+      setStaleHours(await getStaleHours(db));
+      setBalances(map); setViews(list); setLoadError(false); setRefreshKey((k) => k + 1);
+    } catch { setLoadError(true); }
   }, [scope]);
   useEffect(() => { if (visible) { setViews(null); void load(); } else { setEditing(null); setOpenId(null); } }, [visible, load]);
 
@@ -58,6 +73,8 @@ export function InvestmentsPage({ visible, scope, colors, onClose, onOpenAccount
   const upcoming = active.filter((v) => v.next).sort((a, b) => a.next!.at.getTime() - b.next!.at.getTime())[0];
   const opened = (views ?? []).find((v) => v.plan.id === openId) ?? null;
   const today = localYmd(new Date());
+  const money = moneyFormatFor(activeCurrency());
+  const lineFor = (v: PlanView) => balanceLineFor(v, views ?? [], v.account ? balances[v.account.id] ?? null : null, staleHours, money, new Date());
 
   return <FullPage visible={visible} onClose={onClose} colors={colors} title="Investments" closeLabel="Close investments">
     {loadError ? <View style={{ alignItems: 'center', paddingVertical: 40, gap: 12 }}>
@@ -84,14 +101,16 @@ export function InvestmentsPage({ visible, scope, colors, onClose, onOpenAccount
         <Text style={{ color: colors.text, ...type.cardTitle, marginTop: space.md }}>No investment plans yet</Text>
         <Text style={{ color: colors.muted, textAlign: 'center', marginTop: 6 }}>Add a SIP or other recurring investment: how much, how often, and which bank account pays for it.</Text>
       </View> : <View style={{ marginTop: space.lg, gap: space.md }}>
-        {current.map((v) => <PlanCard key={v.plan.id} view={v} today={today} colors={colors} onPress={() => setOpenId(v.plan.id)} />)}
+        {current.map((v) => <PlanCard key={v.plan.id} view={v} line={lineFor(v)} today={today} colors={colors} onPress={() => setOpenId(v.plan.id)} />)}
       </View>}
+
+      {current.length ? <RemindersSection scope={scope} colors={colors} hasActivePlans={active.length > 0} refreshKey={refreshKey} /> : null}
 
       {archived.length ? <View style={{ marginTop: space.xl }}>
         <Pressable onPress={() => { animate(); setShowArchived((s) => !s); }} accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }}>
           <Text style={{ color: palette.accentText, ...type.bodyStrong }}>{showArchived ? 'Hide' : 'Show'} archived ({archived.length})</Text>
         </Pressable>
-        {showArchived ? <View style={{ gap: space.md }}>{archived.map((v) => <PlanCard key={v.plan.id} view={v} today={today} colors={colors} onPress={() => setOpenId(v.plan.id)} />)}</View> : null}
+        {showArchived ? <View style={{ gap: space.md }}>{archived.map((v) => <PlanCard key={v.plan.id} view={v} line={null} today={today} colors={colors} onPress={() => setOpenId(v.plan.id)} />)}</View> : null}
       </View> : null}
     </>}
 
@@ -118,7 +137,16 @@ function FundingLine({ view, colors }: { view: PlanView; colors: Colors }) {
   </View>;
 }
 
-function PlanCard({ view, today, colors, onPress }: { view: PlanView; today: Ymd; colors: Colors; onPress: () => void }) {
+const LINE_COLOR: Record<BalanceLine['state'], (c: Colors) => string> = {
+  enough: () => palette.accentText, low: () => palette.expenseText, unknown: () => palette.warning, no_account: () => palette.warning, not_checked: (c) => c.muted,
+};
+
+function BalanceLineText({ line, colors }: { line: BalanceLine | null; colors: Colors }) {
+  if (!line) return null;
+  return <Text style={{ color: LINE_COLOR[line.state](colors), ...type.caption }}>{line.text}</Text>;
+}
+
+function PlanCard({ view, line, today, colors, onPress }: { view: PlanView; line: BalanceLine | null; today: Ymd; colors: Colors; onPress: () => void }) {
   const p = view.plan;
   return <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${p.name}, ${formatPaise(p.amount_paise)}, ${STATE_LABEL[view.state]}`}
     style={({ pressed }) => ({ borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, padding: space.lg, gap: 8, opacity: pressed ? 0.88 : 1 })}>
@@ -134,6 +162,7 @@ function PlanCard({ view, today, colors, onPress }: { view: PlanView; today: Ymd
       <Text style={{ color: colors.muted, ...type.caption, flexShrink: 1 }}>{describeSchedule(p)}</Text>
     </View>
     {view.next ? <Text style={{ color: colors.text, ...type.caption }}>Next: {relativeDayLabel(view.next.date, today)}</Text> : null}
+    <BalanceLineText line={line} colors={colors} />
     <FundingLine view={view} colors={colors} />
   </Pressable>;
 }
@@ -151,12 +180,14 @@ function PlanDetailSheet({ view, scope, colors, today, onClose, onChanged, onEdi
   view: PlanView | null; scope: string | null; colors: Colors; today: Ymd; onClose: () => void; onChanged: () => Promise<void>; onEdit: (plan: InvestmentPlan) => void;
 }) {
   const [events, setEvents] = useState<PlanEvent[]>([]);
+  const [checks, setChecks] = useState<InvestCheckLogEntry[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const id = view?.plan.id;
   useEffect(() => {
     setError('');
     if (id) void getPlanEvents(getServiceDb(), scope, id).then(setEvents).catch(() => setEvents([]));
+    if (id) void investReminders.recentChecks(id, 10).then(setChecks).catch(() => setChecks([]));
   }, [id, scope, view?.plan.updated_at]);
   if (!view) return <Sheet visible={false} onClose={onClose} title="" colors={colors}><View /></Sheet>;
   const p = view.plan;
@@ -201,6 +232,14 @@ function PlanDetailSheet({ view, scope, colors, today, onClose, onChanged, onEdi
         : <Button title="Archive plan" kind="ghost" icon={Archive} busy={busy} onPress={() => void run(() => archivePlan(db, scope, p.id))} />}
       <Button title="Delete plan" kind="danger" icon={Trash} disabled={busy} onPress={confirmDelete} />
     </View>
+
+    {checks.length ? <View style={{ marginTop: space.xl }}>
+      <Text style={{ color: colors.text, ...type.section, marginBottom: space.sm }}>Recent checks</Text>
+      {checks.map((c) => <View key={`${c.date}|${c.kind}`} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12, paddingVertical: 8 }}>
+        <Text style={{ color: colors.text, ...type.body, flex: 1 }}>{describeCheck(c)}</Text>
+        <Text style={{ color: colors.muted, ...type.caption }}>{formatDisplayDate(c.date)}</Text>
+      </View>)}
+    </View> : null}
 
     {events.length ? <View style={{ marginTop: space.xl }}>
       <Text style={{ color: colors.text, ...type.section, marginBottom: space.sm }}>History</Text>

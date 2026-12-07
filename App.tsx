@@ -72,6 +72,7 @@ import { QuickAddSheet } from './src/screens/QuickAddSheet';
 import { CompleteTransactionSheet, ReviewSheet, StatementImportSheet } from './src/screens/LedgerSheets';
 import { AccountsSheet } from './src/screens/AccountsSheet';
 import { InvestmentsPage } from './src/investments/InvestmentsPage';
+import { requestInvestmentAlarmSync } from './src/investments/alarmMirror';
 import { DateField } from './src/ui/CalendarDatePicker';
 import { TimeField } from './src/ui/TimePicker';
 import { ToastHost, notices, showToast } from './src/ui/Toast';
@@ -423,9 +424,18 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
   useEffect(() => { setReviewNotifierPort(getNativeReviewNotifier()); setCheckInPort(getNativeCheckIn()); }, []);
   // Hand the saved check-in setting to the native alarm at every start (also repairs it after a data clear or update).
   useEffect(() => { if (dbReady && settled) void syncCheckInSchedule(getServiceDb()).catch(() => undefined); }, [dbReady, settled]);
+  // Investment reminders belong to whoever is using the app: hand them over at start, on sign-in/out, when the currency
+  // changes and on every return to the foreground (that also refreshes the dates ahead and repairs a cleared copy).
+  useEffect(() => {
+    if (!dbReady || !settled) return;
+    requestInvestmentAlarmSync(scope, true);
+    const sub = AppState.addEventListener('change', (state) => { if (state === 'active') requestInvestmentAlarmSync(scope, true); });
+    return () => sub.remove();
+  }, [dbReady, settled, scope, currency]);
   const handleReviewLink = useRef<(link: ReviewLink) => void>(() => undefined);
   handleReviewLink.current = (link) => {
     if (link.kind === 'quick-add') { setShowQuickAdd(true); return; }
+    if (link.kind === 'investments') { setShowInvestments(true); return; }
     if (link.kind === 'queue') { setShowReview(true); return; }
     void resolveReviewTarget(getServiceDb(), scope, link.id).then((target) => {
       if (target.status === 'missing') { cancelReviewNotification(link.id); showToast('This transaction is no longer available.', 'info', 'review-missing'); return; }

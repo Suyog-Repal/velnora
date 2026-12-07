@@ -17,4 +17,6 @@ android {
 dependencies {
   implementation 'com.facebook.react:react-android'
   testImplementation 'junit:junit:4.13.2'
+  // The real org.json for JVM unit tests (Android's copy is stubbed there).
+  testImplementation 'org.json:json:20240303'
 }

@@ -1,0 +1,89 @@
+# Investment reminders: on-device checklist
+
+The rules, dates and timing are covered by automated tests (`npm test`, and the native tests via
+`cd android && ./gradlew :velnora-sms:testDebugUnitTest`). What only a real phone can show is whether Android delivers
+the alarm and the notification. Run this on a **release build** (a debug build needs Metro for its JS, but the reminder
+engine itself is native and does not).
+
+Use invented plans and small amounts. Nothing here touches the backend: plans, balances and reminders stay on the phone.
+
+## Setup
+
+1. Install the build, sign in (or continue as guest), and add a bank account in **Profile > Accounts & balances**.
+2. Open **Investments** (Quick Access or Profile) and check the **Reminders** section. Note which warnings appear.
+3. For quick tests, set a plan's reminder time 2–3 minutes ahead. With **exact timing** allowed, the check runs within
+   about a minute of that time; without it, Android may delay it (often minutes, sometimes longer in Doze).
+
+## Permissions (Android 13+ and 12+)
+
+| # | Step | Expected |
+|---|------|----------|
+| P1 | Fresh install, Android 13+: open Investments with a plan | "Notifications are off" card. Its button shows the system permission dialog. |
+| P2 | Refuse twice, then tap the button again | Opens Velnora's notification settings. Returning to the app clears the card once allowed. |
+| P3 | Android 12+: Settings > Apps > Special access > Alarms & reminders > Velnora: off | "Reminders may arrive late" card. Its button opens that setting. Turning it on removes the card on return. |
+| P4 | Battery: set Velnora to "Optimised"/"Restricted" | "Battery saver can block reminders" card; button opens the battery list. |
+| P5 | Turn off only the "Investment reminders" channel in Velnora's notification settings | "Notifications are off" card appears (the channel counts). |
+
+## Balance checks (smart mode, the default)
+
+| # | Setup | Expected at the reminder time |
+|---|-------|-------------------------------|
+| S1 | ₹20 daily plan on SBI; enter SBI balance ₹10 | "SBI ··xxxx balance may be too low … Please maintain at least ₹20 in this account. Last balance: ₹10, …" |
+| S2 | Same, balance ₹50 | **No notification.** Plan detail > Recent checks: "Balance enough: no alert". |
+| S3 | ₹20 + ₹30 safety buffer, balance ₹40 | Alert: at least ₹50 (₹20 + ₹30 safety buffer). With ₹50: silence. |
+| S4 | Two plans on SBI on the same day (₹20, buffer ₹30; ₹500, buffer ₹100), balance ₹600 | **One** alert listing both, at least ₹620 (largest buffer once). |
+| S5 | Plan A at 10:00, plan B at 18:00, same account and day, low balance | One alert at 10:00 naming both; **nothing** at 18:00 (B shows "Included in an earlier alert"). |
+| S6 | One plan on SBI (low), one on BOB (enough) | Alert for SBI only; amounts never combined. |
+| S7 | Balance entered 3 days ago (staleness 48 h) | "Couldn't verify your SBI … balance … is from 3 days ago." Never "insufficient" or "enough". |
+| S8 | No balance ever entered | "No SBI … balance is saved in Velnora." |
+| S9 | S7 with "Tell me when the balance can't be verified" off | No notification. Recent checks: "Balance not verified: no alert". |
+| S10 | A bank SMS that states the available balance arrives before the check (app closed) | The check uses that balance (it was handed over in the background). |
+
+## Modes and options
+
+| # | Setup | Expected |
+|---|-------|----------|
+| M1 | Reminder-only plan, any balance | "Today: ₹20 …" reminder; no balance claim. |
+| M2 | Manual confirmation plan | "Check your SBI … balance", with the amount to keep. |
+| M3 | "Remind me even when the balance is enough" on, balance enough | A plain reminder saying the last balance covers it. |
+| M4 | "Also check the day before" on | The same check a day earlier at the same time, worded "tomorrow". |
+| M5 | Tap any investment notification | Velnora opens on the Investments page (also from a cold start). |
+| M6 | Lock the phone when a notification arrives | Lock screen shows only "Investment reminder" (no amounts or bank). |
+
+## Changes, duplicates and the schedule
+
+| # | Step | Expected |
+|---|------|----------|
+| C1 | Edit a plan's time to 2 minutes ahead | The check runs at the new time; "Next check" on the page updates. |
+| C2 | After a check ran today, edit the plan to a later time today | No second notification today for that plan. |
+| C3 | Pause the plan before its time | No notification. Resume: the next date gets one. |
+| C4 | Archive or delete the plan before its time | No notification. |
+| C5 | Close the app (swipe away) before the time | The notification still arrives. |
+| C6 | Open and close the app repeatedly around the time | Exactly one notification. |
+| C7 | Monthly plan on the 31st, phone date in a 30-day month or February | Runs on the last day of the month. |
+
+## Reboot, clock and timezone
+
+| # | Step | Expected |
+|---|------|----------|
+| R1 | Plan in 10 minutes; reboot; don't open the app | The notification arrives on time. |
+| R2 | Plan at a time; phone off over that time; turn on within 6 hours | The missed check runs shortly after boot (once). |
+| R3 | Same, but turned on more than 6 hours later | That check is skipped (no stale alert); the next date works. |
+| R4 | Change the timezone (e.g. India to Dubai) with a plan at 08:00 | It fires at 08:00 **local Dubai time**, on the same date. |
+| R5 | Change the clock manually past the reminder time (within 6 h) | The check runs once. |
+| R6 | Update the app (install a newer build) | Reminders keep working without opening the app. |
+| R7 | Sign out, then sign in as another account | Only the current person's plans remind. |
+
+## What a pass does NOT mean
+
+A notification is only a reminder. Velnora does not make the payment, and nothing is marked paid or completed because a
+reminder was shown (Phase 4 adds the investment transactions themselves).
+
+## Known limits
+
+- Without exact timing (P3), Android decides when the alarm runs; checks more than 6 hours late are dropped.
+- Some phone makers (Xiaomi, Oppo, Vivo, Realme, OnePlus, Samsung with "Deep sleeping apps") stop background alarms
+  until the person allows the app in their battery or auto-start settings. Velnora can only point to the setting.
+- Dates are handed over for about 400 days and refreshed every time the app opens.
+- If the phone's notifications are off at check time, the check is still logged ("not shown: notifications were off")
+  and is not repeated later.

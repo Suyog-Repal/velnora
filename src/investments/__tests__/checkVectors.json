@@ -1,0 +1,2246 @@
+{
+  "note": "Shared by src/investments/__tests__/checkRules.test.ts and VelnoraInvestRulesTest.kt. Inputs are hand-written; expected values were generated from checkRules.ts and reviewed.",
+  "nowMs": 1796610600000,
+  "cases": [
+    {
+      "name": "spec example: ₹20 daily SIP, SBI balance ₹10 -> low-balance alert",
+      "input": {
+        "plans": [
+          {
+            "id": "HDFC Flexi Cap",
+            "name": "HDFC Flexi Cap",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 0,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          }
+        ],
+        "occurrences": [
+          {
+            "planId": "HDFC Flexi Cap",
+            "date": "2026-12-07"
+          }
+        ],
+        "balances": {
+          "sbi": {
+            "amountPaise": 1000,
+            "capturedAtMs": 1796607000000,
+            "reliable": true
+          }
+        },
+        "prefs": {
+          "staleHours": 48,
+          "unknownAlert": true,
+          "generalReminder": false,
+          "money": {
+            "symbol": "₹",
+            "groupSeparator": ",",
+            "indianGrouping": true
+          }
+        },
+        "due": [
+          {
+            "planId": "HDFC Flexi Cap",
+            "date": "2026-12-07",
+            "kind": "check"
+          }
+        ],
+        "nowMs": 1796610600000
+      },
+      "expect": {
+        "notifications": [
+          {
+            "key": "low|acct:sbi|2026-12-07|check",
+            "type": "low",
+            "title": "SBI ··1234 balance may be too low",
+            "body": "Your SBI ··1234 balance may be insufficient for your ₹20 daily SIP (HDFC Flexi Cap) today. Please maintain at least ₹20 in this account. Last balance: ₹10, 1 h ago.",
+            "planIds": [
+              "HDFC Flexi Cap"
+            ]
+          }
+        ],
+        "outcomes": [
+          {
+            "planId": "HDFC Flexi Cap",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "low"
+          }
+        ]
+      }
+    },
+    {
+      "name": "spec example: balance ₹50 -> silence",
+      "input": {
+        "plans": [
+          {
+            "id": "HDFC Flexi Cap",
+            "name": "HDFC Flexi Cap",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 0,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          }
+        ],
+        "occurrences": [
+          {
+            "planId": "HDFC Flexi Cap",
+            "date": "2026-12-07"
+          }
+        ],
+        "balances": {
+          "sbi": {
+            "amountPaise": 5000,
+            "capturedAtMs": 1796607000000,
+            "reliable": true
+          }
+        },
+        "prefs": {
+          "staleHours": 48,
+          "unknownAlert": true,
+          "generalReminder": false,
+          "money": {
+            "symbol": "₹",
+            "groupSeparator": ",",
+            "indianGrouping": true
+          }
+        },
+        "due": [
+          {
+            "planId": "HDFC Flexi Cap",
+            "date": "2026-12-07",
+            "kind": "check"
+          }
+        ],
+        "nowMs": 1796610600000
+      },
+      "expect": {
+        "notifications": [],
+        "outcomes": [
+          {
+            "planId": "HDFC Flexi Cap",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "sufficient"
+          }
+        ]
+      }
+    },
+    {
+      "name": "buffer is added to the amount: ₹20 + ₹30 buffer, balance ₹40 -> low",
+      "input": {
+        "plans": [
+          {
+            "id": "A",
+            "name": "A",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 3000,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          }
+        ],
+        "occurrences": [
+          {
+            "planId": "A",
+            "date": "2026-12-07"
+          }
+        ],
+        "balances": {
+          "sbi": {
+            "amountPaise": 4000,
+            "capturedAtMs": 1796607000000,
+            "reliable": true
+          }
+        },
+        "prefs": {
+          "staleHours": 48,
+          "unknownAlert": true,
+          "generalReminder": false,
+          "money": {
+            "symbol": "₹",
+            "groupSeparator": ",",
+            "indianGrouping": true
+          }
+        },
+        "due": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check"
+          }
+        ],
+        "nowMs": 1796610600000
+      },
+      "expect": {
+        "notifications": [
+          {
+            "key": "low|acct:sbi|2026-12-07|check",
+            "type": "low",
+            "title": "SBI ··1234 balance may be too low",
+            "body": "Your SBI ··1234 balance may be insufficient for your ₹20 daily SIP (A) today. Please maintain at least ₹50 in this account (₹20 + ₹30 safety buffer). Last balance: ₹40, 1 h ago.",
+            "planIds": [
+              "A"
+            ]
+          }
+        ],
+        "outcomes": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "low"
+          }
+        ]
+      }
+    },
+    {
+      "name": "exactly the required amount is enough",
+      "input": {
+        "plans": [
+          {
+            "id": "A",
+            "name": "A",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 3000,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          }
+        ],
+        "occurrences": [
+          {
+            "planId": "A",
+            "date": "2026-12-07"
+          }
+        ],
+        "balances": {
+          "sbi": {
+            "amountPaise": 5000,
+            "capturedAtMs": 1796607000000,
+            "reliable": true
+          }
+        },
+        "prefs": {
+          "staleHours": 48,
+          "unknownAlert": true,
+          "generalReminder": false,
+          "money": {
+            "symbol": "₹",
+            "groupSeparator": ",",
+            "indianGrouping": true
+          }
+        },
+        "due": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check"
+          }
+        ],
+        "nowMs": 1796610600000
+      },
+      "expect": {
+        "notifications": [],
+        "outcomes": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "sufficient"
+          }
+        ]
+      }
+    },
+    {
+      "name": "two plans on one account and day: amounts summed, largest buffer once",
+      "input": {
+        "plans": [
+          {
+            "id": "A",
+            "name": "A",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 3000,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          },
+          {
+            "id": "B",
+            "name": "B",
+            "amountPaise": 50000,
+            "frequency": "monthly",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 10000,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          }
+        ],
+        "occurrences": [
+          {
+            "planId": "A",
+            "date": "2026-12-07"
+          },
+          {
+            "planId": "B",
+            "date": "2026-12-07"
+          }
+        ],
+        "balances": {
+          "sbi": {
+            "amountPaise": 60000,
+            "capturedAtMs": 1796607000000,
+            "reliable": true
+          }
+        },
+        "prefs": {
+          "staleHours": 48,
+          "unknownAlert": true,
+          "generalReminder": false,
+          "money": {
+            "symbol": "₹",
+            "groupSeparator": ",",
+            "indianGrouping": true
+          }
+        },
+        "due": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check"
+          },
+          {
+            "planId": "B",
+            "date": "2026-12-07",
+            "kind": "check"
+          }
+        ],
+        "nowMs": 1796610600000
+      },
+      "expect": {
+        "notifications": [
+          {
+            "key": "low|acct:sbi|2026-12-07|check",
+            "type": "low",
+            "title": "SBI ··1234 balance may be too low",
+            "body": "Your SBI ··1234 balance may be insufficient for today's investments: A ₹20, B ₹500. Please maintain at least ₹620 in this account (₹520 + ₹100 safety buffer). Last balance: ₹600, 1 h ago.",
+            "planIds": [
+              "A",
+              "B"
+            ]
+          }
+        ],
+        "outcomes": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "low"
+          },
+          {
+            "planId": "B",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "low"
+          }
+        ]
+      }
+    },
+    {
+      "name": "the same two plans with ₹620 are covered",
+      "input": {
+        "plans": [
+          {
+            "id": "A",
+            "name": "A",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 3000,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          },
+          {
+            "id": "B",
+            "name": "B",
+            "amountPaise": 50000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 10000,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          }
+        ],
+        "occurrences": [
+          {
+            "planId": "A",
+            "date": "2026-12-07"
+          },
+          {
+            "planId": "B",
+            "date": "2026-12-07"
+          }
+        ],
+        "balances": {
+          "sbi": {
+            "amountPaise": 62000,
+            "capturedAtMs": 1796607000000,
+            "reliable": true
+          }
+        },
+        "prefs": {
+          "staleHours": 48,
+          "unknownAlert": true,
+          "generalReminder": false,
+          "money": {
+            "symbol": "₹",
+            "groupSeparator": ",",
+            "indianGrouping": true
+          }
+        },
+        "due": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check"
+          },
+          {
+            "planId": "B",
+            "date": "2026-12-07",
+            "kind": "check"
+          }
+        ],
+        "nowMs": 1796610600000
+      },
+      "expect": {
+        "notifications": [],
+        "outcomes": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "sufficient"
+          },
+          {
+            "planId": "B",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "sufficient"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a later plan the same day counts toward the requirement and is covered by the alert",
+      "input": {
+        "plans": [
+          {
+            "id": "Morning",
+            "name": "Morning",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 0,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          },
+          {
+            "id": "Evening",
+            "name": "Evening",
+            "amountPaise": 30000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 0,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          }
+        ],
+        "occurrences": [
+          {
+            "planId": "Morning",
+            "date": "2026-12-07"
+          },
+          {
+            "planId": "Evening",
+            "date": "2026-12-07"
+          }
+        ],
+        "balances": {
+          "sbi": {
+            "amountPaise": 10000,
+            "capturedAtMs": 1796607000000,
+            "reliable": true
+          }
+        },
+        "prefs": {
+          "staleHours": 48,
+          "unknownAlert": true,
+          "generalReminder": false,
+          "money": {
+            "symbol": "₹",
+            "groupSeparator": ",",
+            "indianGrouping": true
+          }
+        },
+        "due": [
+          {
+            "planId": "Morning",
+            "date": "2026-12-07",
+            "kind": "check"
+          }
+        ],
+        "nowMs": 1796610600000
+      },
+      "expect": {
+        "notifications": [
+          {
+            "key": "low|acct:sbi|2026-12-07|check",
+            "type": "low",
+            "title": "SBI ··1234 balance may be too low",
+            "body": "Your SBI ··1234 balance may be insufficient for today's investments: Evening ₹300, Morning ₹20. Please maintain at least ₹320 in this account. Last balance: ₹100, 1 h ago.",
+            "planIds": [
+              "Morning"
+            ]
+          }
+        ],
+        "outcomes": [
+          {
+            "planId": "Morning",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "low"
+          },
+          {
+            "planId": "Evening",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "covered"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a plan not occurring that day is not counted",
+      "input": {
+        "plans": [
+          {
+            "id": "Daily",
+            "name": "Daily",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 0,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          },
+          {
+            "id": "Monthly",
+            "name": "Monthly",
+            "amountPaise": 500000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 0,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          }
+        ],
+        "occurrences": [
+          {
+            "planId": "Daily",
+            "date": "2026-12-07"
+          }
+        ],
+        "balances": {
+          "sbi": {
+            "amountPaise": 3000,
+            "capturedAtMs": 1796607000000,
+            "reliable": true
+          }
+        },
+        "prefs": {
+          "staleHours": 48,
+          "unknownAlert": true,
+          "generalReminder": false,
+          "money": {
+            "symbol": "₹",
+            "groupSeparator": ",",
+            "indianGrouping": true
+          }
+        },
+        "due": [
+          {
+            "planId": "Daily",
+            "date": "2026-12-07",
+            "kind": "check"
+          }
+        ],
+        "nowMs": 1796610600000
+      },
+      "expect": {
+        "notifications": [],
+        "outcomes": [
+          {
+            "planId": "Daily",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "sufficient"
+          }
+        ]
+      }
+    },
+    {
+      "name": "different accounts are never combined",
+      "input": {
+        "plans": [
+          {
+            "id": "A",
+            "name": "A",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 0,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          },
+          {
+            "id": "B",
+            "name": "B",
+            "amountPaise": 50000,
+            "frequency": "daily",
+            "accountId": "bob",
+            "accountLabel": "Bank of Baroda ··5678",
+            "bufferPaise": 0,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          }
+        ],
+        "occurrences": [
+          {
+            "planId": "A",
+            "date": "2026-12-07"
+          },
+          {
+            "planId": "B",
+            "date": "2026-12-07"
+          }
+        ],
+        "balances": {
+          "sbi": {
+            "amountPaise": 2500,
+            "capturedAtMs": 1796607000000,
+            "reliable": true
+          },
+          "bob": {
+            "amountPaise": 100000,
+            "capturedAtMs": 1796607000000,
+            "reliable": true
+          }
+        },
+        "prefs": {
+          "staleHours": 48,
+          "unknownAlert": true,
+          "generalReminder": false,
+          "money": {
+            "symbol": "₹",
+            "groupSeparator": ",",
+            "indianGrouping": true
+          }
+        },
+        "due": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check"
+          },
+          {
+            "planId": "B",
+            "date": "2026-12-07",
+            "kind": "check"
+          }
+        ],
+        "nowMs": 1796610600000
+      },
+      "expect": {
+        "notifications": [],
+        "outcomes": [
+          {
+            "planId": "B",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "sufficient"
+          },
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "sufficient"
+          }
+        ]
+      }
+    },
+    {
+      "name": "one low account, one fine account: only the low one alerts",
+      "input": {
+        "plans": [
+          {
+            "id": "A",
+            "name": "A",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 0,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          },
+          {
+            "id": "B",
+            "name": "B",
+            "amountPaise": 50000,
+            "frequency": "daily",
+            "accountId": "bob",
+            "accountLabel": "Bank of Baroda ··5678",
+            "bufferPaise": 0,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          }
+        ],
+        "occurrences": [
+          {
+            "planId": "A",
+            "date": "2026-12-07"
+          },
+          {
+            "planId": "B",
+            "date": "2026-12-07"
+          }
+        ],
+        "balances": {
+          "sbi": {
+            "amountPaise": 2500,
+            "capturedAtMs": 1796607000000,
+            "reliable": true
+          },
+          "bob": {
+            "amountPaise": 10000,
+            "capturedAtMs": 1796607000000,
+            "reliable": true
+          }
+        },
+        "prefs": {
+          "staleHours": 48,
+          "unknownAlert": true,
+          "generalReminder": false,
+          "money": {
+            "symbol": "₹",
+            "groupSeparator": ",",
+            "indianGrouping": true
+          }
+        },
+        "due": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check"
+          },
+          {
+            "planId": "B",
+            "date": "2026-12-07",
+            "kind": "check"
+          }
+        ],
+        "nowMs": 1796610600000
+      },
+      "expect": {
+        "notifications": [
+          {
+            "key": "low|acct:bob|2026-12-07|check",
+            "type": "low",
+            "title": "Bank of Baroda ··5678 balance may be too low",
+            "body": "Your Bank of Baroda ··5678 balance may be insufficient for your ₹500 daily SIP (B) today. Please maintain at least ₹500 in this account. Last balance: ₹100, 1 h ago.",
+            "planIds": [
+              "B"
+            ]
+          }
+        ],
+        "outcomes": [
+          {
+            "planId": "B",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "low"
+          },
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "sufficient"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a stale balance makes no claim: neutral note",
+      "input": {
+        "plans": [
+          {
+            "id": "A",
+            "name": "A",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 0,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          }
+        ],
+        "occurrences": [
+          {
+            "planId": "A",
+            "date": "2026-12-07"
+          }
+        ],
+        "balances": {
+          "sbi": {
+            "amountPaise": 500,
+            "capturedAtMs": 1796434200000,
+            "reliable": true
+          }
+        },
+        "prefs": {
+          "staleHours": 48,
+          "unknownAlert": true,
+          "generalReminder": false,
+          "money": {
+            "symbol": "₹",
+            "groupSeparator": ",",
+            "indianGrouping": true
+          }
+        },
+        "due": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check"
+          }
+        ],
+        "nowMs": 1796610600000
+      },
+      "expect": {
+        "notifications": [
+          {
+            "key": "unknown|acct:sbi|2026-12-07|check",
+            "type": "unknown",
+            "title": "Couldn't verify your SBI ··1234 balance",
+            "body": "The last SBI ··1234 balance is from 2 days ago. A (₹20) is due today. Update the balance in Velnora so it can check for you.",
+            "planIds": [
+              "A"
+            ]
+          }
+        ],
+        "outcomes": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "unknown"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a stale balance with the neutral note off: silence",
+      "input": {
+        "plans": [
+          {
+            "id": "A",
+            "name": "A",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 0,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          }
+        ],
+        "occurrences": [
+          {
+            "planId": "A",
+            "date": "2026-12-07"
+          }
+        ],
+        "balances": {
+          "sbi": {
+            "amountPaise": 500,
+            "capturedAtMs": 1796434200000,
+            "reliable": true
+          }
+        },
+        "prefs": {
+          "staleHours": 48,
+          "unknownAlert": false,
+          "generalReminder": false,
+          "money": {
+            "symbol": "₹",
+            "groupSeparator": ",",
+            "indianGrouping": true
+          }
+        },
+        "due": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check"
+          }
+        ],
+        "nowMs": 1796610600000
+      },
+      "expect": {
+        "notifications": [],
+        "outcomes": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "unknown_silent"
+          }
+        ]
+      }
+    },
+    {
+      "name": "exactly at the staleness limit is still fresh",
+      "input": {
+        "plans": [
+          {
+            "id": "A",
+            "name": "A",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 0,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          }
+        ],
+        "occurrences": [
+          {
+            "planId": "A",
+            "date": "2026-12-07"
+          }
+        ],
+        "balances": {
+          "sbi": {
+            "amountPaise": 500,
+            "capturedAtMs": 1796437800000,
+            "reliable": true
+          }
+        },
+        "prefs": {
+          "staleHours": 48,
+          "unknownAlert": true,
+          "generalReminder": false,
+          "money": {
+            "symbol": "₹",
+            "groupSeparator": ",",
+            "indianGrouping": true
+          }
+        },
+        "due": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check"
+          }
+        ],
+        "nowMs": 1796610600000
+      },
+      "expect": {
+        "notifications": [
+          {
+            "key": "low|acct:sbi|2026-12-07|check",
+            "type": "low",
+            "title": "SBI ··1234 balance may be too low",
+            "body": "Your SBI ··1234 balance may be insufficient for your ₹20 daily SIP (A) today. Please maintain at least ₹20 in this account. Last balance: ₹5, 2 days ago.",
+            "planIds": [
+              "A"
+            ]
+          }
+        ],
+        "outcomes": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "low"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an unreliable balance makes no claim",
+      "input": {
+        "plans": [
+          {
+            "id": "A",
+            "name": "A",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 0,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          }
+        ],
+        "occurrences": [
+          {
+            "planId": "A",
+            "date": "2026-12-07"
+          }
+        ],
+        "balances": {
+          "sbi": {
+            "amountPaise": 500000,
+            "capturedAtMs": 1796607000000,
+            "reliable": false
+          }
+        },
+        "prefs": {
+          "staleHours": 48,
+          "unknownAlert": true,
+          "generalReminder": false,
+          "money": {
+            "symbol": "₹",
+            "groupSeparator": ",",
+            "indianGrouping": true
+          }
+        },
+        "due": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check"
+          }
+        ],
+        "nowMs": 1796610600000
+      },
+      "expect": {
+        "notifications": [
+          {
+            "key": "unknown|acct:sbi|2026-12-07|check",
+            "type": "unknown",
+            "title": "Couldn't verify your SBI ··1234 balance",
+            "body": "The last SBI ··1234 balance couldn't be verified. A (₹20) is due today. Update the balance in Velnora so it can check for you.",
+            "planIds": [
+              "A"
+            ]
+          }
+        ],
+        "outcomes": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "unknown"
+          }
+        ]
+      }
+    },
+    {
+      "name": "no balance saved makes no claim",
+      "input": {
+        "plans": [
+          {
+            "id": "A",
+            "name": "A",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 0,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          }
+        ],
+        "occurrences": [
+          {
+            "planId": "A",
+            "date": "2026-12-07"
+          }
+        ],
+        "balances": {},
+        "prefs": {
+          "staleHours": 48,
+          "unknownAlert": true,
+          "generalReminder": false,
+          "money": {
+            "symbol": "₹",
+            "groupSeparator": ",",
+            "indianGrouping": true
+          }
+        },
+        "due": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check"
+          }
+        ],
+        "nowMs": 1796610600000
+      },
+      "expect": {
+        "notifications": [
+          {
+            "key": "unknown|acct:sbi|2026-12-07|check",
+            "type": "unknown",
+            "title": "Couldn't verify your SBI ··1234 balance",
+            "body": "No SBI ··1234 balance is saved in Velnora. A (₹20) is due today. Update the balance in Velnora so it can check for you.",
+            "planIds": [
+              "A"
+            ]
+          }
+        ],
+        "outcomes": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "unknown"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a balance dated in the future counts as just taken",
+      "input": {
+        "plans": [
+          {
+            "id": "A",
+            "name": "A",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 0,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          }
+        ],
+        "occurrences": [
+          {
+            "planId": "A",
+            "date": "2026-12-07"
+          }
+        ],
+        "balances": {
+          "sbi": {
+            "amountPaise": 100,
+            "capturedAtMs": 1796617800000,
+            "reliable": true
+          }
+        },
+        "prefs": {
+          "staleHours": 48,
+          "unknownAlert": true,
+          "generalReminder": false,
+          "money": {
+            "symbol": "₹",
+            "groupSeparator": ",",
+            "indianGrouping": true
+          }
+        },
+        "due": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check"
+          }
+        ],
+        "nowMs": 1796610600000
+      },
+      "expect": {
+        "notifications": [
+          {
+            "key": "low|acct:sbi|2026-12-07|check",
+            "type": "low",
+            "title": "SBI ··1234 balance may be too low",
+            "body": "Your SBI ··1234 balance may be insufficient for your ₹20 daily SIP (A) today. Please maintain at least ₹20 in this account. Last balance: ₹1, just now.",
+            "planIds": [
+              "A"
+            ]
+          }
+        ],
+        "outcomes": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "low"
+          }
+        ]
+      }
+    },
+    {
+      "name": "reminder-only: a plain reminder, no balance claim even when low",
+      "input": {
+        "plans": [
+          {
+            "id": "A",
+            "name": "A",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 0,
+            "mode": "reminder",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          }
+        ],
+        "occurrences": [
+          {
+            "planId": "A",
+            "date": "2026-12-07"
+          }
+        ],
+        "balances": {
+          "sbi": {
+            "amountPaise": 100,
+            "capturedAtMs": 1796607000000,
+            "reliable": true
+          }
+        },
+        "prefs": {
+          "staleHours": 48,
+          "unknownAlert": true,
+          "generalReminder": false,
+          "money": {
+            "symbol": "₹",
+            "groupSeparator": ",",
+            "indianGrouping": true
+          }
+        },
+        "due": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check"
+          }
+        ],
+        "nowMs": 1796610600000
+      },
+      "expect": {
+        "notifications": [
+          {
+            "key": "reminder|acct:sbi|2026-12-07|check",
+            "type": "reminder",
+            "title": "Today: ₹20 A",
+            "body": "A (₹20) is due today on PhonePe, paid from SBI ··1234. This is a reminder only: Velnora doesn't make the payment.",
+            "planIds": [
+              "A"
+            ]
+          }
+        ],
+        "outcomes": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "reminder"
+          }
+        ]
+      }
+    },
+    {
+      "name": "manual confirmation asks to check the balance, buffer included",
+      "input": {
+        "plans": [
+          {
+            "id": "A",
+            "name": "A",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 5000,
+            "mode": "manual",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          }
+        ],
+        "occurrences": [
+          {
+            "planId": "A",
+            "date": "2026-12-07"
+          }
+        ],
+        "balances": {
+          "sbi": {
+            "amountPaise": 100000,
+            "capturedAtMs": 1796607000000,
+            "reliable": true
+          }
+        },
+        "prefs": {
+          "staleHours": 48,
+          "unknownAlert": true,
+          "generalReminder": false,
+          "money": {
+            "symbol": "₹",
+            "groupSeparator": ",",
+            "indianGrouping": true
+          }
+        },
+        "due": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check"
+          }
+        ],
+        "nowMs": 1796610600000
+      },
+      "expect": {
+        "notifications": [
+          {
+            "key": "confirm|acct:sbi|2026-12-07|check",
+            "type": "confirm",
+            "title": "Check your SBI ··1234 balance",
+            "body": "A (₹20) is due today. Make sure SBI ··1234 has at least ₹70 (including a ₹50 safety buffer), then update the balance in Velnora.",
+            "planIds": [
+              "A"
+            ]
+          }
+        ],
+        "outcomes": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "confirm"
+          }
+        ]
+      }
+    },
+    {
+      "name": "general reminder on: a sufficient balance still gets a plain reminder",
+      "input": {
+        "plans": [
+          {
+            "id": "A",
+            "name": "A",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 0,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          }
+        ],
+        "occurrences": [
+          {
+            "planId": "A",
+            "date": "2026-12-07"
+          }
+        ],
+        "balances": {
+          "sbi": {
+            "amountPaise": 50000,
+            "capturedAtMs": 1796607000000,
+            "reliable": true
+          }
+        },
+        "prefs": {
+          "staleHours": 48,
+          "unknownAlert": true,
+          "generalReminder": true,
+          "money": {
+            "symbol": "₹",
+            "groupSeparator": ",",
+            "indianGrouping": true
+          }
+        },
+        "due": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check"
+          }
+        ],
+        "nowMs": 1796610600000
+      },
+      "expect": {
+        "notifications": [
+          {
+            "key": "ok|acct:sbi|2026-12-07|check",
+            "type": "ok",
+            "title": "Today: ₹20 A",
+            "body": "A (₹20) is due today, paid from SBI ··1234. Your last SBI ··1234 balance (₹500, 1 h ago) covers it. Velnora doesn't make the payment.",
+            "planIds": [
+              "A"
+            ]
+          }
+        ],
+        "outcomes": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "ok"
+          }
+        ]
+      }
+    },
+    {
+      "name": "the day-before reminder says tomorrow",
+      "input": {
+        "plans": [
+          {
+            "id": "A",
+            "name": "A",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 0,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          }
+        ],
+        "occurrences": [
+          {
+            "planId": "A",
+            "date": "2026-12-07"
+          }
+        ],
+        "balances": {
+          "sbi": {
+            "amountPaise": 1000,
+            "capturedAtMs": 1796607000000,
+            "reliable": true
+          }
+        },
+        "prefs": {
+          "staleHours": 48,
+          "unknownAlert": true,
+          "generalReminder": false,
+          "money": {
+            "symbol": "₹",
+            "groupSeparator": ",",
+            "indianGrouping": true
+          }
+        },
+        "due": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "advance"
+          }
+        ],
+        "nowMs": 1796610600000
+      },
+      "expect": {
+        "notifications": [
+          {
+            "key": "low|acct:sbi|2026-12-07|advance",
+            "type": "low",
+            "title": "SBI ··1234 balance may be too low",
+            "body": "Your SBI ··1234 balance may be insufficient for your ₹20 daily SIP (A) tomorrow. Please maintain at least ₹20 in this account. Last balance: ₹10, 1 h ago.",
+            "planIds": [
+              "A"
+            ]
+          }
+        ],
+        "outcomes": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "advance",
+            "outcome": "low"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a smart plan without a funding account",
+      "input": {
+        "plans": [
+          {
+            "id": "A",
+            "name": "A",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": null,
+            "accountLabel": "",
+            "bufferPaise": 0,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          }
+        ],
+        "occurrences": [
+          {
+            "planId": "A",
+            "date": "2026-12-07"
+          }
+        ],
+        "balances": {},
+        "prefs": {
+          "staleHours": 48,
+          "unknownAlert": true,
+          "generalReminder": false,
+          "money": {
+            "symbol": "₹",
+            "groupSeparator": ",",
+            "indianGrouping": true
+          }
+        },
+        "due": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check"
+          }
+        ],
+        "nowMs": 1796610600000
+      },
+      "expect": {
+        "notifications": [
+          {
+            "key": "unknown|plan:A|2026-12-07|check",
+            "type": "unknown",
+            "title": "A: no bank account to check",
+            "body": "A (₹20) is due today, but it has no bank account for Velnora to check. Choose one in Velnora.",
+            "planIds": [
+              "A"
+            ]
+          }
+        ],
+        "outcomes": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "unknown"
+          }
+        ]
+      }
+    },
+    {
+      "name": "reminder and manual plans without a funding account",
+      "input": {
+        "plans": [
+          {
+            "id": "R",
+            "name": "R",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": null,
+            "accountLabel": "",
+            "bufferPaise": 0,
+            "mode": "reminder",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          },
+          {
+            "id": "M",
+            "name": "M",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": null,
+            "accountLabel": "",
+            "bufferPaise": 0,
+            "mode": "manual",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          }
+        ],
+        "occurrences": [
+          {
+            "planId": "R",
+            "date": "2026-12-07"
+          },
+          {
+            "planId": "M",
+            "date": "2026-12-07"
+          }
+        ],
+        "balances": {},
+        "prefs": {
+          "staleHours": 48,
+          "unknownAlert": true,
+          "generalReminder": false,
+          "money": {
+            "symbol": "₹",
+            "groupSeparator": ",",
+            "indianGrouping": true
+          }
+        },
+        "due": [
+          {
+            "planId": "R",
+            "date": "2026-12-07",
+            "kind": "check"
+          },
+          {
+            "planId": "M",
+            "date": "2026-12-07",
+            "kind": "check"
+          }
+        ],
+        "nowMs": 1796610600000
+      },
+      "expect": {
+        "notifications": [
+          {
+            "key": "confirm|plan:M|2026-12-07|check",
+            "type": "confirm",
+            "title": "Check your bank balance",
+            "body": "M (₹20) is due today. Make sure the bank account has at least ₹20, then update the balance in Velnora.",
+            "planIds": [
+              "M"
+            ]
+          },
+          {
+            "key": "reminder|plan:R|2026-12-07|check",
+            "type": "reminder",
+            "title": "Today: ₹20 R",
+            "body": "R (₹20) is due today on PhonePe. This is a reminder only: Velnora doesn't make the payment.",
+            "planIds": [
+              "R"
+            ]
+          }
+        ],
+        "outcomes": [
+          {
+            "planId": "M",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "confirm"
+          },
+          {
+            "planId": "R",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "reminder"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mixed modes on one account",
+      "input": {
+        "plans": [
+          {
+            "id": "S",
+            "name": "S",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 0,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          },
+          {
+            "id": "R",
+            "name": "R",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 0,
+            "mode": "reminder",
+            "platformLabel": "Groww",
+            "word": "SIP"
+          },
+          {
+            "id": "M",
+            "name": "M",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 0,
+            "mode": "manual",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          }
+        ],
+        "occurrences": [
+          {
+            "planId": "S",
+            "date": "2026-12-07"
+          },
+          {
+            "planId": "R",
+            "date": "2026-12-07"
+          },
+          {
+            "planId": "M",
+            "date": "2026-12-07"
+          }
+        ],
+        "balances": {
+          "sbi": {
+            "amountPaise": 1000,
+            "capturedAtMs": 1796607000000,
+            "reliable": true
+          }
+        },
+        "prefs": {
+          "staleHours": 48,
+          "unknownAlert": true,
+          "generalReminder": false,
+          "money": {
+            "symbol": "₹",
+            "groupSeparator": ",",
+            "indianGrouping": true
+          }
+        },
+        "due": [
+          {
+            "planId": "S",
+            "date": "2026-12-07",
+            "kind": "check"
+          },
+          {
+            "planId": "R",
+            "date": "2026-12-07",
+            "kind": "check"
+          },
+          {
+            "planId": "M",
+            "date": "2026-12-07",
+            "kind": "check"
+          }
+        ],
+        "nowMs": 1796610600000
+      },
+      "expect": {
+        "notifications": [
+          {
+            "key": "low|acct:sbi|2026-12-07|check",
+            "type": "low",
+            "title": "SBI ··1234 balance may be too low",
+            "body": "Your SBI ··1234 balance may be insufficient for today's investments: M ₹20, R ₹20, S ₹20. Please maintain at least ₹60 in this account. Last balance: ₹10, 1 h ago.",
+            "planIds": [
+              "S"
+            ]
+          },
+          {
+            "key": "reminder|acct:sbi|2026-12-07|check",
+            "type": "reminder",
+            "title": "Today: ₹20 R",
+            "body": "R (₹20) is due today on Groww, paid from SBI ··1234. This is a reminder only: Velnora doesn't make the payment.",
+            "planIds": [
+              "R"
+            ]
+          },
+          {
+            "key": "confirm|acct:sbi|2026-12-07|check",
+            "type": "confirm",
+            "title": "Check your SBI ··1234 balance",
+            "body": "M (₹20) is due today. Make sure SBI ··1234 has at least ₹60, then update the balance in Velnora.",
+            "planIds": [
+              "M"
+            ]
+          }
+        ],
+        "outcomes": [
+          {
+            "planId": "S",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "low"
+          },
+          {
+            "planId": "R",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "reminder"
+          },
+          {
+            "planId": "M",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "confirm"
+          }
+        ]
+      }
+    },
+    {
+      "name": "duplicate and unknown due events are ignored",
+      "input": {
+        "plans": [
+          {
+            "id": "A",
+            "name": "A",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 0,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          }
+        ],
+        "occurrences": [
+          {
+            "planId": "A",
+            "date": "2026-12-07"
+          }
+        ],
+        "balances": {
+          "sbi": {
+            "amountPaise": 1000,
+            "capturedAtMs": 1796607000000,
+            "reliable": true
+          }
+        },
+        "prefs": {
+          "staleHours": 48,
+          "unknownAlert": true,
+          "generalReminder": false,
+          "money": {
+            "symbol": "₹",
+            "groupSeparator": ",",
+            "indianGrouping": true
+          }
+        },
+        "due": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check"
+          },
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check"
+          },
+          {
+            "planId": "ghost",
+            "date": "2026-12-07",
+            "kind": "check"
+          }
+        ],
+        "nowMs": 1796610600000
+      },
+      "expect": {
+        "notifications": [
+          {
+            "key": "low|acct:sbi|2026-12-07|check",
+            "type": "low",
+            "title": "SBI ··1234 balance may be too low",
+            "body": "Your SBI ··1234 balance may be insufficient for your ₹20 daily SIP (A) today. Please maintain at least ₹20 in this account. Last balance: ₹10, 1 h ago.",
+            "planIds": [
+              "A"
+            ]
+          }
+        ],
+        "outcomes": [
+          {
+            "planId": "A",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "low"
+          }
+        ]
+      }
+    },
+    {
+      "name": "large amounts use Indian grouping",
+      "input": {
+        "plans": [
+          {
+            "id": "Big",
+            "name": "Big",
+            "amountPaise": 12500050,
+            "frequency": "weekly",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 0,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "investment"
+          }
+        ],
+        "occurrences": [
+          {
+            "planId": "Big",
+            "date": "2026-12-07"
+          }
+        ],
+        "balances": {
+          "sbi": {
+            "amountPaise": 9999999,
+            "capturedAtMs": 1796502600000,
+            "reliable": true
+          }
+        },
+        "prefs": {
+          "staleHours": 48,
+          "unknownAlert": true,
+          "generalReminder": false,
+          "money": {
+            "symbol": "₹",
+            "groupSeparator": ",",
+            "indianGrouping": true
+          }
+        },
+        "due": [
+          {
+            "planId": "Big",
+            "date": "2026-12-07",
+            "kind": "check"
+          }
+        ],
+        "nowMs": 1796610600000
+      },
+      "expect": {
+        "notifications": [
+          {
+            "key": "low|acct:sbi|2026-12-07|check",
+            "type": "low",
+            "title": "SBI ··1234 balance may be too low",
+            "body": "Your SBI ··1234 balance may be insufficient for your ₹1,25,000.50 weekly investment (Big) today. Please maintain at least ₹1,25,000.50 in this account. Last balance: ₹99,999.99, 1 day ago.",
+            "planIds": [
+              "Big"
+            ]
+          }
+        ],
+        "outcomes": [
+          {
+            "planId": "Big",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "low"
+          }
+        ]
+      }
+    },
+    {
+      "name": "other currencies keep their own grouping",
+      "input": {
+        "plans": [
+          {
+            "id": "Big",
+            "name": "Big",
+            "amountPaise": 12500000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 0,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          }
+        ],
+        "occurrences": [
+          {
+            "planId": "Big",
+            "date": "2026-12-07"
+          }
+        ],
+        "balances": {
+          "sbi": {
+            "amountPaise": 1234550,
+            "capturedAtMs": 1796517000000,
+            "reliable": true
+          }
+        },
+        "prefs": {
+          "staleHours": 48,
+          "unknownAlert": true,
+          "generalReminder": false,
+          "money": {
+            "symbol": "€",
+            "groupSeparator": ".",
+            "indianGrouping": false
+          }
+        },
+        "due": [
+          {
+            "planId": "Big",
+            "date": "2026-12-07",
+            "kind": "check"
+          }
+        ],
+        "nowMs": 1796610600000
+      },
+      "expect": {
+        "notifications": [
+          {
+            "key": "low|acct:sbi|2026-12-07|check",
+            "type": "low",
+            "title": "SBI ··1234 balance may be too low",
+            "body": "Your SBI ··1234 balance may be insufficient for your €125.000 daily SIP (Big) today. Please maintain at least €125.000 in this account. Last balance: €12.345.50, 1 day ago.",
+            "planIds": [
+              "Big"
+            ]
+          }
+        ],
+        "outcomes": [
+          {
+            "planId": "Big",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "low"
+          }
+        ]
+      }
+    },
+    {
+      "name": "names sort by code units, not locale",
+      "input": {
+        "plans": [
+          {
+            "id": "b-plan",
+            "name": "b-plan",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 0,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          },
+          {
+            "id": "B-plan",
+            "name": "B-plan",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 0,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          },
+          {
+            "id": "Ä-plan",
+            "name": "Ä-plan",
+            "amountPaise": 2000,
+            "frequency": "daily",
+            "accountId": "sbi",
+            "accountLabel": "SBI ··1234",
+            "bufferPaise": 0,
+            "mode": "smart",
+            "platformLabel": "PhonePe",
+            "word": "SIP"
+          }
+        ],
+        "occurrences": [
+          {
+            "planId": "b-plan",
+            "date": "2026-12-07"
+          },
+          {
+            "planId": "B-plan",
+            "date": "2026-12-07"
+          },
+          {
+            "planId": "Ä-plan",
+            "date": "2026-12-07"
+          }
+        ],
+        "balances": {
+          "sbi": {
+            "amountPaise": 100,
+            "capturedAtMs": 1796351400000,
+            "reliable": true
+          }
+        },
+        "prefs": {
+          "staleHours": 48,
+          "unknownAlert": true,
+          "generalReminder": false,
+          "money": {
+            "symbol": "₹",
+            "groupSeparator": ",",
+            "indianGrouping": true
+          }
+        },
+        "due": [
+          {
+            "planId": "b-plan",
+            "date": "2026-12-07",
+            "kind": "check"
+          },
+          {
+            "planId": "Ä-plan",
+            "date": "2026-12-07",
+            "kind": "check"
+          },
+          {
+            "planId": "B-plan",
+            "date": "2026-12-07",
+            "kind": "check"
+          }
+        ],
+        "nowMs": 1796610600000
+      },
+      "expect": {
+        "notifications": [
+          {
+            "key": "unknown|acct:sbi|2026-12-07|check",
+            "type": "unknown",
+            "title": "Couldn't verify your SBI ··1234 balance",
+            "body": "The last SBI ··1234 balance is from 3 days ago. B-plan ₹20, b-plan ₹20, Ä-plan ₹20 (₹60 in total) are due today. Update the balance in Velnora so it can check for you.",
+            "planIds": [
+              "B-plan",
+              "b-plan",
+              "Ä-plan"
+            ]
+          }
+        ],
+        "outcomes": [
+          {
+            "planId": "B-plan",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "unknown"
+          },
+          {
+            "planId": "b-plan",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "unknown"
+          },
+          {
+            "planId": "Ä-plan",
+            "date": "2026-12-07",
+            "kind": "check",
+            "outcome": "unknown"
+          }
+        ]
+      }
+    }
+  ],
+  "money": [
+    {
+      "paise": 0,
+      "money": {
+        "symbol": "₹",
+        "groupSeparator": ",",
+        "indianGrouping": true
+      },
+      "expect": "₹0"
+    },
+    {
+      "paise": 5,
+      "money": {
+        "symbol": "₹",
+        "groupSeparator": ",",
+        "indianGrouping": true
+      },
+      "expect": "₹0.05"
+    },
+    {
+      "paise": 99999,
+      "money": {
+        "symbol": "₹",
+        "groupSeparator": ",",
+        "indianGrouping": true
+      },
+      "expect": "₹999.99"
+    },
+    {
+      "paise": 100000,
+      "money": {
+        "symbol": "₹",
+        "groupSeparator": ",",
+        "indianGrouping": true
+      },
+      "expect": "₹1,000"
+    },
+    {
+      "paise": 12345678901,
+      "money": {
+        "symbol": "₹",
+        "groupSeparator": ",",
+        "indianGrouping": true
+      },
+      "expect": "₹12,34,56,789.01"
+    },
+    {
+      "paise": -250000,
+      "money": {
+        "symbol": "₹",
+        "groupSeparator": ",",
+        "indianGrouping": true
+      },
+      "expect": "-₹2,500"
+    },
+    {
+      "paise": 123456789,
+      "money": {
+        "symbol": "$",
+        "groupSeparator": ",",
+        "indianGrouping": false
+      },
+      "expect": "$1,234,567.89"
+    },
+    {
+      "paise": 123456789,
+      "money": {
+        "symbol": "AED ",
+        "groupSeparator": ",",
+        "indianGrouping": false
+      },
+      "expect": "AED 1,234,567.89"
+    }
+  ]
+}
