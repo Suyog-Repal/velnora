@@ -69,7 +69,8 @@ import { firstName, getDisplayName, initialOf, markNamePrompted, resolveDisplayN
 import { VelnoraLogo } from './src/ui/VelnoraLogo';
 import { PermissionSetup } from './src/components/PermissionSetup';
 import { QuickAddSheet } from './src/screens/QuickAddSheet';
-import { AccountsSheet, CompleteTransactionSheet, ReviewSheet, StatementImportSheet } from './src/screens/LedgerSheets';
+import { CompleteTransactionSheet, ReviewSheet, StatementImportSheet } from './src/screens/LedgerSheets';
+import { AccountsSheet } from './src/screens/AccountsSheet';
 import { DateField } from './src/ui/CalendarDatePicker';
 import { TimeField } from './src/ui/TimePicker';
 import { ToastHost, notices, showToast } from './src/ui/Toast';

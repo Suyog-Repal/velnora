@@ -1,0 +1,205 @@
+import { generateUUID } from '../db/repositories/syncQueueRepository.ts';
+import { MetadataRepository } from '../db/repositories/metadataRepository.ts';
+import { withWriteLock } from '../db/writeLock.ts';
+import type { IDatabase } from '../db/types.ts';
+import type { Scope } from './categoryService.ts';
+import { parseMoneyToPaise } from './splitDraft.ts';
+
+/**
+ * Account balances, local only (never queued for sync). A balance is only ever what someone or something stated: typed
+ * in by the person, read from a bank SMS that clearly gave the available balance, or (later) a verified integration.
+ * It is never worked out from transactions, because Velnora never sees every transaction or an opening balance.
+ *
+ * The newest snapshot is "the" balance. Whether it can be relied on is a separate question (balanceFreshness): an old or
+ * unreliable one is "unknown", and unknown must never be presented as sufficient or insufficient.
+ */
+export type BalanceSource = 'manual' | 'sms' | 'verified_integration';
+
+export interface BalanceSnapshot {
+  id: string;
+  user_id: string | null;
+  account_id: string;
+  amount_paise: number;
+  captured_at: string;
+  source: BalanceSource;
+  /** 1 = can be used for smart checks; 0 = shown for information only. */
+  reliable: 0 | 1;
+  source_ref: string | null;
+  created_at: string;
+}
+
+export type FreshnessState = 'fresh' | 'stale' | 'unknown';
+export interface Freshness { state: FreshnessState; ageMs: number | null }
+
+export const DEFAULT_STALE_HOURS = 48;
+export const STALE_HOURS_KEY = 'balance_stale_hours';
+export const MIN_STALE_HOURS = 1;
+export const MAX_STALE_HOURS = 24 * 30;
+/** About a trillion rupees: anything larger is a typing or parsing mistake. */
+const MAX_ABS_PAISE = 100_000_000_000_000;
+/** A balance dated further ahead than this is a clock or parsing problem, not a real reading. */
+const FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
+
+export const SOURCE_LABELS: Record<BalanceSource, string> = { manual: 'Entered by you', sms: 'From bank SMS', verified_integration: 'Verified' };
+
+const scopeWhere = '(user_id = ? OR (user_id IS NULL AND ? IS NULL))';
+
+export async function getStaleHours(db: IDatabase): Promise<number> {
+  const raw = Number(await new MetadataRepository(db).get(STALE_HOURS_KEY));
+  return Number.isInteger(raw) && raw >= MIN_STALE_HOURS && raw <= MAX_STALE_HOURS ? raw : DEFAULT_STALE_HOURS;
+}
+
+export async function setStaleHours(db: IDatabase, hours: number): Promise<number> {
+  if (!Number.isInteger(hours) || hours < MIN_STALE_HOURS || hours > MAX_STALE_HOURS) throw new Error(`Choose between ${MIN_STALE_HOURS} and ${MAX_STALE_HOURS} hours.`);
+  await new MetadataRepository(db).set(STALE_HOURS_KEY, String(hours));
+  return hours;
+}
+
+/**
+ * Whether a balance can be relied on right now. No snapshot, or one marked unreliable: unknown. Older than the staleness
+ * threshold: stale. Otherwise fresh. A reading dated slightly in the future (clock drift) counts as just taken.
+ */
+export function balanceFreshness(snapshot: Pick<BalanceSnapshot, 'captured_at' | 'reliable'> | null, now: Date, staleHours = DEFAULT_STALE_HOURS): Freshness {
+  if (!snapshot) return { state: 'unknown', ageMs: null };
+  const at = Date.parse(snapshot.captured_at);
+  if (!Number.isFinite(at)) return { state: 'unknown', ageMs: null };
+  const ageMs = Math.max(0, now.getTime() - at);
+  if (!snapshot.reliable) return { state: 'unknown', ageMs };
+  return { state: ageMs > staleHours * 3_600_000 ? 'stale' : 'fresh', ageMs };
+}
+
+/** "just now", "12 min ago", "5 h ago", "3 days ago". */
+export function relativeAge(ageMs: number | null): string {
+  if (ageMs === null) return 'never';
+  const min = Math.floor(ageMs / 60_000);
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} min ago`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `${h} h ago`;
+  const d = Math.floor(h / 24);
+  return `${d} day${d === 1 ? '' : 's'} ago`;
+}
+
+/** "12,500.50" -> 1250050, "-300" -> -30000 (an overdrawn account). Null when it is not a valid amount. */
+export function parseBalanceInput(text: string): number | null {
+  const t = text.trim();
+  const negative = /^-/.test(t);
+  const paise = parseMoneyToPaise(negative ? t.slice(1) : t);
+  if (paise === null || Math.abs(paise) > MAX_ABS_PAISE) return null;
+  return negative ? -paise : paise;
+}
+
+export interface BalanceStatus {
+  state: FreshnessState;
+  /** Short badge text. */
+  badge: string;
+  /** One line under the amount. */
+  detail: string;
+}
+
+/**
+ * How a balance is described on screen. Wording never calls an old, unreliable or missing balance "current".
+ */
+export function balanceStatus(snapshot: BalanceSnapshot | null, now: Date, staleHours = DEFAULT_STALE_HOURS): BalanceStatus {
+  const f = balanceFreshness(snapshot, now, staleHours);
+  if (!snapshot) return { state: 'unknown', badge: 'Not set', detail: 'Add the balance so Velnora can check it before payments.' };
+  const source = SOURCE_LABELS[snapshot.source];
+  if (!snapshot.reliable) return { state: 'unknown', badge: 'Not verified', detail: `${source} · ${relativeAge(f.ageMs)} · not used for balance checks` };
+  if (f.state === 'stale') return { state: 'stale', badge: 'Out of date', detail: `${source} · ${relativeAge(f.ageMs)} · update it to use balance checks` };
+  return { state: 'fresh', badge: 'Current', detail: `${source} · ${relativeAge(f.ageMs)}` };
+}
+
+async function activeAccount(db: IDatabase, scope: Scope, accountId: string): Promise<{ id: string } | null> {
+  return db.getFirstAsync<{ id: string }>(`SELECT id FROM account_profiles WHERE id = ? AND merged_into IS NULL AND ${scopeWhere}`, accountId, scope, scope);
+}
+
+/**
+ * Stores one stated balance. Returns the new snapshot, or null when the same source reference was already recorded
+ * (the same bank message seen twice). Throws a readable error for a bad amount, date or account.
+ */
+export async function recordBalance(db: IDatabase, scope: Scope, accountId: string, amountPaise: number, opts: {
+  source?: BalanceSource; reliable?: boolean; capturedAt?: string; sourceRef?: string | null; now?: Date;
+} = {}): Promise<BalanceSnapshot | null> {
+  if (!Number.isSafeInteger(amountPaise) || Math.abs(amountPaise) > MAX_ABS_PAISE) throw new Error('Enter a valid balance.');
+  const now = opts.now ?? new Date();
+  const capturedAt = opts.capturedAt ?? now.toISOString();
+  const at = Date.parse(capturedAt);
+  if (!Number.isFinite(at)) throw new Error('The balance date is not valid.');
+  if (at - now.getTime() > FUTURE_TOLERANCE_MS) throw new Error('The balance date is in the future.');
+  const source = opts.source ?? 'manual';
+  return withWriteLock(async () => {
+    if (!(await activeAccount(db, scope, accountId))) throw new Error('Account not found.');
+    const row: BalanceSnapshot = {
+      id: generateUUID(), user_id: scope, account_id: accountId, amount_paise: amountPaise, captured_at: new Date(at).toISOString(),
+      source, reliable: opts.reliable === false ? 0 : 1, source_ref: opts.sourceRef ?? null, created_at: now.toISOString(),
+    };
+    const res = await db.runAsync(
+      `INSERT OR IGNORE INTO account_balance_snapshots (id, user_id, account_id, amount_paise, captured_at, source, reliable, source_ref, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      row.id, row.user_id, row.account_id, row.amount_paise, row.captured_at, row.source, row.reliable, row.source_ref, row.created_at,
+    );
+    return res.changes > 0 ? row : null;
+  });
+}
+
+/** The newest stated balance of an account (by when it was true, then when it was recorded), or null. */
+export async function latestBalance(db: IDatabase, scope: Scope, accountId: string): Promise<BalanceSnapshot | null> {
+  return db.getFirstAsync<BalanceSnapshot>(
+    `SELECT * FROM account_balance_snapshots WHERE account_id = ? AND ${scopeWhere} ORDER BY captured_at DESC, created_at DESC LIMIT 1`,
+    accountId, scope, scope,
+  );
+}
+
+export async function balanceHistory(db: IDatabase, scope: Scope, accountId: string, limit = 20): Promise<BalanceSnapshot[]> {
+  return db.getAllAsync<BalanceSnapshot>(
+    `SELECT * FROM account_balance_snapshots WHERE account_id = ? AND ${scopeWhere} ORDER BY captured_at DESC, created_at DESC LIMIT ?`,
+    accountId, scope, scope, limit,
+  );
+}
+
+/** Removes one balance entry the person typed by mistake. Balances read from messages are kept (they are evidence). */
+export async function deleteManualBalance(db: IDatabase, scope: Scope, snapshotId: string): Promise<void> {
+  const res = await withWriteLock(() => db.runAsync(`DELETE FROM account_balance_snapshots WHERE id = ? AND source = 'manual' AND ${scopeWhere}`, snapshotId, scope, scope));
+  if (res.changes === 0) throw new Error('Only a balance you entered yourself can be removed.');
+}
+
+/** The parts of a parsed bank message that decide whether its balance may be stored as reliable. */
+export interface SmsBalanceEvidence {
+  balance?: number;
+  balanceConfident?: boolean;
+  accountRefKind?: 'account' | 'card';
+  accountLast4?: string;
+  bankName?: string;
+}
+
+/**
+ * The balance a bank SMS may contribute, in paise, or null. All of these must hold: the message stated the available
+ * balance explicitly and only once, it named the bank, and the digits it gave belong to an account (a card number says
+ * nothing about which bank account it draws from).
+ */
+export function smsBalanceCandidate(parsed: SmsBalanceEvidence): number | null {
+  if (!parsed.balanceConfident || parsed.balance === undefined || !Number.isFinite(parsed.balance) || parsed.balance < 0) return null;
+  if (parsed.accountRefKind !== 'account' || !parsed.accountLast4 || !parsed.bankName) return null;
+  const paise = Math.round(parsed.balance * 100);
+  return Number.isSafeInteger(paise) ? paise : null;
+}
+
+/**
+ * After a bank SMS has been recorded: if it clearly stated the available balance of a known account, store that as an
+ * SMS-sourced reliable snapshot dated when the message says the payment happened. `account` is the bank and suffix the
+ * transaction was stamped with (merges already followed). Returns the snapshot, or null when nothing was stored.
+ */
+export async function captureSmsBalance(db: IDatabase, scope: Scope, parsed: SmsBalanceEvidence & { transactionDate: string },
+  account: { bankName: string | null; last4: string | null }, transactionId: string, now = new Date()): Promise<BalanceSnapshot | null> {
+  const paise = smsBalanceCandidate(parsed);
+  if (paise === null || !account.bankName || !account.last4) return null;
+  const profile = await db.getFirstAsync<{ id: string }>(
+    `SELECT id FROM account_profiles WHERE merged_into IS NULL AND ${scopeWhere} AND COALESCE(bank_name, '') = ? AND COALESCE(last4, '') = ? LIMIT 1`,
+    scope, scope, account.bankName, account.last4,
+  );
+  if (!profile) return null;
+  // A message dated in the future (bad clock or a misread date) is stored as received now rather than dropped.
+  const at = Date.parse(parsed.transactionDate);
+  const capturedAt = Number.isFinite(at) && at <= now.getTime() + FUTURE_TOLERANCE_MS ? new Date(at).toISOString() : now.toISOString();
+  return recordBalance(db, scope, profile.id, paise, { source: 'sms', reliable: true, capturedAt, sourceRef: `txn:${transactionId}`, now });
+}

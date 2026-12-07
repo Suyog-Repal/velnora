@@ -139,7 +139,7 @@ export function ProfileView({ session, displayName, onEditName, colors, transact
         <NavRow icon={<Tag size={18} color={palette.emerald} />} title="Categories" subtitle="Create, edit and organise" colors={colors} onPress={onOpenCategories} />
         <NavRow icon={<Sliders size={18} color={palette.emerald} />} title="Merchant names" subtitle="Corrections Velnora remembers" colors={colors} onPress={onOpenAliases} />
         <NavRow icon={<Check size={18} color={palette.emerald} />} title="Review transactions" subtitle="Payments that need a category or details" badge={reviewCount} colors={colors} onPress={onOpenReview} />
-        <NavRow icon={<WalletCards size={18} color={palette.emerald} />} title="Accounts" subtitle="Found from your bank messages" colors={colors} onPress={onOpenAccounts} />
+        <NavRow icon={<WalletCards size={18} color={palette.emerald} />} title="Accounts & balances" subtitle="Bank accounts and their balances" colors={colors} onPress={onOpenAccounts} />
         <NavRow icon={<ReceiptIcon size={18} color={palette.emerald} />} title="Payment details" subtitle="Your UPI ID and QR for payment requests" colors={colors} onPress={() => setShowPay(true)} />
         <NavRow icon={<FileText size={18} color={palette.emerald} />} title="Import" subtitle="From a CSV file or a PDF statement" colors={colors} onPress={() => setImportChoice(true)} last />
       </Group>

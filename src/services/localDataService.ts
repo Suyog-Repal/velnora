@@ -59,6 +59,7 @@ export async function deleteUserLocalData(
         id,
         id,
       );
+      await db.runAsync('DELETE FROM account_balance_snapshots WHERE user_id = ? OR account_id IN (SELECT id FROM account_profiles WHERE user_id = ?)', id, id);
       await db.runAsync('DELETE FROM account_profiles WHERE user_id = ?', id);
       // Split data (friends with phone numbers and UPI ids, groups, expenses, settlements) and payment details are financial data too.
       await db.runAsync('DELETE FROM split_shares WHERE expense_id IN (SELECT id FROM split_expenses WHERE user_id = ?)', id);

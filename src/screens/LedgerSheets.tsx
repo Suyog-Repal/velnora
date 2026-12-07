@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import { palette } from '../../theme';
@@ -8,7 +8,6 @@ import { completeTransactionReview, getReviewDetails, getReviewQueue, getService
 import { REVIEW_FIELD_LABELS } from '../services/transactionCompleteness';
 import { VERIFICATION_LABELS, sourceLabel } from '../services/ledgerRules';
 import type { CategoryView } from '../services/categoryService';
-import { confirmAccount, createAccount, listAccounts, mergeAccounts, type AccountView } from '../services/accountService';
 import { MAX_STATEMENT_BYTES, applyStatement, defaultExcludedLines, displayName, flagStatementOverlaps, parseStatementCsv, previewStatement, type ImportSummary, type PreviewRow, type PreviewStatus } from '../services/statementImport';
 import { categorizeRows } from '../services/statementCategorizer';
 import { readPdfStatement, type PdfPageIssue } from '../services/pdfStatementImport';
@@ -131,49 +130,6 @@ export function CompleteTransactionSheet({ transactionId, session, categories, c
       <View style={{ height: 8 }} />
       <Input colors={colors} value={last4} onChangeText={setLast4} placeholder="Last 4 digits" keyboardType="number-pad" maxLength={4} accessibilityLabel="Account last 4 digits" />
     </Labeled> : null}
-  </Sheet>;
-}
-
-export function AccountsSheet({ visible, scope, colors, onClose, onChanged }: { visible: boolean; scope: string | null; colors: Colors; onClose: () => void; onChanged: () => void }) {
-  const [rows, setRows] = useState<AccountView[]>([]);
-  const [mergeFrom, setMergeFrom] = useState<string | null>(null);
-  const [bank, setBank] = useState('');
-  const [last4, setLast4] = useState('');
-  const [error, setError] = useState('');
-
-  const load = async () => setRows(await listAccounts(getServiceDb(), scope));
-  useEffect(() => { if (visible) { setError(''); setMergeFrom(null); void load().catch(() => setError('Could not load accounts.')); } }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const act = async (task: () => Promise<unknown>) => {
-    setError('');
-    try { await task(); await load(); onChanged(); } catch (e) { setError(e instanceof Error ? e.message : 'Could not save.'); }
-  };
-  const label = (a: AccountView) => a.label || `${a.bank_name ?? 'Unknown bank'}${a.last4 ? ` ··${a.last4}` : ''}`;
-  const pressMerge = (a: AccountView) => {
-    if (!mergeFrom) { setMergeFrom(a.id); return; }
-    if (mergeFrom === a.id) { setMergeFrom(null); return; }
-    const from = rows.find((r) => r.id === mergeFrom);
-    Alert.alert('Merge accounts?', `Transactions on ${from ? label(from) : 'that account'} will move to ${label(a)}.`, [
-      { text: 'Cancel', style: 'cancel', onPress: () => setMergeFrom(null) },
-      { text: 'Merge', onPress: () => void act(async () => { await mergeAccounts(getServiceDb(), scope, mergeFrom, a.id); setMergeFrom(null); }) },
-    ]);
-  };
-
-  return <Sheet visible={visible} onClose={onClose} title="Accounts" colors={colors}>
-    <Text style={{ color: colors.muted, marginBottom: 10 }}>Found only from what your bank messages say. Velnora never connects to your bank. A payment app such as Google Pay is not treated as a bank account.</Text>
-    {error ? <Text style={{ color: palette.expenseText, marginBottom: 8 }}>{error}</Text> : null}
-    {rows.length === 0 ? <Text style={{ color: colors.muted }}>No accounts identified yet.</Text> : null}
-    {rows.map((a) => <View key={a.id} style={{ borderBottomWidth: 1, borderBottomColor: colors.border, paddingVertical: 12 }}>
-      <Text style={{ color: colors.text, fontWeight: '700' }}>{label(a)}</Text>
-      <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>{a.status === 'confirmed' ? 'Confirmed' : 'Suggested'} · {a.transactionCount} transaction{a.transactionCount === 1 ? '' : 's'} · {formatPaise(a.monthSpentPaise)} spent this month</Text>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 8 }}>
-        {a.status === 'suggested' ? <Chip label="Confirm" active={false} colors={colors} onPress={() => void act(() => confirmAccount(getServiceDb(), scope, a.id))} /> : null}
-        <Chip label={mergeFrom === a.id ? 'Cancel merge' : mergeFrom ? 'Merge into this' : 'Merge'} active={mergeFrom === a.id} colors={colors} onPress={() => pressMerge(a)} />
-      </View>
-    </View>)}
-    <Labeled label="ADD AN ACCOUNT" colors={colors}><Input colors={colors} value={bank} onChangeText={setBank} placeholder="Bank name" maxLength={60} accessibilityLabel="Bank name" /></Labeled>
-    <Input colors={colors} value={last4} onChangeText={setLast4} placeholder="Last 4 digits (optional)" keyboardType="number-pad" maxLength={4} accessibilityLabel="Last 4 digits" />
-    <View style={{ marginTop: 10 }}><Button title="Add account" onPress={() => void act(async () => { await createAccount(getServiceDb(), scope, { bankName: bank, last4 }); setBank(''); setLast4(''); })} /></View>
   </Sheet>;
 }
 

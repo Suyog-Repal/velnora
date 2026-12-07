@@ -496,6 +496,35 @@ export const MIGRATIONS = [
         WHERE se.transaction_id IS NULL;
     `,
   },
+  {
+    version: 12,
+    description: 'Accounts foundation (local only): bank key and archive on account profiles, account balance snapshots',
+    up: `
+      -- Additive only. account_profiles stays the one bank-account record (label is the nickname). bank_key points at the
+      -- bank registry for the logo and name; NULL means "resolve from bank_name" (custom banks keep NULL for good).
+      -- archived_at hides an account from pickers without touching its history.
+      ALTER TABLE account_profiles ADD COLUMN bank_key TEXT;
+      ALTER TABLE account_profiles ADD COLUMN archived_at TEXT;
+
+      -- Local only by design: no sync_status column and nothing is ever queued. A balance is never inferred from
+      -- transactions; every row is one stated balance with where it came from and whether it can be trusted.
+      -- amount_paise may be zero or negative (an overdrawn account). source_ref de-duplicates the same SMS seen twice.
+      CREATE TABLE IF NOT EXISTS account_balance_snapshots (
+        id TEXT PRIMARY KEY,
+        user_id TEXT,
+        account_id TEXT NOT NULL,
+        amount_paise INTEGER NOT NULL,
+        captured_at TEXT NOT NULL,
+        source TEXT NOT NULL CHECK(source IN ('manual', 'sms', 'verified_integration')),
+        reliable INTEGER NOT NULL DEFAULT 1 CHECK(reliable IN (0, 1)),
+        source_ref TEXT,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (account_id) REFERENCES account_profiles(id) ON DELETE CASCADE
+      );
+      CREATE INDEX IF NOT EXISTS idx_balance_snapshots_account ON account_balance_snapshots(account_id, captured_at DESC);
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_balance_snapshots_ref ON account_balance_snapshots(account_id, source_ref) WHERE source_ref IS NOT NULL;
+    `,
+  },
 ];
 
 export const DEFAULT_CATEGORIES = [

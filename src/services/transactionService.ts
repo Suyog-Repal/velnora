@@ -5,6 +5,7 @@ import { SyncQueueRepository } from '../db/repositories/syncQueueRepository.ts';
 import { migrateFromAsyncStorage } from '../db/asyncStorageMigration.ts';
 import type { CategoryEntity, CreateTransactionInput, DetectionSource, Direction, IDatabase, Session, TransactionEntity, UpdateTransactionInput } from '../db/types.ts';
 import { recordAccountEvidence } from './accountService.ts';
+import { captureSmsBalance } from './accountBalanceService.ts';
 import { isGenericMerchant } from './duplicateMatcher.ts';
 import { evaluateCompleteness, isAutoDetected, type ReviewField } from './transactionCompleteness.ts';
 import { cancelReviewNotification, reviewContext, runReviewPass } from './reviewNotifications.ts';
@@ -197,6 +198,12 @@ export async function ingestDetectedTransaction(
       },
     },
   );
+
+  // A bank SMS that clearly states the available balance of a known account updates that account's balance (local only).
+  // Notifications are left out: their text is a summary, not the bank's own statement.
+  if (detection.source === 'sms') {
+    try { await captureSmsBalance(getServiceDb(), scope, parsed, account, outcome.transaction.id); } catch { /* never block recording a transaction */ }
+  }
 
   if (outcome.created) {
     // If this payment matches something the person was expected to pay/receive (exact name + exact outstanding amount), settle it.
