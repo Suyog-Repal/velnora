@@ -179,6 +179,14 @@ jobs:
             exit 1
           fi
 
+      # Native unit tests: capture rules, and the investment reminder engine checked against the same cases as the
+      # TypeScript rules (src/investments/__tests__/checkVectors.json).
+      - name: Test native module
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :velnora-sms:testDebugUnitTest --console plain
+
       - name: Build APK
         working-directory: android
         run: |

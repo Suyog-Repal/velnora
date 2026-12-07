@@ -1,0 +1,443 @@
+VELNORA — INVESTMENT MANAGEMENT, SIP REMINDERS & SMART BANK BALANCE
+MONITORING Product and Functional Specification Version: 1.0 Date: 6
+December 2026
+
+1.  PURPOSE
+
+Add a dedicated Investments feature to Velnora, the personal finance
+tracker. The feature should help users record and understand
+investments, manage recurring investment plans such as mutual-fund SIPs,
+receive useful reminders, and avoid missed investments caused by
+insufficient funds in the selected bank account.
+
+The first release must be local-first and local-only for investment
+data. Investment records and settings must not be synchronized to the
+cloud/Neon at this stage.
+
+Primary priorities: - Correct financial accounting and data integrity. -
+Reliable offline operation. - Accurate, useful reminders rather than
+unnecessary notifications. - Correct bank-account association for every
+investment plan. - Clear separation between investments, ordinary
+expenses, income, transfers and liabilities. - Privacy and security. - A
+polished experience consistent with Velnora’s existing design.
+
+2.  SCOPE AND SUPPORTED INVESTMENT TYPES
+
+The first implementation should primarily support mutual funds and
+recurring SIP plans. Design the data model so that other investment
+types can be added later, such as: - Stocks - ETFs - Fixed deposits
+(FDs) - Recurring deposits (RDs) - Other user-defined investments
+
+Do not claim to provide live market prices, NAVs, portfolio valuations,
+or verified broker/bank integrations unless the app actually has a
+reliable source for them.
+
+3.  INVESTMENT PLANS
+
+Users should be able to create, view, edit, pause, resume and delete
+investment plans.
+
+Each plan should support appropriate fields: - Investment/plan name (for
+example, HDFC Flexi Cap Fund). - Investment type (mutual fund
+initially). - Platform/provider (for example, PhonePe, Groww, or
+Other). - Investment amount. - Frequency: daily, weekly or monthly. -
+Start date. - Optional end date. - Selected funding bank account, chosen
+from bank accounts already configured in Velnora. - Reminder time,
+configurable by the user. - For monthly plans, the selected day of the
+month (1–31). - Optional minimum balance target or safety buffer, if the
+product design exposes it separately from the actual SIP amount. -
+Status: active, paused, completed or archived. - Optional notes.
+
+The platform and the funding bank are different concepts. For example,
+PhonePe may be the platform through which a SIP is paid, while SBI may
+be the bank account from which the money is debited. Never treat the
+platform as the bank account.
+
+Illustrative examples: A. HDFC Flexi Cap: - Platform: PhonePe - Amount:
+₹20 - Frequency: Daily - Funding account: user-selected account, such as
+SBI or Bank of Baroda - Reminder time: user-selected, for example 8:00
+AM
+
+B. Groww SIP: - Platform: Groww - Amount: ₹500 - Frequency: Monthly -
+Funding account: user-selected account - Monthly debit/reminder date:
+user-selected, for example the 5th - Reminder time: user-selected
+
+These are examples only. Do not hardcode bank names, amounts, platforms,
+dates or reminder times.
+
+4.  BANK ACCOUNTS AND BALANCE MANAGEMENT
+
+Users may have one or multiple bank accounts in Velnora. They must be
+able to: - Add and manage multiple bank accounts using Velnora’s
+existing account-management conventions. - Set or update the balance for
+each bank account. - See which bank account is associated with each
+investment plan. - Select the funding bank account when creating or
+editing an investment plan. - Change the selected bank account later
+without losing historical investment records.
+
+Reuse existing Velnora bank/account records and balance logic where
+appropriate. Do not create duplicate bank-account records or a separate
+conflicting bank-account system.
+
+For each investment plan, the selected funding account is the account
+whose balance must be checked. If a user has SBI, BOB and HDFC accounts
+but a particular SIP is funded from SBI, the reminder logic must check
+SBI only for that plan.
+
+Balance information may come from: - A balance manually entered or
+updated by the user. - Existing bank SMS parsing/balance updates, only
+if the parsed balance is reliable and sufficiently recent. - A future
+verified bank integration, if one is implemented later.
+
+Do not assume that transaction history alone proves the current
+available balance. Do not infer a current balance from incomplete
+transactions without a reliable opening balance and complete transaction
+coverage.
+
+Each balance record or balance snapshot should carry enough metadata to
+assess reliability, such as: - Amount. - Bank account ID. - Last updated
+timestamp. - Source (manual, SMS-derived, verified integration, etc.). -
+Whether the balance is considered reliable/current for smart checking.
+
+If the balance is stale, unknown, unavailable or unreliable, do not
+falsely tell the user that sufficient or insufficient funds are present.
+Ask the user to verify or update the balance, or provide a neutral
+reminder that Velnora could not verify the balance.
+
+5.  SMART BANK BALANCE MONITORING AND CONDITIONAL NOTIFICATIONS
+
+This is a central feature.
+
+The user configures a recurring investment amount and selects the bank
+account from which the amount is expected to be debited. Before the
+scheduled investment, Velnora checks the latest reliable balance of that
+selected bank account against the amount required for the investment.
+
+Core rule: - If the latest reliable balance is greater than or equal to
+the required amount (and any configured safety buffer), do not send a
+low-balance notification. - If the latest reliable balance is lower than
+the required amount, send a notification telling the user how much needs
+to be maintained. - If the balance cannot be verified reliably, do not
+make a false low-balance or sufficient-balance claim. Use a separate
+neutral verification reminder only if the user has enabled it.
+
+Example: - Selected bank: SBI - Daily SIP amount: ₹20 - Latest reliable
+SBI balance: ₹10 - Notification: “Your SBI account balance may be
+insufficient for your ₹20 daily SIP. Please maintain at least ₹20 in
+this account.” If the balance is ₹50, do not send a low-balance
+notification.
+
+The balance threshold can include an optional user-configured safety
+buffer. If the SIP is ₹20 and the user sets a ₹30 buffer, the required
+balance is ₹50. Make it clear in the UI that the buffer is additional to
+the investment amount. If no buffer is configured, the required balance
+is simply the investment amount.
+
+For multiple investment plans funded by the same bank account: -
+Evaluate the total amount expected to be debited from that account on
+the relevant date, where the schedules overlap. - Avoid double-counting
+a shared safety buffer. - Make the notification explain the total amount
+required and, where useful, which plans contribute to it. - Do not
+combine amounts from different bank accounts.
+
+Notification preferences should be configurable. Users should be able to
+enable or disable smart low-balance alerts and optional
+balance-verification reminders. The user may also choose a reminder-only
+mode if automatic balance checking is not desired.
+
+Balance-checking modes may include: 1. Smart balance check: check a
+sufficiently recent, reliable balance and notify only when funds are
+insufficient. 2. Reminder-only: send the scheduled investment reminder
+regardless of balance. 3. Manual confirmation: ask the user to
+confirm/update the balance before the scheduled investment.
+
+Do not send a normal scheduled reminder when the user’s selected mode is
+smart balance check and the reliable balance is sufficient, unless the
+user separately enables a general SIP reminder. The desired default
+behavior is conditional: insufficient funds trigger a low-balance
+notification; sufficient funds do not trigger a low-balance
+notification.
+
+A notification is only a reminder. It does not execute a SIP, transfer
+funds, initiate a payment, or confirm that a payment was completed.
+
+6.  SCHEDULES AND CALENDAR BEHAVIOR
+
+Daily: - Check the selected bank account according to the plan’s
+configured reminder/check time on each scheduled day. - Compare the
+latest reliable balance against the required amount. - If insufficient,
+notify the user. - If sufficient, suppress the low-balance notification.
+
+Weekly: - Support a user-selected weekday and reminder/check time. -
+Apply the same balance logic.
+
+Monthly: - Allow the user to select a day from 1 to 31 and a
+reminder/check time. - Run the check on the selected date. - If a month
+does not contain the selected date (for example, 31st in a 30-day month
+or February), use the last calendar day of that month. - Clearly display
+the next scheduled date. - Allow the user to edit the date and time.
+
+Provide a calendar or schedule view showing upcoming SIP dates and
+reminders. Make date and time selection straightforward and consistent
+with Velnora’s existing UI patterns.
+
+7.  NOTIFICATION BEHAVIOR AND RELIABILITY
+
+Use local device notifications for the initial implementation.
+Notifications must work offline to the extent supported by the operating
+system and the app’s locally available data.
+
+Requirements: - Schedule checks/reminders for active plans only. - Do
+not schedule reminders for paused, completed or deleted plans. -
+Reschedule notifications when amount, frequency, bank account, date,
+time, buffer or notification settings change. - Cancel relevant pending
+notifications when a plan is paused or deleted. - Prevent duplicate
+notifications when screens reload, the app restarts, schedules are
+rebuilt or a plan is edited. - Handle notification permission denial
+gracefully and explain how users can enable notifications. - Handle app
+restarts and Android device reboot using supported platform mechanisms;
+verify actual Expo/React Native capabilities in the existing project
+before implementation. - Handle timezone changes and daylight-saving
+behavior appropriately. - Do not assume a notification was delivered
+merely because it was scheduled. - Do not mark an investment as paid or
+completed because a reminder was shown. - Avoid repeated alerts for the
+same plan/date unless the user explicitly enables a follow-up
+reminder. - Provide an in-app notification/preferences area so users can
+review and configure reminder behavior.
+
+Suggested configurable options: - Smart low-balance alert on/off. -
+Reminder/check time. - Optional advance reminder (for example, one day
+before). - Optional follow-up reminder. - Optional neutral alert when
+the balance is unknown or stale. - Safety buffer. - Reminder-only versus
+smart-check mode.
+
+8.  INVESTMENT ACCOUNTING AND FINANCIAL CLASSIFICATION
+
+Investment purchases must not be classified as ordinary consumption
+expenses.
+
+Velnora should distinguish at least: - Income. - Ordinary expense. -
+Transfer. - Investment purchase/contribution. - Investment redemption. -
+Realized gain. - Realized loss. - Dividend/interest/reward income where
+applicable. - Credit-card liability repayment.
+
+Accounting principles: A. Investment purchase/contribution: - Reduce the
+selected bank/cash asset by the contribution amount. - Increase the
+investment asset/cost-basis position by the same amount. - Do not count
+the contribution as ordinary monthly expense. - It may appear separately
+in cash-flow reporting as an investment outflow.
+
+B. Investment redemption: - Reduce the investment holding/cost basis
+appropriately. - Increase the receiving bank/cash account by the
+redemption proceeds. - Do not classify the full redemption as ordinary
+income. - Calculate realized gain/loss only when sufficient cost-basis
+data exists.
+
+C. Unrealized gains/losses: - Do not classify unrealized appreciation as
+income. - Show current valuation and unrealized return only when
+reliable valuation data is available.
+
+D. Dividends/interest: - Record separately as investment income when
+applicable and supported by reliable data.
+
+E. Transfers: - Transfers between a user’s own accounts are not income
+or expenses.
+
+Credit-card clarification: - A purchase made using a credit card is an
+expense at the time of purchase. - Paying the credit-card bill from a
+bank account is a liability repayment/transfer, not a second expense. -
+A credit-card refund should reverse/reduce the original expense where
+possible. - Credit-card fees and interest are expenses. -
+Cashback/rewards may be recorded separately as reward income/benefit. -
+Avoid double-counting card purchases and card bill payments.
+
+Do not silently reinterpret existing transaction types in a way that
+corrupts historical data. Use migrations and backward-compatible
+classification logic.
+
+9.  INVESTMENT TRANSACTION HISTORY
+
+Provide an investment transaction history with fields appropriate to the
+event: - Investment plan/holding. - Transaction type
+(contribution/purchase, redemption, dividend, fee, realized gain/loss,
+adjustment). - Amount and currency. - Date and time. - Funding bank
+account or receiving account where applicable. - Platform/provider. -
+Status (pending, completed, failed, cancelled, manually confirmed). -
+Source (manual entry, SMS-derived, statement import, verified
+integration). - Optional external reference/notes.
+
+Do not assume every payment to PhonePe or Groww is an investment. Avoid
+automatically classifying ambiguous payments as investment
+contributions. Reuse Velnora’s existing transaction deduplication
+mechanisms where appropriate, but ensure an investment event is not
+duplicated as both an ordinary expense and an investment contribution.
+
+The user should be able to manually record or correct an investment
+transaction. Keep planned SIP reminders distinct from confirmed
+investment transactions.
+
+10. DASHBOARD AND USER EXPERIENCE
+
+Add a dedicated Investments section that feels like a polished, modern
+fintech dashboard and follows Velnora’s existing visual language in both
+dark and light themes. Do not introduce an unrelated design system or
+redesign unrelated parts of the app.
+
+Dashboard overview may include: - Total contributions/invested amount. -
+Current portfolio value, only if reliable valuation data exists. -
+Profit/loss and percentage return, only if reliable valuation data
+exists. - Total redemptions. - Active investment plans. - Upcoming
+investment amount and date. - Smart balance status for upcoming plans,
+with a clear “unknown/not verified” state when balance data is stale or
+unavailable.
+
+Clearly distinguish: - Total amount contributed. - Current portfolio
+value. - Realized profit/loss. - Unrealized profit/loss. -
+Redemptions. - Upcoming planned contributions.
+
+Never display invented valuations, returns, NAVs or historical
+performance. If current valuation is unavailable, show contributions and
+clearly state that current valuation is unavailable.
+
+Provide investment-specific detail screens with: - Plan details. -
+Platform and funding bank. - Schedule and reminder preferences. -
+Contribution history. - Redemption history. - Available
+valuation/performance data. - Edit/pause/resume actions.
+
+11. ANALYTICS, CHARTS AND REPORTS
+
+Provide useful interactive analytics, without fabricating data: -
+Monthly contribution bar chart. - Investment allocation chart (for
+example, by fund/type/platform) based on actual records. - Portfolio
+value trend only if actual historical valuation snapshots are
+available. - Performance chart only if reliable valuation history and
+cost basis are available. - Monthly and yearly analysis. -
+Investment-wise breakdown. - Date-range filters (1 month, 3 months, 6
+months, 1 year, all time, and custom range where appropriate). -
+Calendar visualization for scheduled and completed contributions.
+
+Monthly analysis should include: - Contributions during the month. -
+Completed, pending, failed or missed scheduled investments where those
+statuses are known. - Redemptions. - Realized gains/losses if supported
+by data. - Investment-wise breakdown. - Comparison with the previous
+month where meaningful.
+
+Yearly analysis should include: - Annual contributions. - Monthly
+contribution chart across the year. - Redemptions. - Realized
+gains/losses if supported. - Current valuation only if reliable. -
+Investment-wise breakdown. - Year-over-year comparison where sufficient
+data exists. - Clearly label calendar year versus financial year.
+
+Provide CSV/PDF export if consistent with existing Velnora report/export
+architecture. Exports must respect date filters and distinguish
+contributions, redemptions, valuation and returns.
+
+12. LOCAL-ONLY DATA AND CLOUD-SYNC BOUNDARY
+
+For the initial release, the entire Investments module must operate
+locally on the device.
+
+Store locally in Velnora’s existing SQLite database: - Investment
+plans. - Investment transactions and holdings/positions. - Investment
+schedule settings. - Selected funding bank-account associations. - Local
+balance snapshots or references needed by investment reminders. -
+Notification preferences and scheduling metadata. - Investment analytics
+inputs and any locally available valuation snapshots.
+
+Local notifications must be used for reminders.
+
+Do NOT: - Add investment API endpoints to FastAPI. - Write investment
+records to Neon/Postgres. - Add investment entities to the cloud sync
+queue. - Add investment sync jobs, retries, acknowledgements or cloud
+reconciliation. - Upload investment plans, transactions, bank
+associations, balance snapshots or analytics to the cloud. - Change or
+disable existing cloud synchronization for ordinary Velnora
+transactions, accounts or other modules.
+
+The existing cloud synchronization for the rest of Velnora must continue
+working exactly as before. Keep the investment module architecture
+reasonably modular so cloud sync could be added in a future release, but
+do not implement it now.
+
+Do not add test or sample investment data to the user’s production Neon
+database. Use local development/test fixtures only where necessary, and
+never confuse them with real user records.
+
+13. DATA INTEGRITY, SECURITY AND EDGE CASES
+
+-   Use stable IDs and appropriate foreign keys/constraints.
+-   Ensure investment records are associated with the correct local
+    user/profile if Velnora supports multiple local profiles.
+-   Use database transactions for multi-step financial updates.
+-   Avoid floating-point rounding errors for money; follow existing
+    Velnora monetary representation conventions and use integer minor
+    units or safe decimal handling as appropriate.
+-   Preserve historical records when a plan is paused, edited or
+    archived.
+-   Define deletion behavior carefully; avoid deleting historical
+    transactions merely because a plan is removed.
+-   Prevent duplicate schedule executions and duplicate notifications.
+-   Handle missing/deleted funding accounts gracefully.
+-   Handle insufficient, stale, unknown and manually updated balances
+    distinctly.
+-   Handle multiple SIPs on the same day and multiple SIPs using
+    different banks.
+-   Handle plan edits, pause/resume, end dates and schedule changes.
+-   Keep all displayed totals reconcilable to underlying records.
+-   Ensure investment purchases are not counted again as ordinary
+    expenses.
+-   Ensure credit-card repayments are not counted again as expenses.
+-   Do not imply Velnora initiates payments or guarantees SIP execution.
+
+14. EXAMPLE USER JOURNEY
+
+15. User opens Investments.
+
+16. User adds an investment plan named “HDFC Flexi Cap”.
+
+17. User chooses Mutual Fund, PhonePe, ₹20, Daily.
+
+18. User selects SBI as the funding bank account.
+
+19. User chooses a reminder/check time.
+
+20. User chooses Smart Balance Check.
+
+21. Velnora reads the latest reliable SBI balance available locally.
+
+22. If balance is at least ₹20 plus any configured buffer, Velnora
+    suppresses the low-balance alert.
+
+23. If balance is below the requirement, Velnora sends a local
+    notification explaining the amount that should be maintained.
+
+24. User adds another monthly SIP, selects Groww, ₹500, chooses a date
+    such as the 5th, and selects a different funding account if desired.
+
+25. On the monthly scheduled date, Velnora checks that selected account
+    using the same rules.
+
+26. The user can inspect contributions, transactions, schedules and
+    reports in the Investments dashboard.
+
+27. ACCEPTANCE CRITERIA
+
+The feature is ready for release only when: - Users can
+create/edit/pause/resume investment plans. - Users can associate each
+plan with an existing bank account. - Multiple bank accounts are
+supported without hardcoded bank names. - Daily, weekly and monthly
+schedules work correctly. - Monthly dates that do not exist in a month
+resolve to that month’s last day. - Smart checking evaluates the correct
+selected bank account. - Sufficient reliable balance suppresses
+low-balance alerts. - Insufficient reliable balance triggers an accurate
+alert. - Stale/unknown balance never produces a false claim. - Multiple
+same-day plans are handled without double-counting buffers. -
+Notifications are not duplicated and are updated/cancelled correctly. -
+Investment contributions are excluded from ordinary expenses and shown
+separately in cash flow. - Redemptions, gains/losses and valuations are
+represented accurately. - Credit-card purchases and repayments are not
+double-counted. - Investment data remains local and does not enter cloud
+sync or Neon. - Existing Velnora transaction/account sync remains
+unaffected. - Offline behavior, migrations, notification permissions and
+app restart behavior are tested. - No fabricated market valuation or
+return is shown.

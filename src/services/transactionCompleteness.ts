@@ -9,8 +9,9 @@ import type { CaptureSource, Direction, TransactionKind } from '../db/types.ts';
  * - category: missing when a payment out landed in the default bucket. Credits are not asked: "Other Income" is a real
  *   answer for most money received, and the classifier can only otherwise say Salary.
  * - merchant: required for ordinary payments only. "ATM withdrawal", refunds and transfers are identified by what they are.
- * - account: required only when the person has confirmed two or more accounts, so "which one?" is a real question.
- *   It is never guessed, and a payment app is never treated as an account.
+ * - account: required once the person has added (confirmed) a bank account, so the balance Velnora estimates for it can
+ *   follow the payment. It is never guessed, and a payment app is never treated as an account. Leaving it blank in the
+ *   review still settles the question (cash, a wallet, a bank not added).
  */
 export type ReviewField = 'duplicate' | 'amount' | 'direction' | 'date' | 'merchant' | 'category' | 'account';
 
@@ -45,7 +46,7 @@ export function evaluateCompleteness(tx: CompletenessInput, context: Completenes
   if (Number.isNaN(new Date(tx.transaction_date).getTime())) missing.push('date');
   if (kind === 'payment' && (!tx.counterparty?.trim() || isGenericMerchant(tx.counterparty))) missing.push('merchant');
   if (kind === 'payment' && tx.direction === 'expense' && !context.categoryConfirmed && (!tx.category?.trim() || DEFAULT_EXPENSE_CATEGORY.test(tx.category.trim()))) missing.push('category');
-  if (!tx.account_last4 && (context.confirmedAccounts ?? 0) >= 2) missing.push('account');
+  if (!tx.account_last4 && (context.confirmedAccounts ?? 0) >= 1) missing.push('account');
   return { complete: missing.length === 0, missing };
 }
 

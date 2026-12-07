@@ -6,28 +6,40 @@ import type { CaptureSource, DetectionSource, TransactionKind, VerificationStatu
  * - internal transfers are neither income nor expense
  * - refunds and reversals are money back, not income
  * - cash withdrawals count as spending (money left the bank for cash)
+ * - a row the person linked to an investment contribution or redemption is neither: it moved money between their own
+ *   assets. It still moves the recorded cash balance (SQL_IS_INVESTMENT_FLOW), because the money did leave or reach the bank.
  * Failed and pending bank messages never become rows at all (see the parser).
  */
 const NOT_DUPLICATE = 'possible_duplicate_of IS NULL';
 const KIND = "COALESCE(txn_kind, 'payment')";
+/** Linked to an investment (a local-only table: the ledger row itself is unchanged and syncs as before). */
+const INVESTMENT_LINKED = 'id IN (SELECT transaction_id FROM investment_txn_links)';
+const NOT_INVESTMENT = `NOT ${INVESTMENT_LINKED}`;
 
-export const SQL_COUNTS_AS_EXPENSE = `(direction = 'expense' AND ${KIND} != 'transfer' AND ${NOT_DUPLICATE})`;
-export const SQL_COUNTS_AS_INCOME = `(direction = 'income' AND ${KIND} NOT IN ('transfer', 'refund', 'reversal') AND ${NOT_DUPLICATE})`;
-export const SQL_COUNTS_AS_REFUND = `(direction = 'income' AND ${KIND} IN ('refund', 'reversal') AND ${NOT_DUPLICATE})`;
+export const SQL_COUNTS_AS_EXPENSE = `(direction = 'expense' AND ${KIND} != 'transfer' AND ${NOT_DUPLICATE} AND ${NOT_INVESTMENT})`;
+export const SQL_COUNTS_AS_INCOME = `(direction = 'income' AND ${KIND} NOT IN ('transfer', 'refund', 'reversal') AND ${NOT_DUPLICATE} AND ${NOT_INVESTMENT})`;
+export const SQL_COUNTS_AS_REFUND = `(direction = 'income' AND ${KIND} IN ('refund', 'reversal') AND ${NOT_DUPLICATE} AND ${NOT_INVESTMENT})`;
+/** Money into or out of an investment: not income or spending, but real cash movement (counted in the recorded balance). */
+export const SQL_IS_INVESTMENT_FLOW = `(${KIND} != 'transfer' AND ${NOT_DUPLICATE} AND ${INVESTMENT_LINKED})`;
 
-type Countable = { direction: string; txn_kind?: TransactionKind; possible_duplicate_of?: string | null };
+type Countable = { direction: string; txn_kind?: TransactionKind; possible_duplicate_of?: string | null; investment_linked?: boolean | number | null };
 
 export function countsAsExpense(t: Countable): boolean {
-  return t.direction === 'expense' && (t.txn_kind ?? 'payment') !== 'transfer' && !t.possible_duplicate_of;
+  return t.direction === 'expense' && (t.txn_kind ?? 'payment') !== 'transfer' && !t.possible_duplicate_of && !t.investment_linked;
 }
 
 export function countsAsIncome(t: Countable): boolean {
-  return t.direction === 'income' && !['transfer', 'refund', 'reversal'].includes(t.txn_kind ?? 'payment') && !t.possible_duplicate_of;
+  return t.direction === 'income' && !['transfer', 'refund', 'reversal'].includes(t.txn_kind ?? 'payment') && !t.possible_duplicate_of && !t.investment_linked;
 }
 
 /** Refunds and reversals: money back. Not income, but included in net cash flow (mirrors SQL_COUNTS_AS_REFUND). */
 export function countsAsRefund(t: Countable): boolean {
-  return t.direction === 'income' && ['refund', 'reversal'].includes(t.txn_kind ?? 'payment') && !t.possible_duplicate_of;
+  return t.direction === 'income' && ['refund', 'reversal'].includes(t.txn_kind ?? 'payment') && !t.possible_duplicate_of && !t.investment_linked;
+}
+
+/** Mirrors SQL_IS_INVESTMENT_FLOW. */
+export function countsAsInvestmentFlow(t: Countable): boolean {
+  return !!t.investment_linked && (t.txn_kind ?? 'payment') !== 'transfer' && !t.possible_duplicate_of;
 }
 
 export const KIND_LABELS: Record<TransactionKind, string> = {

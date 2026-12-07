@@ -5,6 +5,8 @@ import type { ReviewActionStore } from './src/services/reviewActionDrain';
 import type { ReviewNotifierPort } from './src/services/reviewNotifications';
 import type { CheckInPort } from './src/services/dailyCheckIn';
 import type { CaptureHealthRaw, SettingsPageId } from './src/services/captureHealth';
+import type { InvestAlarmPort } from './src/investments/alarmMirror';
+import type { InvestNativeStatus, InvestCheckLogEntry } from './src/investments/reminderStatus';
 
 type VelnoraSmsNativeModule = {
   addListener: (eventName: 'onSmsStaged', listener: () => void) => EventSubscription;
@@ -30,6 +32,12 @@ type VelnoraSmsNativeModule = {
   getCaptureHealth?: () => CaptureHealthRaw | null;
   openCaptureSettings?: (page: SettingsPageId) => boolean;
   requestListenerRebind?: () => boolean;
+  investReplaceMirror?: (json: string) => Promise<boolean>;
+  investOwner?: () => string | null;
+  investStatus?: () => Promise<InvestNativeStatus | null>;
+  investRecentChecks?: (planId: string | null, limit: number) => Promise<InvestCheckLogEntry[]>;
+  investOpenExactAlarmSettings?: () => boolean;
+  investOpenBatterySettings?: () => boolean;
 } & SmsStagingStore;
 
 const nativeModule = requireOptionalNativeModule<VelnoraSmsNativeModule>('VelnoraSms');
@@ -127,6 +135,25 @@ export function getNativeCheckIn(): CheckInPort | null {
     configure: (enabled, time) => native.configureDailyCheckIn?.(enabled, time),
   };
 }
+
+/** Investment reminder engine (native). Null on an older native build or off Android: plans then have no reminders. */
+export function getNativeInvestAlarms(): InvestAlarmPort | null {
+  const native = nativeModule;
+  if (Platform.OS !== 'android' || !native?.investReplaceMirror || !native.investOwner) return null;
+  return {
+    replace: (json) => native.investReplaceMirror!(json),
+    owner: () => native.investOwner?.() ?? null,
+  };
+}
+
+/** Reminder health for the Investments screen: permissions, battery and the native check log. */
+export const investReminders = {
+  available: (): boolean => Platform.OS === 'android' && !!nativeModule?.investStatus,
+  status: async (): Promise<InvestNativeStatus | null> => (Platform.OS === 'android' ? (await nativeModule?.investStatus?.()) ?? null : null),
+  recentChecks: async (planId: string | null, limit = 20): Promise<InvestCheckLogEntry[]> => (Platform.OS === 'android' ? (await nativeModule?.investRecentChecks?.(planId, limit)) ?? [] : []),
+  openExactAlarmSettings: (): boolean => nativeModule?.investOpenExactAlarmSettings?.() ?? false,
+  openBatterySettings: (): boolean => nativeModule?.investOpenBatterySettings?.() ?? false,
+};
 
 /** Durable queue of categories chosen on notification buttons. Null on an older native build or off Android. */
 export function getNativeReviewActionStore(): ReviewActionStore | null {

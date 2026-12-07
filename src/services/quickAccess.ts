@@ -2,7 +2,7 @@
  * Home "Quick Access" shortcuts: which ones are shown and in what order. Pure (no React / storage), so it is unit-tested.
  * The preference is stored as JSON under QUICK_ACCESS_STORAGE_KEY; anything unreadable falls back to the default.
  */
-export type QuickAccessId = 'add' | 'split' | 'expected' | 'report';
+export type QuickAccessId = 'add' | 'split' | 'expected' | 'report' | 'investments';
 
 export interface QuickAccessItem { id: QuickAccessId; visible: boolean }
 
@@ -13,6 +13,7 @@ export const QUICK_ACCESS_LABELS: Record<QuickAccessId, string> = {
   split: 'Split',
   expected: 'Expected Payment',
   report: 'Monthly Report',
+  investments: 'Investments',
 };
 
 export const DEFAULT_QUICK_ACCESS: readonly QuickAccessItem[] = [
@@ -20,6 +21,7 @@ export const DEFAULT_QUICK_ACCESS: readonly QuickAccessItem[] = [
   { id: 'split', visible: true },
   { id: 'expected', visible: true },
   { id: 'report', visible: true },
+  { id: 'investments', visible: true },
 ];
 
 /** Id of the shortcut that no longer exists (it duplicated Add Transaction); still recognised in saved preferences. */

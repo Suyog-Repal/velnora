@@ -4,7 +4,7 @@
  * passed in by App. Colours come from the theme tokens, so the same components serve the dark and light themes.
  */
 import { memo, useEffect, useState, type ReactNode } from 'react';
-import { Alert, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, Image, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { palette, radius, space, tint } from '../../theme';
 import { type } from '../../typography';
@@ -24,15 +24,16 @@ export const HIDE_BALANCE_STORAGE_KEY = 'velnora.home.hideBalance.v1';
 const HIDDEN_AMOUNT = '••••••';
 
 // ---------------------------------------------------------------------------------------------------------------- Header
-export function HomeHeader({ greeting, initial, reviewCount, colors, dark, onProfile, onSearch, onNotifications }: {
-  greeting: string; initial: string; reviewCount: number; colors: Colors; dark: boolean;
+export function HomeHeader({ greeting, initial, photoUri, reviewCount, colors, dark, onProfile, onSearch, onNotifications }: {
+  greeting: string; initial: string; photoUri?: string | null; reviewCount: number; colors: Colors; dark: boolean;
   onProfile: () => void; onSearch: () => void; onNotifications: () => void;
 }) {
   const round = (pressed: boolean) => [s.headerBtn, { backgroundColor: pressed ? tint(palette.emerald, 0.16) : colors.card, borderColor: colors.border }];
   return <View style={s.header}>
     <Pressable onPress={onProfile} accessibilityRole="button" accessibilityLabel="Open profile" hitSlop={4}
       style={({ pressed }) => [s.avatar, { backgroundColor: dark ? palette.emeraldSoft : palette.emeraldSoft, borderColor: tint(palette.emerald, 0.35), opacity: pressed ? 0.8 : 1 }]}>
-      <Text style={[type.cardTitle, { color: palette.accentText }]}>{initial}</Text>
+      {photoUri ? <Image source={{ uri: photoUri }} style={{ width: '100%', height: '100%' }} accessibilityIgnoresInvertColors />
+        : <Text style={[type.cardTitle, { color: palette.accentText }]}>{initial}</Text>}
     </Pressable>
     <View style={s.headerText}>
       <Text style={[type.overline, { color: palette.accentText }]}>VELNORA</Text>
@@ -116,29 +117,35 @@ function SummaryCard({ title, value, color, Icon, colors, onPress, hint, footer 
   </Pressable>;
 }
 
-export const MonthlySummary = memo(function MonthlySummary({ cashFlow, colors, onIncome, onExpenses, owedBackPaise = 0, onOwedBack }: { cashFlow: CashFlowSummary; colors: Colors; onIncome: () => void; onExpenses: () => void; owedBackPaise?: number; onOwedBack?: () => void }) {
+export const MonthlySummary = memo(function MonthlySummary({ cashFlow, colors, onIncome, onExpenses, owedBackPaise = 0, onOwedBack, onInvestments }: { cashFlow: CashFlowSummary; colors: Colors; onIncome: () => void; onExpenses: () => void; owedBackPaise?: number; onOwedBack?: () => void; onInvestments?: () => void }) {
+  // Money moved into investments is not an expense: it is shown under Expenses, on its own line, so it is not missed.
+  const invested = cashFlow.monthInvestedPaise > 0 && onInvestments ? <Pressable onPress={onInvestments} hitSlop={6} accessibilityRole="button" accessibilityLabel={`${formatMinor(cashFlow.monthInvestedPaise)} moved to investments this month, not counted as expenses. Open Investments`} style={{ marginTop: space.xs }}>
+    <Text style={[type.caption, { color: colors.muted }]} numberOfLines={1}>+ {formatMinor(cashFlow.monthInvestedPaise)} invested</Text>
+  </Pressable> : null;
   return <View style={s.summaryRow}>
     <SummaryCard title="Income" value={formatMinor(cashFlow.monthIncomePaise)} color={palette.accentText} Icon={ArrowDownLeft} colors={colors} onPress={onIncome} hint="Shows your income transactions" />
     <SummaryCard title="Expenses" value={formatMinor(cashFlow.monthExpensePaise)} color={palette.expenseText} Icon={ArrowUpRight} colors={colors} onPress={onExpenses} hint="Shows your expense transactions"
-      footer={owedBackPaise > 0 && onOwedBack ? <Pressable onPress={onOwedBack} hitSlop={6} accessibilityRole="button" accessibilityLabel={`${formatMinor(owedBackPaise)} owed back by friends. Open Friends`} style={{ marginTop: space.sm }}>
+      footer={<>{owedBackPaise > 0 && onOwedBack ? <Pressable onPress={onOwedBack} hitSlop={6} accessibilityRole="button" accessibilityLabel={`${formatMinor(owedBackPaise)} owed back by friends. Open Friends`} style={{ marginTop: space.sm }}>
         <Text style={[type.caption, { color: palette.accentText }]} numberOfLines={1}>{formatMinor(owedBackPaise)} owed back by friends</Text>
-      </Pressable> : null} />
+      </Pressable> : null}{invested}</>} />
   </View>;
 });
 
 // ------------------------------------------------------------------------------------------------------------ Quick Access
-const QUICK_ICON: Record<QuickAccessId, typeof Plus> = { add: Plus, split: Users, expected: CalendarDays, report: FileChart };
+const QUICK_ICON: Record<QuickAccessId, typeof Plus> = { add: Plus, split: Users, expected: CalendarDays, report: FileChart, investments: TrendingUp };
 /** Two-line tile captions (the Customize list uses the single-line QUICK_ACCESS_LABELS). */
 const TILE_LABEL: Record<QuickAccessId, string> = {
-  add: 'Add\nTransaction', split: 'Split', expected: 'Expected\nPayment', report: 'Monthly\nReport',
+  add: 'Add\nTransaction', split: 'Split', expected: 'Expected\nPayment', report: 'Monthly\nReport', investments: 'Investments',
 };
-const quickColor = (id: QuickAccessId): string => (id === 'add' ? palette.accentText : id === 'split' ? palette.amber : id === 'expected' ? palette.info : palette.report);
+const quickColor = (id: QuickAccessId): string => (id === 'add' ? palette.accentText : id === 'split' ? palette.amber : id === 'expected' ? palette.info : id === 'investments' ? palette.emerald : palette.report);
+/** Up to four tiles share the row; with more, the row scrolls sideways so no label is squeezed. */
+const MAX_TILES_IN_ROW = 4;
 
-function QuickAccessTile({ id, colors, onPress }: { id: QuickAccessId; colors: Colors; onPress: () => void }) {
+function QuickAccessTile({ id, colors, onPress, fixed }: { id: QuickAccessId; colors: Colors; onPress: () => void; fixed?: boolean }) {
   const Icon = QUICK_ICON[id];
   const color = quickColor(id);
   return <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={QUICK_ACCESS_LABELS[id]} android_ripple={{ color: tint(color, 0.14), borderless: false }}
-    style={({ pressed }) => [s.tile, { backgroundColor: colors.card, borderColor: colors.border, opacity: pressed ? 0.88 : 1, transform: [{ scale: pressed ? 0.97 : 1 }] }]}>
+    style={({ pressed }) => [s.tile, fixed && s.tileFixed, { backgroundColor: colors.card, borderColor: colors.border, opacity: pressed ? 0.88 : 1, transform: [{ scale: pressed ? 0.97 : 1 }] }]}>
     <View style={[s.tileIcon, { backgroundColor: tint(color, 0.16) }]}><Icon color={color} size={20} strokeWidth={2} /></View>
     <Text style={[s.tileLabel, { color: colors.text }]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.85}>{TILE_LABEL[id]}</Text>
   </Pressable>;
@@ -158,7 +165,9 @@ export const QuickAccessSection = memo(function QuickAccessSection({ colors, onA
         <Text style={[type.captionStrong, { color: colors.muted }]}>Customize</Text>
       </Pressable>
     </View>
-    {shown.length ? <View style={s.tiles}>{shown.map((id) => <QuickAccessTile key={id} id={id} colors={colors} onPress={() => onAction(id)} />)}</View>
+    {shown.length > MAX_TILES_IN_ROW
+      ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.tiles}>{shown.map((id) => <QuickAccessTile key={id} id={id} fixed colors={colors} onPress={() => onAction(id)} />)}</ScrollView>
+      : shown.length ? <View style={s.tiles}>{shown.map((id) => <QuickAccessTile key={id} id={id} colors={colors} onPress={() => onAction(id)} />)}</View>
       : <Pressable onPress={() => setEditing(true)} style={[s.emptyTiles, { borderColor: colors.border }]} accessibilityRole="button">
         <Text style={[type.caption, { color: colors.muted }]}>All shortcuts are hidden. Tap to choose which ones to show.</Text>
       </Pressable>}
@@ -221,7 +230,7 @@ export function fabColors(): { bg: string; fg: string } {
 
 const s = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginBottom: space.md },
-  avatar: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
+  avatar: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', borderWidth: 1, overflow: 'hidden' },
   headerText: { flex: 1, minWidth: 0 },
   headerBtn: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   badge: { position: 'absolute', top: -4, right: -4, minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 5, backgroundColor: '#D9434F', borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
@@ -240,6 +249,7 @@ const s = StyleSheet.create({
   customize: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32 },
   tiles: { flexDirection: 'row', gap: 10 },
   tile: { flex: 1, minWidth: 0, minHeight: 104, borderRadius: radius.lg, borderWidth: 1, paddingVertical: 14, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'flex-start', gap: 9, overflow: 'hidden' },
+  tileFixed: { flex: 0, width: 84 },
   tileIcon: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
   tileLabel: { ...type.captionStrong, textAlign: 'center' },
   emptyTiles: { borderWidth: 1, borderStyle: 'dashed', borderRadius: radius.lg, padding: space.lg },

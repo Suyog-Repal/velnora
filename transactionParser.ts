@@ -51,7 +51,15 @@ export type ParsedSmsTransaction = {
   receivedAt: number;
   /** Extras read from the message (no schema change; shown in the description / payment method). */
   accountLast4?: string;
+  /** What the last digits belong to: 'account' (A/c, acct, account) or 'card'. Set together with accountLast4. */
+  accountRefKind?: 'account' | 'card';
   balance?: number;
+  /**
+   * True only when the balance was stated explicitly as the available balance ("Avl Bal", "Available balance", "Clear
+   * Bal") exactly once. Looser matches ("Bal", "Total bal", a trailing amount) stay false: they may be a limit or a
+   * different figure, so they are never used as a reliable account balance.
+   */
+  balanceConfident?: boolean;
   paymentMethod?: ParsedPaymentMethod;
   kind: KindForCategory;
   /** Default-category suggestion for this message. */
@@ -304,9 +312,19 @@ export function extractReference(body: string, rule: SmsParsingRule = DEFAULT_SM
   return '';
 }
 
-function extractAccountLast4(body: string): string | undefined {
-  const m = /\b(?:a\/c|acct?\.?|account|card)\s*(?:no\.?|number|ending(?:\s+(?:with|in))?)?\s*[:-]?\s*(?:[Xx*]+|\.{2,})?\s*(\d{3,})\b/i.exec(body);
-  return m ? m[1].slice(-4) : undefined;
+/** The account suffix plus whether the message called it an account or a card (a card number is not an account number). */
+function extractAccountRef(body: string): { last4: string; kind: 'account' | 'card' } | undefined {
+  const m = /\b(a\/c|acct?\.?|account|card)\s*(?:no\.?|number|ending(?:\s+(?:with|in))?)?\s*[:-]?\s*(?:[Xx*]+|\.{2,})?\s*(\d{3,})\b/i.exec(body);
+  return m ? { last4: m[2].slice(-4), kind: /^card$/i.test(m[1]) ? 'card' : 'account' } : undefined;
+}
+
+const AVAILABLE_BALANCE = /\b(?:avl\.?|avail(?:able)?|clear)\s*\.?\s*bal(?:ance)?\b\s*(?:is|:|-|of)?\s*(?:INR|Rs\.?|₹)\s*([\d,]+(?:\.\d{1,2})?)/gi;
+
+/** Exactly one explicitly stated available balance, else undefined (two different figures are ambiguous). */
+function extractConfidentBalance(body: string): number | undefined {
+  const values = [...body.matchAll(AVAILABLE_BALANCE)].map((m) => Number(m[1].replace(/,/g, '')));
+  if (values.length !== 1 || !Number.isFinite(values[0])) return undefined;
+  return values[0];
 }
 
 function extractBalance(body: string): number | undefined {
@@ -482,7 +500,9 @@ export function parseSmsTransaction(
   if (!direction || !Number.isFinite(amount) || amount <= 0) return null;
 
   const balance = extractBalance(body) ?? amounts.find((a) => a.kind === 'balance')?.value;
-  const accountLast4 = extractAccountLast4(body);
+  const confidentBalance = extractConfidentBalance(body);
+  const accountRef = extractAccountRef(body);
+  const accountLast4 = accountRef?.last4;
   const merchant = extractCounterparty(body, direction, sms.sender, rule);
   const referenceId = extractReference(body, rule);
   const when = resolveTransactionDate(body, sms.receivedAt, rule);
@@ -499,8 +519,9 @@ export function parseSmsTransaction(
   };
   if (bankName) parsed.bankName = bankName;
   if (sms.sourceApp) parsed.paymentApp = sms.sourceApp;
-  if (accountLast4) parsed.accountLast4 = accountLast4;
+  if (accountRef) { parsed.accountLast4 = accountRef.last4; parsed.accountRefKind = accountRef.kind; }
   if (balance !== undefined) parsed.balance = balance;
+  if (balance !== undefined && confidentBalance !== undefined && confidentBalance === balance) parsed.balanceConfident = true;
   if (paymentMethod) parsed.paymentMethod = paymentMethod;
   parsed.fingerprint = fingerprint(parsed, when);
   parsed.eventKey = eventKey(parsed, when);

@@ -3,6 +3,9 @@ import { TransactionRepository } from '../db/repositories/transactionRepository.
 import { withWriteLock } from '../db/writeLock.ts';
 import type { IDatabase } from '../db/types.ts';
 import type { Scope } from './categoryService.ts';
+import { bankByKey, resolveBankKey, type BankKey } from './bankRegistry.ts';
+import { currentBalance, notifyAccountDataChanged, type BalanceView } from './accountBalanceService.ts';
+import { SQL_COUNTS_AS_EXPENSE } from './ledgerRules.ts';
 
 /**
  * Accounts discovered from what messages actually state; no bank connection, and only a suffix is ever stored.
@@ -12,8 +15,17 @@ import type { Scope } from './categoryService.ts';
 export interface AccountProfile {
   id: string; user_id: string | null; bank_name: string | null; last4: string | null; label: string | null;
   status: 'suggested' | 'confirmed'; merged_into: string | null; created_at: string; updated_at: string;
+  /** Bank registry key chosen for this account (logo and name); null = resolve from bank_name, or a custom bank. */
+  bank_key?: string | null;
+  /** Hidden from pickers; history and balances stay. */
+  archived_at?: string | null;
 }
-export interface AccountView extends AccountProfile { transactionCount: number; monthSpentPaise: number }
+export interface AccountView extends AccountProfile { transactionCount: number; monthSpentPaise: number; balance: BalanceView | null }
+
+/** What to call an account on screen: its nickname, else "Bank ··1234". */
+export function accountLabel(a: Pick<AccountProfile, 'label' | 'bank_name' | 'last4'>): string {
+  return a.label?.trim() || `${a.bank_name ?? 'Unknown bank'}${a.last4 ? ` ··${a.last4}` : ''}`;
+}
 
 const scopeWhere = '(user_id = ? OR (user_id IS NULL AND ? IS NULL))';
 
@@ -42,35 +54,85 @@ export async function recordAccountEvidence(db: IDatabase, scope: Scope, bankNam
   });
 }
 
-export async function listAccounts(db: IDatabase, scope: Scope, now = new Date()): Promise<AccountView[]> {
+export async function listAccounts(db: IDatabase, scope: Scope, now = new Date(), opts: { includeArchived?: boolean } = {}): Promise<AccountView[]> {
   const start = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
   const end = new Date(now.getFullYear(), now.getMonth() + 1, 1).toISOString();
-  const rows = await db.getAllAsync<AccountProfile>(`SELECT * FROM account_profiles WHERE merged_into IS NULL AND ${scopeWhere} ORDER BY status = 'confirmed' DESC, bank_name, last4`, scope, scope);
+  const archived = opts.includeArchived ? '' : 'AND archived_at IS NULL';
+  const rows = await db.getAllAsync<AccountProfile>(`SELECT * FROM account_profiles WHERE merged_into IS NULL ${archived} AND ${scopeWhere} ORDER BY archived_at IS NOT NULL, status = 'confirmed' DESC, bank_name, last4`, scope, scope);
   const out: AccountView[] = [];
   for (const row of rows) {
     const stats = await db.getFirstAsync<{ n: number; spent: number | null }>(
-      `SELECT COUNT(*) AS n, SUM(CASE WHEN direction = 'expense' AND COALESCE(txn_kind, 'payment') != 'transfer' AND possible_duplicate_of IS NULL AND transaction_date >= ? AND transaction_date < ? THEN amount_paise ELSE 0 END) AS spent
+      `SELECT COUNT(*) AS n, SUM(CASE WHEN ${SQL_COUNTS_AS_EXPENSE} AND transaction_date >= ? AND transaction_date < ? THEN amount_paise ELSE 0 END) AS spent
        FROM transactions WHERE deleted_at IS NULL AND ${scopeWhere} AND COALESCE(bank_name, '') = ? AND COALESCE(account_last4, '') = ?`,
       start, end, scope, scope, row.bank_name ?? '', row.last4 ?? '',
     );
-    out.push({ ...row, transactionCount: stats?.n ?? 0, monthSpentPaise: stats?.spent ?? 0 });
+    out.push({ ...row, transactionCount: stats?.n ?? 0, monthSpentPaise: stats?.spent ?? 0, balance: await currentBalance(db, scope, row.id, now) });
   }
   return out;
 }
 
-export async function createAccount(db: IDatabase, scope: Scope, input: { bankName: string; last4: string | null; label?: string }): Promise<void> {
-  const bank = input.bankName.trim();
+const MAX_LABEL = 40;
+
+/**
+ * Adds an account. A registry bank (chosen, or typed under a name the registry knows) is stored under the exact name
+ * the SMS parser uses, so messages for it land on this account instead of creating a second one.
+ */
+export async function createAccount(db: IDatabase, scope: Scope, input: { bankName?: string; bankKey?: BankKey | null; last4: string | null; label?: string }): Promise<string> {
+  const known = bankByKey(input.bankKey) ?? bankByKey(resolveBankKey(input.bankName));
+  const registry = known && known.key !== 'generic' ? known : null;
+  const bank = registry ? registry.ledgerName : (input.bankName ?? '').trim();
   const last4 = input.last4?.trim() || null;
+  const label = input.label?.trim() || null;
   if (!bank || bank.length > 60) throw new Error('Enter the bank name.');
   if (last4 && !/^\d{3,4}$/.test(last4)) throw new Error('Enter only the last 3 or 4 digits.');
-  await withWriteLock(async () => {
+  if (label && label.length > MAX_LABEL) throw new Error(`Keep the nickname under ${MAX_LABEL} characters.`);
+  return withWriteLock(async () => {
     const now = new Date().toISOString();
+    const id = generateUUID();
     const res = await db.runAsync(
-      `INSERT OR IGNORE INTO account_profiles (id, user_id, bank_name, last4, label, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'confirmed', ?, ?)`,
-      generateUUID(), scope, bank, last4, input.label?.trim() || null, now, now,
+      `INSERT OR IGNORE INTO account_profiles (id, user_id, bank_name, last4, label, status, bank_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'confirmed', ?, ?, ?)`,
+      id, scope, bank, last4, label, registry?.key ?? null, now, now,
     );
-    if (res.changes === 0) throw new Error('That account already exists.');
+    if (res.changes === 0) {
+      const existing = await db.getFirstAsync<{ archived_at: string | null }>(
+        `SELECT archived_at FROM account_profiles WHERE merged_into IS NULL AND ${scopeWhere} AND COALESCE(bank_name, '') = ? AND COALESCE(last4, '') = ?`,
+        scope, scope, bank, last4 ?? '',
+      );
+      throw new Error(existing?.archived_at ? 'That account is archived. Restore it from the archived list.' : 'That account already exists.');
+    }
+    return id;
   });
+}
+
+/**
+ * Changes how an account looks: its nickname and which registry bank it shows. The bank name and suffix are what match
+ * it to transactions, so they never change here (to combine two accounts, merge them).
+ */
+export async function updateAccount(db: IDatabase, scope: Scope, id: string, change: { label?: string | null; bankKey?: BankKey | null }): Promise<void> {
+  const label = change.label === undefined ? undefined : change.label?.trim() || null;
+  if (label && label.length > MAX_LABEL) throw new Error(`Keep the nickname under ${MAX_LABEL} characters.`);
+  if (change.bankKey && !bankByKey(change.bankKey)) throw new Error('Unknown bank.');
+  const sets: string[] = []; const params: unknown[] = [];
+  if (label !== undefined) { sets.push('label = ?'); params.push(label); }
+  if (change.bankKey !== undefined) { sets.push('bank_key = ?'); params.push(change.bankKey === 'generic' ? null : change.bankKey); }
+  if (!sets.length) return;
+  const res = await withWriteLock(() => db.runAsync(
+    `UPDATE account_profiles SET ${sets.join(', ')}, updated_at = ? WHERE id = ? AND merged_into IS NULL AND ${scopeWhere}`,
+    ...params, new Date().toISOString(), id, scope, scope,
+  ));
+  if (res.changes === 0) throw new Error('Account not found.');
+  notifyAccountDataChanged(scope);
+}
+
+/** Hides an account from pickers (or brings it back). Its transactions, balances and plan history are untouched. */
+export async function setAccountArchived(db: IDatabase, scope: Scope, id: string, archived: boolean): Promise<void> {
+  const now = new Date().toISOString();
+  const res = await withWriteLock(() => db.runAsync(
+    `UPDATE account_profiles SET archived_at = ?, updated_at = ? WHERE id = ? AND merged_into IS NULL AND ${scopeWhere}`,
+    archived ? now : null, now, id, scope, scope,
+  ));
+  if (res.changes === 0) throw new Error('Account not found.');
+  notifyAccountDataChanged(scope);
 }
 
 export async function confirmAccount(db: IDatabase, scope: Scope, id: string, label?: string | null): Promise<void> {
@@ -92,6 +154,21 @@ export async function mergeAccounts(db: IDatabase, scope: Scope, fromId: string,
   );
   const repo = new TransactionRepository(db); // each update is queued for sync individually
   for (const row of rows) await repo.update(row.id, { bank_name: into.bank_name, account_last4: into.last4 });
-  await withWriteLock(() => db.runAsync('UPDATE account_profiles SET merged_into = ?, updated_at = ? WHERE id = ?', intoId, new Date().toISOString(), fromId));
+  // Balance history follows the account it belongs to, in the same step as the merge itself.
+  await withWriteLock(async () => {
+    await db.execAsync('BEGIN TRANSACTION');
+    try {
+      await db.runAsync('UPDATE OR IGNORE account_balance_snapshots SET account_id = ? WHERE account_id = ?', intoId, fromId);
+      // Investment plans funded from the merged-away account keep working, funded from the surviving one.
+      await db.runAsync('UPDATE investment_plans SET funding_account_id = ? WHERE funding_account_id = ?', intoId, fromId);
+      await db.runAsync('UPDATE investment_transactions SET account_id = ? WHERE account_id = ?', intoId, fromId);
+      await db.runAsync('UPDATE account_profiles SET merged_into = ?, updated_at = ? WHERE id = ?', intoId, new Date().toISOString(), fromId);
+      await db.execAsync('COMMIT');
+    } catch (e) {
+      await db.execAsync('ROLLBACK');
+      throw e;
+    }
+  });
+  notifyAccountDataChanged(scope);
   return rows.length;
 }

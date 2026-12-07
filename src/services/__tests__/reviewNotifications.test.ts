@@ -85,15 +85,14 @@ async function main() {
     assert.ok(!notifier.posts[0].body.includes('UPI payment'), 'a placeholder is not presented as a merchant');
     assert.deepEqual(evaluateCompleteness({ amount_paise: 200000, direction: 'expense', counterparty: 'ATM withdrawal', category: 'Cash Withdrawal', transaction_date: new Date(base).toISOString(), txn_kind: 'cash_withdrawal' }).missing, []);
   });
-  await test('4. unknown account asks only when there is a real choice, and is never invented', async () => {
+  await test('4. unknown account is asked once a bank account is added, and is never invented', async () => {
     const { db, notifier } = await fresh();
     await processIncomingSms(APP('You paid ₹450 to Zomato'), A); await pass(db);
-    assert.equal(notifier.posts.length, 0, 'one or no confirmed accounts: optional');
+    assert.equal(notifier.posts.length, 0, 'no bank accounts added: nothing to choose, so optional');
     await createAccount(db, A.user.id, { bankName: 'HDFC Bank', last4: '1111' });
-    await createAccount(db, A.user.id, { bankName: 'SBI', last4: '2222' });
     await processIncomingSms(APP('You paid ₹999 to Zomato', base + 7200_000), A); await pass(db);
-    assert.equal(notifier.posts.length, 1);
-    assert.equal(notifier.posts[0].title, 'Confirm the payment account');
+    assert.equal(notifier.posts.length, 1, 'one bank added: asked, so its estimated balance can follow the payment');
+    assert.equal(notifier.posts[0].title, 'Which bank was this?');
     const row = (await rows(db))[1];
     assert.equal(row.bank_name, null); assert.equal(row.account_last4, null);
   });
