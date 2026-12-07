@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Alert, Animated, Easing, Image, Pressable, Text, View } from 'react-native';
 import { ACCENTS, palette, type AccentId, type ThemeMode } from '../../theme';
-import { Check, FileText, LogOut, MessageSquare, ReceiptIcon, Settings, ShieldCheck, Sliders, TagIcon as Tag, TrendingUp, UserRound, WalletCards, WifiOff } from '../../icons';
+import { Check, FileText, LogOut, MessageSquare, ReceiptIcon, Settings, Landmark, ShieldCheck, Sliders, TagIcon as Tag, TrendingUp, UserRound, WifiOff } from '../../icons';
 import { isSmsDetectionAvailable } from '../../sms';
 import { CaptureHealthSheet } from './CaptureHealthView';
 import { formatPaise, Sheet, type Colors } from '../ui/common';
@@ -141,7 +141,7 @@ export function ProfileView({ session, displayName, photoUri, colors, transactio
         <NavRow icon={<Tag size={18} color={palette.emerald} />} title="Categories" subtitle="Create, edit and organise" colors={colors} onPress={onOpenCategories} />
         <NavRow icon={<Sliders size={18} color={palette.emerald} />} title="Merchant names" subtitle="Corrections Velnora remembers" colors={colors} onPress={onOpenAliases} />
         <NavRow icon={<Check size={18} color={palette.emerald} />} title="Review transactions" subtitle="Payments that need a category or details" badge={reviewCount} colors={colors} onPress={onOpenReview} />
-        <NavRow icon={<WalletCards size={18} color={palette.emerald} />} title="Accounts & balances" subtitle="Bank accounts and their balances" colors={colors} onPress={onOpenAccounts} />
+        <NavRow icon={<Landmark size={18} color={palette.emerald} />} title="Accounts & balances" subtitle="Bank accounts and their balances" colors={colors} onPress={onOpenAccounts} />
         <NavRow icon={<TrendingUp size={18} color={palette.emerald} />} title="Investments" subtitle="SIPs and recurring investment plans" colors={colors} onPress={onOpenInvestments} />
         <NavRow icon={<ReceiptIcon size={18} color={palette.emerald} />} title="Payment details" subtitle="Your UPI ID and QR for payment requests" colors={colors} onPress={() => setShowPay(true)} />
         <NavRow icon={<FileText size={18} color={palette.emerald} />} title="Import" subtitle="From a CSV file or a PDF statement" colors={colors} onPress={() => setImportChoice(true)} last />
