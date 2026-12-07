@@ -525,6 +525,73 @@ export const MIGRATIONS = [
       CREATE UNIQUE INDEX IF NOT EXISTS uq_balance_snapshots_ref ON account_balance_snapshots(account_id, source_ref) WHERE source_ref IS NOT NULL;
     `,
   },
+  {
+    version: 13,
+    description: 'Investment plans (local only): plans, their change history and pause periods',
+    up: `
+      -- Local only by design: no sync_status column and nothing is ever queued (see src/investments).
+      -- Money is integer paise. Dates are local calendar dates 'YYYY-MM-DD'; reminder_time is local 'HH:mm'.
+      -- investment_type and platform are validated in code so new kinds need no table rebuild.
+      -- A plan is never hard-deleted: deleted_at hides it, and its history and (later) transactions stay.
+      CREATE TABLE IF NOT EXISTS investment_plans (
+        id TEXT PRIMARY KEY,
+        user_id TEXT,
+        name TEXT NOT NULL,
+        investment_type TEXT NOT NULL DEFAULT 'mutual_fund',
+        platform TEXT NOT NULL,
+        platform_name TEXT,
+        amount_paise INTEGER NOT NULL CHECK(amount_paise > 0),
+        frequency TEXT NOT NULL CHECK(frequency IN ('daily', 'weekly', 'monthly')),
+        weekday INTEGER CHECK(weekday BETWEEN 0 AND 6),
+        day_of_month INTEGER CHECK(day_of_month BETWEEN 1 AND 31),
+        start_date TEXT NOT NULL,
+        end_date TEXT,
+        reminder_time TEXT NOT NULL,
+        funding_account_id TEXT,
+        buffer_paise INTEGER NOT NULL DEFAULT 0 CHECK(buffer_paise >= 0),
+        check_mode TEXT NOT NULL DEFAULT 'smart' CHECK(check_mode IN ('smart', 'reminder', 'manual')),
+        status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'paused', 'completed', 'archived')),
+        notes TEXT,
+        archived_at TEXT,
+        deleted_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        CHECK((frequency = 'weekly') = (weekday IS NOT NULL)),
+        CHECK((frequency = 'monthly') = (day_of_month IS NOT NULL)),
+        CHECK(end_date IS NULL OR end_date >= start_date),
+        -- A removed account leaves the plan without a funding account (shown as missing), never deletes the plan.
+        FOREIGN KEY (funding_account_id) REFERENCES account_profiles(id) ON DELETE SET NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_investment_plans_user ON investment_plans(user_id, status);
+      CREATE INDEX IF NOT EXISTS idx_investment_plans_account ON investment_plans(funding_account_id);
+
+      -- One row per change, with the plan as it was right after it. History survives edits, pauses and archiving.
+      CREATE TABLE IF NOT EXISTS investment_plan_events (
+        id TEXT PRIMARY KEY,
+        plan_id TEXT NOT NULL,
+        user_id TEXT,
+        kind TEXT NOT NULL CHECK(kind IN ('created', 'edited', 'paused', 'resumed', 'archived', 'restored', 'completed', 'deleted')),
+        effective_date TEXT NOT NULL,
+        snapshot TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (plan_id) REFERENCES investment_plans(id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_investment_plan_events_plan ON investment_plan_events(plan_id, created_at);
+
+      -- No occurrences on days >= paused_from and < resumed_on. At most one open pause per plan.
+      CREATE TABLE IF NOT EXISTS investment_plan_pauses (
+        id TEXT PRIMARY KEY,
+        plan_id TEXT NOT NULL,
+        user_id TEXT,
+        paused_from TEXT NOT NULL,
+        resumed_on TEXT,
+        created_at TEXT NOT NULL,
+        CHECK(resumed_on IS NULL OR resumed_on >= paused_from),
+        FOREIGN KEY (plan_id) REFERENCES investment_plans(id)
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_investment_plan_open_pause ON investment_plan_pauses(plan_id) WHERE resumed_on IS NULL;
+    `,
+  },
 ];
 
 export const DEFAULT_CATEGORIES = [

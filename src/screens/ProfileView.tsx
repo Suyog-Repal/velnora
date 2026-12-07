@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Alert, Animated, Easing, Pressable, Text, View } from 'react-native';
 import { ACCENTS, palette, type AccentId, type ThemeMode } from '../../theme';
-import { Check, FileText, LogOut, MessageSquare, ReceiptIcon, Settings, ShieldCheck, Sliders, TagIcon as Tag, UserRound, WalletCards, WifiOff } from '../../icons';
+import { Check, FileText, LogOut, MessageSquare, ReceiptIcon, Settings, ShieldCheck, Sliders, TagIcon as Tag, TrendingUp, UserRound, WalletCards, WifiOff } from '../../icons';
 import { isSmsDetectionAvailable } from '../../sms';
 import { CaptureHealthSheet } from './CaptureHealthView';
 import { formatPaise, Sheet, type Colors } from '../ui/common';
@@ -82,9 +82,9 @@ export function profileStats(transactions: TransactionEntity[]) {
   return { pending, failed };
 }
 
-export function ProfileView({ session, displayName, onEditName, colors, transactions, cashFlow, health, online, onOpenSettings, onOpenPrivacy, onOpenCategories, onOpenAliases, onOpenReview, onOpenAccounts, onOpenImport, onOpenImportPdf, reviewCount, onSignIn, onCreate, onLogout }: {
+export function ProfileView({ session, displayName, onEditName, colors, transactions, cashFlow, health, online, onOpenSettings, onOpenPrivacy, onOpenCategories, onOpenAliases, onOpenReview, onOpenAccounts, onOpenInvestments, onOpenImport, onOpenImportPdf, reviewCount, onSignIn, onCreate, onLogout }: {
   session: Session | null; displayName: string | null; onEditName: () => void; colors: Colors;
-  transactions: TransactionEntity[]; cashFlow: CashFlowSummary; health: LedgerHealth; online: boolean; onOpenSettings: () => void; onOpenPrivacy: () => void; onOpenCategories: () => void; onOpenAliases: () => void; onOpenReview: () => void; onOpenAccounts: () => void; onOpenImport: () => void; onOpenImportPdf: () => void; reviewCount: number; onSignIn: () => void; onCreate: () => void; onLogout: () => void;
+  transactions: TransactionEntity[]; cashFlow: CashFlowSummary; health: LedgerHealth; online: boolean; onOpenSettings: () => void; onOpenPrivacy: () => void; onOpenCategories: () => void; onOpenAliases: () => void; onOpenReview: () => void; onOpenAccounts: () => void; onOpenInvestments: () => void; onOpenImport: () => void; onOpenImportPdf: () => void; reviewCount: number; onSignIn: () => void; onCreate: () => void; onLogout: () => void;
 }) {
   const stats = profileStats(transactions);
   const cash = profileCashFigures(cashFlow, health);
@@ -140,6 +140,7 @@ export function ProfileView({ session, displayName, onEditName, colors, transact
         <NavRow icon={<Sliders size={18} color={palette.emerald} />} title="Merchant names" subtitle="Corrections Velnora remembers" colors={colors} onPress={onOpenAliases} />
         <NavRow icon={<Check size={18} color={palette.emerald} />} title="Review transactions" subtitle="Payments that need a category or details" badge={reviewCount} colors={colors} onPress={onOpenReview} />
         <NavRow icon={<WalletCards size={18} color={palette.emerald} />} title="Accounts & balances" subtitle="Bank accounts and their balances" colors={colors} onPress={onOpenAccounts} />
+        <NavRow icon={<TrendingUp size={18} color={palette.emerald} />} title="Investments" subtitle="SIPs and recurring investment plans" colors={colors} onPress={onOpenInvestments} />
         <NavRow icon={<ReceiptIcon size={18} color={palette.emerald} />} title="Payment details" subtitle="Your UPI ID and QR for payment requests" colors={colors} onPress={() => setShowPay(true)} />
         <NavRow icon={<FileText size={18} color={palette.emerald} />} title="Import" subtitle="From a CSV file or a PDF statement" colors={colors} onPress={() => setImportChoice(true)} last />
       </Group>

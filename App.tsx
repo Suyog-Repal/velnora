@@ -71,6 +71,7 @@ import { PermissionSetup } from './src/components/PermissionSetup';
 import { QuickAddSheet } from './src/screens/QuickAddSheet';
 import { CompleteTransactionSheet, ReviewSheet, StatementImportSheet } from './src/screens/LedgerSheets';
 import { AccountsSheet } from './src/screens/AccountsSheet';
+import { InvestmentsPage } from './src/investments/InvestmentsPage';
 import { DateField } from './src/ui/CalendarDatePicker';
 import { TimeField } from './src/ui/TimePicker';
 import { ToastHost, notices, showToast } from './src/ui/Toast';
@@ -154,6 +155,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
   const [reviewTxId, setReviewTxId] = useState<string | null>(null);
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [showAccounts, setShowAccounts] = useState(false);
+  const [showInvestments, setShowInvestments] = useState(false);
   const [showImport, setShowImport] = useState<'csv' | 'pdf' | null>(null);
   const sessionRefresher = useRef<((stale: Session) => Promise<Session | null>) | null>(null);
   const [smsStatusTick, setSmsStatusTick] = useState(0);
@@ -723,6 +725,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
     if (id === 'add') { openForm('expense'); return; }                                  // the transaction form (type switch inside)
     if (id === 'expected') { navTo('people'); setPeoplePreset('expected'); return; }   // People -> Expected payments
     if (id === 'report') { navTo('analytics'); setAnalyticsPreset('report'); return; } // Analytics -> Monthly report
+    if (id === 'investments') { setShowInvestments(true); return; }                     // Investments page (local only)
     openSplitFriends();
   };
 
@@ -750,7 +753,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
             {visited.has('people') && <KeepAlive active={tab === 'people'}><PeopleView key={`${peoplePreset}:${payTarget?.nonce ?? 0}`} initialTab={peoplePreset} initialFilter={payTarget ? 'pay' : undefined} initialExpectedId={payTarget?.itemId} transactions={transactions} categories={catViews} session={session} colors={colors} refreshKey={dataTick} onOpenTx={setOpenTx} onChanged={() => void reloadData()} onAddTransaction={() => openForm('expense')}
               onAddSplit={(g) => { openForm('expense'); split.reset(g ? setGroup({ ...emptyDraft(), enabled: true }, g.id, g.memberIds) : { ...emptyDraft(), enabled: true }); }} /></KeepAlive>}
       {visited.has('profile') && <KeepAlive active={tab === 'profile'}><ProfileView session={session} displayName={shownName} onEditName={() => setEditingName(true)} colors={colors} transactions={transactions} cashFlow={cashFlow} health={ledgerHealth} online={online} onOpenSettings={() => setShowSettings(true)} onOpenPrivacy={() => setShowPrivacy(true)}
-        onOpenCategories={() => setShowCats(true)} onOpenAliases={() => setShowAliases(true)} reviewCount={ledgerHealth.needsReviewCount} onOpenReview={() => setShowReview(true)} onOpenAccounts={() => setShowAccounts(true)} onOpenImport={() => setShowImport('csv')} onOpenImportPdf={() => setShowImport('pdf')} onSignIn={() => openAuth('signin')} onCreate={() => openAuth('signup')}
+        onOpenCategories={() => setShowCats(true)} onOpenAliases={() => setShowAliases(true)} reviewCount={ledgerHealth.needsReviewCount} onOpenReview={() => setShowReview(true)} onOpenAccounts={() => setShowAccounts(true)} onOpenInvestments={() => setShowInvestments(true)} onOpenImport={() => setShowImport('csv')} onOpenImportPdf={() => setShowImport('pdf')} onSignIn={() => openAuth('signin')} onCreate={() => openAuth('signup')}
         onLogout={async () => { if (!session) return; await clearReviewNotifications(getServiceDb(), session.user.id).catch(() => undefined); await logout(session); setSession(null); setSessionStale(false); setTransactions([]); setAuthScreen('welcome'); setShowAuth(true); }} /></KeepAlive>}
       </Animated.View>
     </View></ScrollView>
@@ -774,6 +777,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
   <ReviewSheet visible={showReview} session={session} colors={colors} onClose={() => setShowReview(false)} onComplete={setReviewTxId} />
   <CompleteTransactionSheet transactionId={reviewTxId} session={session} categories={catViews} colors={colors} onClose={() => setReviewTxId(null)} onChanged={() => void reloadData()} onEdit={(t) => { setOpenTxMode('edit'); setOpenTxState(t); }} />
   <AccountsSheet visible={showAccounts} scope={scope} colors={colors} onClose={() => setShowAccounts(false)} onChanged={() => void reloadData()} />
+  <InvestmentsPage visible={showInvestments} scope={scope} colors={colors} onClose={() => setShowInvestments(false)} onOpenAccounts={() => { setShowInvestments(false); setShowAccounts(true); }} />
   <StatementImportSheet visible={showImport !== null} mode={showImport ?? 'csv'} scope={scope} session={session} categories={catViews} refreshSession={(stale) => sessionRefresher.current?.(stale) ?? Promise.resolve(null)} colors={colors} onClose={() => setShowImport(null)} onImported={() => { void reloadData(); if (session) void syncPendingTransactions(session); }} />
   <Sheet visible={showForm} onClose={closeForm} title="Record transaction" colors={colors} footer={<>
     {formError ? <Text style={[styles.errorText, { marginTop: 0, marginBottom: 8 }]} accessibilityLiveRegion="polite">{formError}</Text> : null}

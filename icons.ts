@@ -66,3 +66,6 @@ import { Landmark as NativeLandmark, Archive as NativeArchive, CircleAlert as Na
 export const Landmark = NativeLandmark as any;
 export const Archive = NativeArchive as any;
 export const CircleAlert = NativeCircleAlert as any;
+import { Pause as NativePause, Play as NativePlay } from 'lucide-react-native';
+export const Pause = NativePause as any;
+export const Play = NativePlay as any;

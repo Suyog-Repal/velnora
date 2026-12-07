@@ -31,9 +31,9 @@ const columns = async (db: IDatabase, table: string) => (await db.getAllAsync<{ 
 
 // ───────────────────────── migration ─────────────────────────
 
-await test('a fresh database is at version 12 with the accounts foundation', async () => {
+await test('a fresh database includes version 12 with the accounts foundation', async () => {
   const db = await fresh();
-  assert.equal(await getCurrentSchemaVersion(db), 12);
+  assert.ok((await getCurrentSchemaVersion(db)) >= 12);
   const cols = await columns(db, 'account_profiles');
   assert.ok(cols.includes('bank_key') && cols.includes('archived_at') && cols.includes('label'));
   assert.deepEqual(await columns(db, 'account_balance_snapshots'), ['id', 'user_id', 'account_id', 'amount_paise', 'captured_at', 'source', 'reliable', 'source_ref', 'created_at']);
@@ -47,7 +47,7 @@ await test('upgrading a populated v11 database keeps every account and transacti
   await db.runAsync(`INSERT INTO account_profiles (id, user_id, bank_name, last4, label, status, created_at, updated_at) VALUES ('p1', 'u1', 'SBI', '1234', 'Salary', 'confirmed', 'x', 'x')`);
   await db.runAsync(`INSERT INTO transactions (id, user_id, amount, amount_paise, direction, counterparty, category, transaction_date, source, sync_status, created_at, updated_at, bank_name, account_last4)
     VALUES ('t1', 'u1', 450, 45000, 'expense', 'Shop', 'Food', '2026-12-01T10:00:00.000Z', 'sms', 'synced', 'x', 'x', 'SBI', '1234')`);
-  assert.equal(await runMigrations(db), 1);
+  assert.equal(await runMigrations(db), MIGRATIONS.filter((x) => x.version > 11).length);
   const p = await db.getFirstAsync<Record<string, unknown>>('SELECT * FROM account_profiles WHERE id = ?', 'p1');
   assert.deepEqual([p!.bank_name, p!.last4, p!.label, p!.status, p!.bank_key, p!.archived_at], ['SBI', '1234', 'Salary', 'confirmed', null, null]);
   assert.equal((await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM transactions'))!.n, 1);

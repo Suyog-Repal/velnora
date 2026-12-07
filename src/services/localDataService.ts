@@ -59,6 +59,11 @@ export async function deleteUserLocalData(
         id,
         id,
       );
+      // Investments (local only): history and pauses first, then the plans they point at.
+      for (const table of ['investment_plan_events', 'investment_plan_pauses']) {
+        await db.runAsync(`DELETE FROM ${table} WHERE user_id = ? OR plan_id IN (SELECT id FROM investment_plans WHERE user_id = ?)`, id, id);
+      }
+      await db.runAsync('DELETE FROM investment_plans WHERE user_id = ?', id);
       await db.runAsync('DELETE FROM account_balance_snapshots WHERE user_id = ? OR account_id IN (SELECT id FROM account_profiles WHERE user_id = ?)', id, id);
       await db.runAsync('DELETE FROM account_profiles WHERE user_id = ?', id);
       // Split data (friends with phone numbers and UPI ids, groups, expenses, settlements) and payment details are financial data too.

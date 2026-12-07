@@ -156,6 +156,8 @@ export async function mergeAccounts(db: IDatabase, scope: Scope, fromId: string,
     await db.execAsync('BEGIN TRANSACTION');
     try {
       await db.runAsync('UPDATE OR IGNORE account_balance_snapshots SET account_id = ? WHERE account_id = ?', intoId, fromId);
+      // Investment plans funded from the merged-away account keep working, funded from the surviving one.
+      await db.runAsync('UPDATE investment_plans SET funding_account_id = ? WHERE funding_account_id = ?', intoId, fromId);
       await db.runAsync('UPDATE account_profiles SET merged_into = ?, updated_at = ? WHERE id = ?', intoId, new Date().toISOString(), fromId);
       await db.execAsync('COMMIT');
     } catch (e) {

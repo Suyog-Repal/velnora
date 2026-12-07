@@ -24,7 +24,7 @@ import { AppearanceCard, Reveal } from './ProfileView';
 import type { AccentId, ThemeMode } from '../../theme';
 
 /** Full-screen page chrome (slides up) shared by Settings and Privacy & data. */
-function FullPage({ visible, onClose, colors, title, closeLabel, children }: { visible: boolean; onClose: () => void; colors: Colors; title: string; closeLabel: string; children: ReactNode }) {
+export function FullPage({ visible, onClose, colors, title, closeLabel, children }: { visible: boolean; onClose: () => void; colors: Colors; title: string; closeLabel: string; children: ReactNode }) {
   return <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 14 }}>
