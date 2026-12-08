@@ -16,7 +16,7 @@ import {
   DEFAULT_STALE_HOURS, balanceFreshness, balanceHistory, balanceStatus, captureSmsBalance, deleteManualBalance, getStaleHours, latestBalance,
   parseBalanceInput, recordBalance, relativeAge, smsBalanceCandidate,
 } from '../accountBalanceService.ts';
-import { accountLabel, accountsTotal, createAccount, listAccounts, mergeAccounts, recordAccountEvidence, setAccountArchived, updateAccount } from '../accountService.ts';
+import { accountLabel, accountsTotal, createAccount, deleteArchivedAccount, listAccounts, mergeAccounts, recordAccountEvidence, setAccountArchived, updateAccount } from '../accountService.ts';
 import { deleteUserLocalData } from '../localDataService.ts';
 import { setTransactionServiceAdapter } from '../transactionService.ts';
 import { processIncomingSms } from '../smsIntegrationService.ts';
@@ -240,6 +240,40 @@ await test('archiving hides an account from lists but keeps its balances; restor
   await assert.rejects(createAccount(db, null, { bankKey: 'axis', last4: '1111' }), /archived/);
   await setAccountArchived(db, null, id, false);
   assert.equal((await listAccounts(db, null, NOW)).length, 1);
+});
+
+await test('only an archived account can be removed; its balances go, a new account with the same number can be added', async () => {
+  const db = await fresh();
+  const id = await createAccount(db, null, { bankKey: 'axis', last4: '2222' });
+  const keep = await createAccount(db, null, { bankKey: 'hdfc', last4: '3333' });
+  await recordBalance(db, null, id, 5000, { now: NOW });
+  await recordBalance(db, null, keep, 7000, { now: NOW });
+  await assert.rejects(deleteArchivedAccount(db, null, id), /Archive the account first/);
+  await setAccountArchived(db, null, id, true);
+  await deleteArchivedAccount(db, null, id);
+  const all = await listAccounts(db, null, NOW, { includeArchived: true });
+  assert.deepEqual(all.map((a) => a.id), [keep], 'only the other account is left');
+  assert.equal((await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM account_balance_snapshots WHERE account_id = ?', id))!.n, 0);
+  assert.equal(all[0].balance!.amount_paise, 7000, 'the other account is untouched');
+  await createAccount(db, null, { bankKey: 'axis', last4: '2222' }); // no "already exists" / "archived" error any more
+  await assert.rejects(deleteArchivedAccount(db, 'someone-else', keep), /not found/);
+});
+
+await test('removing an account keeps its transactions, and an active plan paid from it blocks the removal', async () => {
+  const db = await fresh();
+  const id = await createAccount(db, null, { bankKey: 'axis', last4: '4444' });
+  const t = new Date().toISOString();
+  await db.runAsync(`INSERT INTO transactions (id, amount, amount_paise, direction, counterparty, category, transaction_date, bank_name, account_last4, source, sync_status, created_at, updated_at)
+    VALUES ('tx-1', 10, 1000, 'expense', 'Tea stall', 'Food & Dining', ?, 'Axis Bank', '4444', 'manual', 'synced', ?, ?)`, t, t, t);
+  await db.runAsync(`INSERT INTO investment_plans (id, name, platform, amount_paise, frequency, start_date, reminder_time, funding_account_id, status, created_at, updated_at)
+    VALUES ('p-1', 'Index fund', 'other', 50000, 'daily', '2026-12-01', '09:00', ?, 'active', ?, ?)`, id, t, t);
+  await setAccountArchived(db, null, id, true);
+  await assert.rejects(deleteArchivedAccount(db, null, id), /Index fund/);
+  assert.equal((await listAccounts(db, null, NOW, { includeArchived: true })).length, 1, 'nothing removed');
+  await db.runAsync("UPDATE investment_plans SET status = 'completed' WHERE id = 'p-1'");
+  await deleteArchivedAccount(db, null, id);
+  assert.equal((await db.getFirstAsync<{ f: string | null }>("SELECT funding_account_id AS f FROM investment_plans WHERE id = 'p-1'"))!.f, null, 'the finished plan stays, unlinked');
+  assert.equal((await db.getFirstAsync<{ n: number }>("SELECT COUNT(*) AS n FROM transactions WHERE id = 'tx-1' AND deleted_at IS NULL"))!.n, 1, 'the payment stays');
 });
 
 await test('the recorded balance is the sum of the active accounts that have a trusted balance', async () => {

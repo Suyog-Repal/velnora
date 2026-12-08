@@ -6,7 +6,7 @@ import { Button, Chip, IconButton, Input, Labeled, Sheet, formatPaise, type Colo
 import { useAnimateNext } from '../ui/rows';
 import { BankLogo } from '../ui/BankLogo';
 import { getServiceDb } from '../services/transactionService';
-import { accountLabel, confirmAccount, createAccount, listAccounts, mergeAccounts, setAccountArchived, updateAccount, type AccountView } from '../services/accountService';
+import { accountLabel, confirmAccount, createAccount, deleteArchivedAccount, listAccounts, mergeAccounts, setAccountArchived, updateAccount, type AccountView } from '../services/accountService';
 import {
   SOURCE_LABELS, balanceHistory, balanceStatus, deleteManualBalance, getStaleHours, parseBalanceInput, recordBalance, relativeAge,
   balanceFreshness, type BalanceSnapshot, type FreshnessState,
@@ -86,6 +86,11 @@ export function AccountsSheet({ visible, scope, colors, onClose, onChanged }: { 
         <BankLogo bankKey={a.bank_key} name={a.bank_name} size={36} colors={colors} />
         <Text style={{ color: colors.text, flex: 1 }} numberOfLines={1}>{accountLabel(a)}</Text>
         <Chip label="Restore" active={false} colors={colors} onPress={() => void act(() => setAccountArchived(getServiceDb(), scope, a.id, false))} />
+        <Chip label="Remove" active={false} colors={colors} onPress={() => Alert.alert(`Remove ${accountLabel(a)}?`,
+          `The account and its balance history are deleted from this phone. ${a.transactionCount ? `Its ${a.transactionCount} transaction${a.transactionCount === 1 ? '' : 's'} stay in your history. ` : ''}This cannot be undone.`, [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Remove', style: 'destructive', onPress: () => void act(() => deleteArchivedAccount(getServiceDb(), scope, a.id)) },
+          ])} />
       </View>) : null}
     </> : null}
     {mode.kind === 'add' ? <AddAccountForm colors={colors} busy={busy} error={errorLine}

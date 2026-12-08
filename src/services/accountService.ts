@@ -160,6 +160,37 @@ export async function setAccountArchived(db: IDatabase, scope: Scope, id: string
   notifyAccountDataChanged(scope);
 }
 
+/**
+ * Removes an archived account for good: the profile, any profiles merged into it, and its balance history.
+ * Transactions are payments that happened, so they stay (they only carry the bank name and last digits).
+ * Investment records and finished plans just lose the link. An active or paused plan paid from it blocks the removal.
+ * If a new bank message for this account arrives later, it shows up again as a suggested account.
+ */
+export async function deleteArchivedAccount(db: IDatabase, scope: Scope, id: string): Promise<void> {
+  await withWriteLock(async () => {
+    const a = await db.getFirstAsync<AccountProfile>(`SELECT * FROM account_profiles WHERE id = ? AND merged_into IS NULL AND ${scopeWhere}`, id, scope, scope);
+    if (!a) throw new Error('Account not found.');
+    if (!a.archived_at) throw new Error('Archive the account first, then remove it from the archived list.');
+    const ids = [id, ...(await db.getAllAsync<{ id: string }>('SELECT id FROM account_profiles WHERE merged_into = ?', id)).map((r) => r.id)];
+    const marks = ids.map(() => '?').join(', ');
+    const plan = await db.getFirstAsync<{ name: string }>(
+      `SELECT name FROM investment_plans WHERE funding_account_id IN (${marks}) AND deleted_at IS NULL AND status IN ('active', 'paused') LIMIT 1`, ...ids);
+    if (plan) throw new Error(`The investment plan "${plan.name}" is paid from this account. Change its account or end the plan first.`);
+    await db.execAsync('BEGIN TRANSACTION');
+    try {
+      await db.runAsync(`DELETE FROM account_balance_snapshots WHERE account_id IN (${marks})`, ...ids);
+      await db.runAsync(`UPDATE investment_plans SET funding_account_id = NULL WHERE funding_account_id IN (${marks})`, ...ids);
+      await db.runAsync(`UPDATE investment_transactions SET account_id = NULL WHERE account_id IN (${marks})`, ...ids);
+      await db.runAsync(`DELETE FROM account_profiles WHERE id IN (${marks})`, ...ids);
+      await db.execAsync('COMMIT');
+    } catch (e) {
+      await db.execAsync('ROLLBACK');
+      throw e;
+    }
+  });
+  notifyAccountDataChanged(scope);
+}
+
 export async function confirmAccount(db: IDatabase, scope: Scope, id: string, label?: string | null): Promise<void> {
   await withWriteLock(() => db.runAsync(
     `UPDATE account_profiles SET status = 'confirmed', label = COALESCE(?, label), updated_at = ? WHERE id = ? AND ${scopeWhere}`,
