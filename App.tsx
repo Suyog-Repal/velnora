@@ -855,7 +855,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
   <SettingsPage visible={showSettings} onClose={() => setShowSettings(false)} colors={colors} mode={mode} setMode={setMode} accent={accent} setAccent={setAccent} scope={scope} currency={currency} setCurrency={setCurrency}
     name={shownName} onSaveName={saveName} photoUri={photoUri} onPhotoChange={setPhotoUri}
     sync={{ signedIn: !!session, online, ...profileStats(transactions) }}
-    onSyncNow={async () => { if (!session) return; await syncPendingTransactions(session); await reloadData(); }}
+    onSyncNow={async () => { if (!session) return { pushed: 0, errors: [] }; const r = await syncPendingTransactions(session); await reloadData(); return r; }}
     onSignIn={() => { setShowSettings(false); openAuth('signin'); }} />
   <PrivacyPage visible={showPrivacy && !!session} onClose={() => setShowPrivacy(false)} colors={colors}
     deleteSection={session ? <LocalDataSection userId={session.user.id} colors={colors} onDeleted={() => { setTransactions([]); setSmsStatusTick((n) => n + 1); }} /> : null}

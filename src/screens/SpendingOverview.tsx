@@ -136,7 +136,7 @@ export const SpendingOverview = memo(function SpendingOverview({ scope, refreshK
         {/* The tapped day, week or month in one line. Its payments are in Recent transactions below. */}
         {current ? <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 12, paddingVertical: 10, paddingHorizontal: 12, borderRadius: radius.md, backgroundColor: colors.canvas, borderWidth: 1, borderColor: colors.border }} accessibilityLiveRegion="polite"
           accessible accessibilityLabel={`${current.detail}. Income ${formatMinor(current.incomePaise)}. Expenses ${formatMinor(current.expensePaise)}. Net ${signed(current.netPaise)}.`}>
-          <Text style={{ ...type.captionStrong, color: colors.text, flex: 1.2 }} numberOfLines={1}>{current.detail}</Text>
+          <Text style={{ ...type.captionStrong, color: colors.text, flex: 1.3 }} numberOfLines={2}>{view === 'daily' ? current.detail.replace(/ \d{4}$/, '') : current.detail}</Text>
           <Detail label="In" value={formatMinor(current.incomePaise)} color={palette.accentText} colors={colors} />
           <Detail label="Out" value={formatMinor(current.expensePaise)} color={palette.expenseText} colors={colors} />
           <Detail label="Net" value={signed(current.netPaise)} color={toneOf(current.netPaise)} colors={colors} />
@@ -178,8 +178,9 @@ function Chart({ buckets, view, selected, onSelect, colors }: { buckets: SeriesB
   const scale = niceScale(max, 3);
   const AXIS_W = 36;
   const colW = width > 0 && buckets.length ? width / buckets.length : 0;
-  const gap = view === 'daily' ? 1 : 3;
-  const barW = Math.max(2, Math.min(view === 'daily' ? 6 : 18, Math.floor((colW - 2 - gap) / 2)));
+  // Daily: the two bars fill the column (31 days on a phone leave about 9 dp each). Weekly/monthly: capped, with a gap.
+  const gap = view === 'daily' ? 0.5 : 3;
+  const barW = view === 'daily' ? Math.max(2, (colW - 1.5 - gap) / 2) : Math.max(4, Math.min(18, Math.floor((colW - 4 - gap) / 2)));
   const h = (v: number) => (v > 0 ? Math.max(3, Math.round((v / scale.max) * PLOT_HEIGHT)) : 0);
   // Daily labels: day 1 and every 5th day, so they never collide.
   const showLabel = (i: number) => view !== 'daily' || i === 0 || (i + 1) % 5 === 0;

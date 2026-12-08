@@ -150,15 +150,23 @@ export function syncStatusText(s: SyncInfo): { headline: string; detail: string;
   };
 }
 
-function SyncSettings({ colors, sync, onSyncNow, onSignIn }: { colors: Colors; sync: SyncInfo; onSyncNow: () => Promise<void>; onSignIn: () => void }) {
+function SyncSettings({ colors, sync, onSyncNow, onSignIn }: { colors: Colors; sync: SyncInfo; onSyncNow: () => Promise<{ pushed: number; errors: string[] }>; onSignIn: () => void }) {
   const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const status = syncStatusText(sync);
   const dot = status.tone === 'ok' ? '#22A06B' : status.tone === 'waiting' ? '#E8B95F' : colors.muted;
   const canSync = sync.signedIn && sync.online;
   const runSync = () => {
     if (busy) return;
-    setBusy(true);
-    void onSyncNow().then(() => showToast('Sync finished.', 'success', 'sync-now')).catch(() => showToast('Could not sync right now. Try again later.', 'warning', 'sync-now')).finally(() => setBusy(false));
+    setBusy(true); setResult(null);
+    const started = Date.now();
+    void onSyncNow()
+      .then((r) => setResult(r.errors.length
+        ? { ok: false, text: `Synced with problems: ${r.pushed} uploaded, the server refused some changes.` }
+        : { ok: true, text: r.pushed > 0 ? `Synced just now · ${r.pushed} uploaded.` : 'Synced just now. Nothing new to upload.' }))
+      .catch(() => setResult({ ok: false, text: 'Could not sync right now. Check your connection and try again.' }))
+      // keep "Syncing…" on screen long enough to be seen, even when the server answers at once
+      .finally(() => { setTimeout(() => setBusy(false), Math.max(0, 700 - (Date.now() - started))); });
   };
   return <Group title="Sync & data" colors={colors}>
     <View accessible accessibilityLabel={`Sync status: ${status.headline}. ${status.detail}`}
@@ -176,8 +184,9 @@ function SyncSettings({ colors, sync, onSyncNow, onSignIn }: { colors: Colors; s
     </View>
     {sync.signedIn
       ? <ActionRow icon={<RefreshCw size={18} color={palette.emerald} />} title={busy ? 'Syncing…' : 'Sync now'} subtitle={canSync ? 'Upload changes and fetch the latest from your account' : 'Available when you are online'}
-        action={busy ? undefined : 'Sync'} onPress={() => { if (canSync) runSync(); }} last colors={colors} />
+        action={busy ? undefined : 'Sync'} onPress={() => { if (canSync) runSync(); }} last={!result || busy} colors={colors} />
       : <ActionRow icon={<UserRound size={18} color={palette.emerald} />} title="Back up your data" subtitle="Create a free account or sign in" action="Sign in" onPress={onSignIn} last colors={colors} />}
+    {result && !busy ? <Text accessibilityLiveRegion="polite" style={{ color: result.ok ? palette.accentText : palette.expenseText, fontSize: 13, paddingHorizontal: 14, paddingVertical: 12 }}>{result.text}</Text> : null}
   </Group>;
 }
 
@@ -187,7 +196,7 @@ export function SettingsPage({ visible, onClose, colors, mode, setMode, accent, 
   /** Signed-in user id, or null for guest data (scopes the review-reminder pass). */
   scope: string | null; currency: string; setCurrency: (c: string) => void;
   name: string | null; onSaveName: (name: string) => Promise<void>; photoUri: string | null; onPhotoChange: (uri: string | null) => void;
-  sync: SyncInfo; onSyncNow: () => Promise<void>; onSignIn: () => void;
+  sync: SyncInfo; onSyncNow: () => Promise<{ pushed: number; errors: string[] }>; onSignIn: () => void;
 }) {
   const [showCurrency, setShowCurrency] = useState(false);
   return <FullPage visible={visible} onClose={onClose} colors={colors} title="Settings" closeLabel="Close settings">
