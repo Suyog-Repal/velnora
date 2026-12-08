@@ -22,7 +22,10 @@ export function MonthlyReportView({ scope, colors, refreshKey }: { scope: string
   const [month, setMonth] = useState(now);
   const [report, setReport] = useState<MonthlyReport | null>(null);
   const [loadError, setLoadError] = useState('');
-  const [fileType, setFileType] = useState<'pdf' | 'csv'>('pdf');
+  // Checkboxes, as in a bank statement screen: PDF, CSV, both or neither (then Download is off).
+  const [fileTypes, setFileTypes] = useState<{ pdf: boolean; csv: boolean }>({ pdf: true, csv: false });
+  const toggleType = (k: 'pdf' | 'csv') => setFileTypes((t) => ({ ...t, [k]: !t[k] }));
+  const chosenTypes = (['pdf', 'csv'] as const).filter((k) => fileTypes[k]);
   const [busy, setBusy] = useState<'pdf' | 'csv' | null>(null);
   const busyRef = useRef(false);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
@@ -61,8 +64,8 @@ export function MonthlyReportView({ scope, colors, refreshKey }: { scope: string
     setMonth(reportMonthKey(y, m));
   };
 
-  const run = async (kind: 'pdf' | 'csv') => {
-    if (!report || busyRef.current) return; // one export at a time: repeated taps do nothing
+  const run = async (kind: 'pdf' | 'csv'): Promise<boolean> => {
+    if (!report || busyRef.current) return false; // one export at a time: repeated taps do nothing
     busyRef.current = true; setBusy(kind); setFeedback(null); setLastFile(null);
     let result: ExportResult;
     try { result = await (kind === 'pdf' ? exportReportPdf : exportReportCsv)(expoReportExportPort, report); }
@@ -71,7 +74,10 @@ export function MonthlyReportView({ scope, colors, refreshKey }: { scope: string
     setLastFile(result.file ?? null);
     if (result.ok) setFeedback({ kind: 'ok', text: `${result.fileName} is ready. Choose where to save or send it.` });
     else if (!result.cancelled) setFeedback({ kind: 'error', text: result.code ? `${result.error} (${result.code})` : result.error });
+    return result.ok;
   };
+  /** Both ticked: the PDF first, then the CSV once the first share sheet is closed. Stops if one fails or is cancelled. */
+  const runChosen = async () => { for (const k of chosenTypes) if (!(await run(k))) break; };
   const saveCopy = async () => {
     if (!lastFile || saving) return;
     setSaving(true);
@@ -170,12 +176,12 @@ export function MonthlyReportView({ scope, colors, refreshKey }: { scope: string
 
           {/* ------------------------------------------------------------------ File type */}
           <Text style={{ ...type.cardTitle, color: colors.text, marginBottom: 4 }} accessibilityRole="header">File type</Text>
-          <RadioRow title="PDF" subtitle="Suitable for viewing on mobile and sharing" selected={fileType === 'pdf'} onPress={() => setFileType('pdf')} square colors={colors} />
-          <RadioRow title="CSV" subtitle="Suitable for analysis in spreadsheets" selected={fileType === 'csv'} onPress={() => setFileType('csv')} square last colors={colors} />
-          <Text style={{ ...type.caption, color: colors.muted, marginTop: 4 }}>Both include all {report.transactions.length} transactions of {report.meta.monthLabel}.</Text>
+          <RadioRow title="PDF" subtitle="Suitable for viewing on mobile and sharing" selected={fileTypes.pdf} onPress={() => toggleType('pdf')} square colors={colors} />
+          <RadioRow title="CSV" subtitle="Suitable for analysis in spreadsheets" selected={fileTypes.csv} onPress={() => toggleType('csv')} square last colors={colors} />
+          <Text style={{ ...type.caption, color: colors.muted, marginTop: 4 }}>{chosenTypes.length ? `Includes all ${report.transactions.length} transactions of ${report.meta.monthLabel}.` : 'Choose PDF, CSV or both to download.'}</Text>
 
           <View style={{ marginTop: 16 }}>
-            <Button title="Download statement" onPress={() => void run(fileType)} busy={busy !== null} disabled={busy !== null} />
+            <Button title="Download statement" onPress={() => void runChosen()} busy={busy !== null} disabled={busy !== null || chosenTypes.length === 0} />
           </View>
         </View>}
       {feedback ? <Text style={{ color: feedback.kind === 'error' ? palette.expenseText : palette.accentText, marginTop: 10 }} accessibilityLiveRegion="polite">{feedback.text}</Text> : null}
