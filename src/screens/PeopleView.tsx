@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { palette, radius, tint } from '../../theme';
 import { typo } from '../../typography';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -7,7 +7,7 @@ import { ArrowDownLeft, ArrowUpRight, Eye, EyeOff } from '../../icons';
 import { Button, CategoryIcon, Chip, EmptyBlock, Initial, Input, Labeled, SearchField, Segmented, Sheet, currencySymbol, formatPaise, type Colors, readableOn } from '../ui/common';
 import { DateField } from '../ui/CalendarDatePicker';
 import { Reveal, Tap } from './ProfileView';
-import { TransactionCard } from './TransactionsView';
+import { TransactionEntityRow } from '../components/TransactionRow';
 import { useProgressiveCount } from '../ui/perf';
 import { aggregatePeople, personTransactions, totalsOf, type PersonAggregate } from '../services/peopleService';
 import {
@@ -232,8 +232,11 @@ function PersonSheet({ person, transactions, categories, expected, colors, onClo
       <Chip label="Incoming" active={dir === 'income'} onPress={() => setDir('income')} colors={colors} color={palette.emerald} />
       <Chip label="Outgoing" active={dir === 'expense'} onPress={() => setDir('expense')} colors={colors} color={palette.danger} />
     </View>
-    {list.length === 0 ? <EmptyBlock title="No transactions" text="Nothing matches this filter." colors={colors} /> : list.map((t) =>
-      <TransactionCard key={t.id} tx={t} colors={colors} color={colorOf.get(t.category.toLowerCase()) ?? palette.navy} icon={iconOf.get(t.category.toLowerCase())} onOpen={onOpenTx} />)}
+    {list.length === 0 ? <EmptyBlock title="No transactions" text="Nothing matches this filter." colors={colors} />
+      : <View style={{ backgroundColor: colors.card, borderColor: colors.border, borderWidth: StyleSheet.hairlineWidth, borderRadius: 18, paddingHorizontal: 14, overflow: 'hidden' }}>
+        {list.map((t, i) => <TransactionEntityRow key={t.id} tx={t} variant="compact" divider={i < list.length - 1} colors={colors}
+          categoryColor={colorOf.get(t.category.toLowerCase()) ?? colors.muted} categoryIcon={iconOf.get(t.category.toLowerCase())} onOpen={onOpenTx} />)}
+      </View>}
   </Sheet>;
 }
 

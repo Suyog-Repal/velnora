@@ -48,6 +48,9 @@ export const palette = {
   // Text-safe variants (>= 4.5:1 on the current surface). Re-derived by applyScheme / applyAccent.
   accentText: '#0A7F5E',
   expenseText: '#B83A47',
+  // Money in is always green, whatever accent is chosen (transaction rows, day totals). Re-derived by applyScheme.
+  income: '#07865F',
+  incomeText: '#07865F',
 };
 
 function channel(v: number): number { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }
@@ -107,6 +110,8 @@ export function applyScheme(dark: boolean): void {
   const surface = dark ? palette.darkElevated : palette.canvas2;
   palette.accentText = ensureContrast(palette.emerald, surface);
   palette.expenseText = ensureContrast(dark ? '#E97883' : '#C64F5C', surface);
+  palette.income = dark ? BRAND_EMERALD.dark : BRAND_EMERALD.light;
+  palette.incomeText = ensureContrast(palette.income, surface);
 }
 export const isDarkScheme = (): boolean => currentDark;
 

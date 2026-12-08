@@ -1,16 +1,18 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useProgressiveCount } from '../ui/perf';
 import { SkeletonRows } from '../ui/motion';
 import { palette, radius, tint } from '../../theme';
 import { typo } from '../../typography';
-import { ArrowDownLeft, ArrowUpRight, CalendarDays, MapPin, ReceiptIcon, Search, WifiOff, X } from '../../icons';
-import { Button, CategoryIcon, Chip, EmptyBlock, SearchField, SectionLabel, Sheet, formatPaise, type Colors } from '../ui/common';
+import { CalendarDays, CloudOff, WifiOff, X } from '../../icons';
+import { Button, Chip, EmptyBlock, SearchField, Sheet, formatPaise, type Colors } from '../ui/common';
 import { RangeCalendar } from '../ui/RangeCalendar';
 import { inDateRange, localYmd } from '../services/dateUtils';
 import { EMPTY_SELECTION, foldBuckets, formatSelection, loadDayBuckets, monthsBack, oldestDay, selectDate, summarizeSelection, type BucketRow, type DateSelection } from '../services/calendarMarks';
 import { getServiceDb } from '../services/transactionService';
-import { sourceLabel } from '../services/ledgerRules';
+import { TransactionEntityRow } from '../components/TransactionRow';
+import { dayHeader, dayKey, dayNetLabel, dayNetPaise } from '../components/transactionRowModel';
+import { categoryLabel } from '../utils/format';
 import type { CategoryView } from '../services/categoryService';
 import type { TransactionEntity } from '../db/types';
 
@@ -34,63 +36,40 @@ export function filterTransactions(items: TransactionEntity[], f: { type: 'all' 
     (!q || t.counterparty.toLowerCase().includes(q) || (t.description ?? '').toLowerCase().includes(q) || t.category.toLowerCase().includes(q)));
 }
 
-type RowProps = { tx: TransactionEntity; color: string; icon?: string | null; colors: Colors;
-  /** Prefer onOpen (stable reference): an inline onPress defeats the row memo and re-renders every row. */
-  onPress?: () => void; onOpen?: (tx: TransactionEntity) => void; /** Inside a grouped list card: flat row with a divider instead of its own bordered card. */ grouped?: boolean; last?: boolean };
 
-function TransactionCardBase({ tx, color, icon, colors, onPress, onOpen, grouped, last }: RowProps) {
-  const income = tx.direction === 'income';
-  const time = new Date(tx.transaction_date).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
-  const hasLoc = tx.location_lat != null && tx.location_lng != null;
-  const hasReceipt = !!(tx.receipt_local_path || tx.receipt_remote_id);
-  const needsReview = tx.verification_status === 'needs_review';
-  const syncLabel = tx.user_id && tx.sync_status !== 'synced' ? (tx.sync_status === 'failed' ? 'Sync failed' : 'Pending sync') : null;
-  const source = sourceLabel(tx);
-  const detected = source !== 'MANUAL';
-  const base = grouped
-    ? { borderBottomWidth: last ? 0 : 1, borderBottomColor: colors.border, paddingVertical: 12 }
-    : { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: radius.lg, padding: 14, marginBottom: 10 };
-  const amountText = `${income ? '+' : '-'}${formatPaise(tx.amount_paise)}`;
-  return <Pressable accessibilityRole="button" accessibilityLabel={`${income ? 'Income' : 'Expense'}, ${tx.counterparty}, ${tx.category}, ${formatPaise(tx.amount_paise)}${needsReview ? ', needs review' : ''}${syncLabel ? `, ${syncLabel.toLowerCase()}` : ''}`} onPress={onPress ?? (onOpen ? () => onOpen(tx) : undefined)}
-    android_ripple={{ color: tint(palette.emerald, 0.1) }}
-    style={[{ flexDirection: 'row', alignItems: 'center', minHeight: 64 }, base]}>
-    <CategoryIcon icon={icon} label={tx.counterparty} color={color} />
-    <View style={{ flex: 1, marginHorizontal: 12, minWidth: 0 }}>
-      <Text numberOfLines={1} style={{ ...typo.cardTitle, color: colors.text }}>{tx.counterparty}</Text>
-      <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2 }}>
-        <Text numberOfLines={1} style={{ ...typo.caption, color: colors.muted, flexShrink: 1 }}>{tx.category} · {time}{tx.payment_method ? ` · ${tx.payment_method}` : ''}</Text>
-        {hasLoc ? <View style={{ marginLeft: 6 }} accessibilityLabel="Has location"><MapPin size={12} color={colors.muted} /></View> : null}
-        {hasReceipt ? <View style={{ marginLeft: 6 }} accessibilityLabel="Has receipt"><ReceiptIcon size={12} color={colors.muted} /></View> : null}
-      </View>
-      {detected ? <Text numberOfLines={1} style={{ ...typo.captionStrong, color: palette.accentText, marginTop: 2 }}>{source}</Text> : null}
-    </View>
-    <View style={{ alignItems: 'flex-end', flexShrink: 0, maxWidth: '42%' }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-        {income ? <ArrowDownLeft size={14} color={palette.accentText} /> : <ArrowUpRight size={14} color={palette.expenseText} />}
-        <Text style={{ ...typo.amountSm, color: income ? palette.accentText : palette.expenseText, marginLeft: 2, flexShrink: 1 }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{amountText}</Text>
-      </View>
-      {needsReview ? <View style={{ marginTop: 4, paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: tint(palette.warning, 0.16) }}><Text style={{ ...typo.captionStrong, color: palette.expenseText }}>Needs review</Text></View> : null}
-      {syncLabel ? <Text style={{ ...typo.caption, color: tx.sync_status === 'failed' ? palette.expenseText : colors.muted, marginTop: needsReview ? 2 : 4 }}>{syncLabel}</Text> : null}
-    </View>
-  </Pressable>;
-}
-export const TransactionCard = memo(TransactionCardBase);
-
-export function TransactionsView({ transactions, scope = null, categories, colors, loading, online, onOpen, onAdd, initialCategory, initialType = 'all' }: {
+export function TransactionsView({ transactions, scope = null, categories, colors, loading, online, onOpen, onAdd, onRetrySync, initialCategory, initialType = 'all', dateRequest = 0, searchRequest, onHeaderState }: {
   transactions: TransactionEntity[];
   /** Signed-in user id, or null for guest data; scopes the calendar's day marks. */
   scope?: string | null; categories: CategoryView[]; colors: Colors; loading: boolean; online: boolean;
   onOpen: (tx: TransactionEntity) => void; onAdd: () => void; initialCategory?: string | null;
   /** Home income / expense cards open the list already filtered to that type. */
   initialType?: 'all' | 'income' | 'expense';
+  /** "Retry" on a row whose sync failed: runs the app's normal sync. */
+  onRetrySync?: () => void;
+  /** The title row's date and search buttons live in the app header; each tap bumps one of these.
+   *  Search toggles from its own button; Home's search button always opens it. */
+  dateRequest?: number; searchRequest?: { n: number; open?: boolean };
+  /** Tells the header whether a date range is applied and whether search is open (to highlight its buttons). */
+  onHeaderState?: (s: { dateActive: boolean; searchOpen: boolean }) => void;
 }) {
   const [type, setType] = useState<'all' | 'income' | 'expense'>(initialType);
   const [category, setCategory] = useState<string | null>(initialCategory ?? null);
   const [query, setQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
   // Applied date range (inclusive, local calendar dates) and the draft being edited in the sheet.
   const [range, setRange] = useState<{ from: string; to: string } | null>(null);
   const [showDates, setShowDates] = useState(false);
   const [draft, setDraft] = useState<DateSelection>(EMPTY_SELECTION);
+  const openDates = useCallback(() => { setDraft({ from: range?.from ?? null, to: range?.to ?? null }); setShowDates(true); }, [range]);
+  const seenDate = useRef(dateRequest); const seenSearch = useRef(searchRequest?.open ? 0 : searchRequest?.n ?? 0); // an "open" from Home also counts when it mounts this screen
+  useEffect(() => { if (dateRequest !== seenDate.current) { seenDate.current = dateRequest; openDates(); } }, [dateRequest, openDates]);
+  useEffect(() => {
+    if (!searchRequest || searchRequest.n === seenSearch.current) return;
+    seenSearch.current = searchRequest.n;
+    if (searchRequest.open) { setSearchOpen(true); return; }
+    setSearchOpen((open) => { if (open) setQuery(''); return !open; });
+  }, [searchRequest]);
+  useEffect(() => { onHeaderState?.({ dateActive: !!range, searchOpen: searchOpen || !!query }); }, [range, searchOpen, query, onHeaderState]);
   // Calendar data: one grouped query, cached (tz-independent UTC buckets) and re-run only when the scope or the
   // transactions change. It loads when the sheet opens, so the list screen itself pays nothing.
   const [bucketRows, setBucketRows] = useState<BucketRow[] | null>(null);
@@ -115,14 +94,17 @@ export function TransactionsView({ transactions, scope = null, categories, color
   const iconOf = useMemo(() => new Map(categories.map((c) => [c.name.toLowerCase(), c.icon])), [categories]);
   const shown = useMemo(() => filterTransactions(transactions, { type, category, query, from: range?.from, to: range?.to }), [transactions, type, category, query, range]);
   const groups = useMemo(() => {
-    const out: { label: string; items: TransactionEntity[] }[] = [];
+    const out: { key: string; label: string; items: TransactionEntity[]; net: { text: string; positive: boolean } }[] = [];
     for (const t of shown) {
-      const label = dayLabel(t.transaction_date);
+      const key = dayKey(t.transaction_date);
       const last = out[out.length - 1];
-      if (last && last.label === label) last.items.push(t); else out.push({ label, items: [t] });
+      if (last && last.key === key) last.items.push(t); else out.push({ key, label: dayHeader(t.transaction_date), items: [t], net: { text: '', positive: false } });
     }
+    for (const g of out) g.net = dayNetLabel(dayNetPaise(g.items));
     return out;
   }, [shown]);
+  // Same count as Settings › Sync & data: this account's rows not yet on the server (guests have none).
+  const unsynced = useMemo(() => transactions.reduce((n, t) => n + (!t.deleted_at && t.user_id && t.sync_status !== 'synced' ? 1 : 0), 0), [transactions]);
   // First rows paint immediately; the rest follow in small chunks (restarts on every new filter / search).
   const limit = useProgressiveCount(shown.length, `${type}|${category ?? ''}|${query}|${range?.from ?? ''}|${range?.to ?? ''}|${transactions.length}`);
   const usedCategories = useMemo(() => [...new Set(transactions.filter((t) => !t.deleted_at).map((t) => t.category))].sort(), [transactions]);
@@ -132,23 +114,27 @@ export function TransactionsView({ transactions, scope = null, categories, color
   const TYPES = [['all', 'All'], ['expense', 'Expenses'], ['income', 'Income']] as const;
   return <View>
     {!online ? <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 10 }}><WifiOff size={14} color={colors.muted} /><Text style={{ ...typo.caption, color: colors.muted, marginLeft: 6 }}>Offline · showing data saved on this device</Text></View> : null}
-    <SearchField colors={colors} value={query} onChangeText={setQuery} placeholder="Search merchant, category or note" accessibilityLabel="Search transactions" />
+    {unsynced > 0 ? <View accessible accessibilityLabel={`${unsynced} not synced`} style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 12, paddingHorizontal: 10, paddingVertical: 5, borderRadius: radius.pill, backgroundColor: tint(palette.warning, 0.14) }}>
+      <CloudOff size={15} color={palette.amber} strokeWidth={2} />
+      <Text style={{ ...typo.captionStrong, color: palette.amber }}>{unsynced} not synced</Text>
+    </View> : null}
+    {searchOpen || query ? <SearchField colors={colors} value={query} onChangeText={setQuery} placeholder="Search merchant, category or note" accessibilityLabel="Search transactions" /> : null}
+    {range ? <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 10 }}>
+      <Pressable onPress={openDates} accessibilityRole="button" accessibilityLabel={`Date filter: ${formatSelection(range)}. Change`}
+        style={{ flexShrink: 1, flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: palette.emerald, backgroundColor: tint(palette.emerald, 0.12), borderRadius: radius.pill, paddingHorizontal: 14, minHeight: 40 }}>
+        <CalendarDays size={16} color={palette.accentText} />
+        <Text numberOfLines={1} style={{ marginLeft: 8, color: colors.text, ...typo.chip, flexShrink: 1 }}>{formatSelection(range)}</Text>
+      </Pressable>
+      <Pressable onPress={() => setRange(null)} hitSlop={4} accessibilityRole="button" accessibilityLabel="Clear date filter" style={{ marginLeft: 8, width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' }}><X size={16} color={colors.muted} /></Pressable>
+    </View> : null}
     <View accessibilityRole="tablist" style={{ flexDirection: 'row', backgroundColor: tint(palette.emerald, 0.1), borderRadius: radius.pill, padding: 3, marginBottom: 12 }}>
       {TYPES.map(([k, label]) => { const on = type === k; return <Pressable key={k} onPress={() => setType(k)} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={label}
         style={{ flex: 1, minHeight: 38, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? colors.card : 'transparent', borderWidth: on ? 1 : 0, borderColor: colors.border }}>
         <Text style={{ ...typo.chip, color: on ? palette.accentText : colors.muted }}>{label}</Text></Pressable>; })}
     </View>
-    <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 10 }}>
-      <Pressable onPress={() => { setDraft({ from: range?.from ?? null, to: range?.to ?? null }); setShowDates(true); }} accessibilityRole="button" accessibilityLabel={range ? `Date filter: ${formatSelection(range)}` : 'Filter by date range'}
-        style={{ flexShrink: 1, flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: range ? palette.emerald : colors.border, backgroundColor: range ? tint(palette.emerald, 0.12) : colors.card, borderRadius: 20, paddingHorizontal: 14, minHeight: 40 }}>
-        <CalendarDays size={16} color={range ? palette.accentText : colors.muted} />
-        <Text numberOfLines={1} style={{ marginLeft: 8, color: range ? colors.text : colors.muted, ...typo.chip, flexShrink: 1 }}>{range ? formatSelection(range) : 'All dates'}</Text>
-      </Pressable>
-      {range ? <Pressable onPress={() => setRange(null)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Clear date filter" style={{ marginLeft: 8, width: 40, height: 40, borderRadius: 20, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' }}><X size={16} color={colors.muted} /></Pressable> : null}
-    </View>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }} keyboardShouldPersistTaps="handled">
-      <Chip label="All categories" active={!category} onPress={() => setCategory(null)} colors={colors} />
-      {usedCategories.map((c) => <Chip key={c} label={c} active={category?.toLowerCase() === c.toLowerCase()} onPress={() => setCategory(c)} colors={colors} color={colorOf.get(c.toLowerCase())} />)}
+      <Chip label="All" active={!category} onPress={() => setCategory(null)} colors={colors} />
+      {usedCategories.map((c) => <Chip key={c} label={categoryLabel(c)} active={category?.toLowerCase() === c.toLowerCase()} onPress={() => setCategory(c)} colors={colors} />)}
     </ScrollView>
     {!loading && transactions.length > 0 ? <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 32 }}>
       <Text style={{ ...typo.caption, color: colors.muted }} accessibilityLiveRegion="polite">{shown.length} transaction{shown.length === 1 ? '' : 's'}{filtersActive ? ' (filtered)' : ''}</Text>
@@ -160,10 +146,18 @@ export function TransactionsView({ transactions, scope = null, categories, color
       : (() => { let budget = limit; return groups.map((g) => {
         if (budget <= 0) return null;
         const items = g.items.slice(0, budget); budget -= items.length;
-        return <View key={g.label}><SectionLabel colors={colors} style={{ marginTop: 12 }}>{g.label}</SectionLabel>
-        <View style={{ backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: radius.lg, paddingHorizontal: 14, overflow: 'hidden' }}>
-          {items.map((t, i) => <TransactionCard key={t.id} grouped last={i === g.items.length - 1} tx={t} icon={iconOf.get(t.category.toLowerCase())} colors={colors} color={colorOf.get(t.category.toLowerCase()) ?? palette.navy} onOpen={onOpen} />)}
-        </View></View>; }); })()}
+        return <View key={g.key} style={{ marginTop: 14 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, paddingHorizontal: 2 }}>
+            <Text style={{ ...typo.captionStrong, color: colors.muted }} accessibilityRole="header">{g.label}</Text>
+            <Text style={{ ...typo.captionStrong, fontVariant: ['tabular-nums'], color: g.net.positive ? palette.incomeText : colors.muted }}>{g.net.text}</Text>
+          </View>
+          <View style={{ backgroundColor: colors.card, borderColor: colors.border, borderWidth: StyleSheet.hairlineWidth, borderRadius: 18, paddingHorizontal: 14, overflow: 'hidden' }}>
+            {items.map((t, i) => <TransactionEntityRow key={t.id} tx={t} divider={i < g.items.length - 1} categoryIcon={iconOf.get(t.category.toLowerCase())} colors={colors}
+              categoryColor={colorOf.get(t.category.toLowerCase()) ?? colors.muted} onOpen={onOpen} onRetry={onRetrySync} />)}
+          </View>
+        </View>; }); })()}
+    {/* Room for the floating + button and the bottom navigation, so the last row can scroll clear of both. */}
+    <View style={{ height: 88 }} />
     <Sheet visible={showDates} onClose={() => setShowDates(false)} title="Filter by date" colors={colors} footer={<>
       <Button title="Apply" disabled={!draft.from || !draft.to} onPress={() => { if (draft.from && draft.to) { setRange({ from: draft.from, to: draft.to }); setShowDates(false); } }} />
       <Button title="Clear filter" kind="ghost" onPress={() => { setRange(null); setDraft(EMPTY_SELECTION); setShowDates(false); }} />
