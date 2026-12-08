@@ -11,6 +11,7 @@ import { PaymentDetailsSheet } from './PaymentDetails';
 import { useReduceMotion } from '../ui/motion';
 import { profileCashFigures, type CashFlowSummary, type LedgerHealth } from '../services/cashFlowService';
 import type { Session, TransactionEntity } from '../db/types';
+import { APP_BUILD_LABEL } from '../services/buildInfo';
 
 // Tap and Group now live with the shared rows; re-exported so existing imports keep working.
 export { Group, Tap };
@@ -169,5 +170,6 @@ export function ProfileView({ session, displayName, photoUri, colors, transactio
     </Sheet>
 
     <Text style={{ color: colors.muted, textAlign: 'center', marginTop: 24, fontSize: 12 }}>Velnora · Personal Finance & Expense Tracker</Text>
+    <Text selectable style={{ color: colors.muted, textAlign: 'center', marginTop: 4, fontSize: 12, fontVariant: ['tabular-nums'] }}>{APP_BUILD_LABEL}</Text>
   </View>;
 }

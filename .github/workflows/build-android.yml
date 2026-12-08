@@ -24,6 +24,9 @@ jobs:
       # It is public by design (it ships inside the APK), so it is a variable, NOT a secret. Never put DATABASE_URL or
       # JWT_SECRET_KEY here: those belong only to the Render service.
       EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL || 'https://velnora-backend-pq17.onrender.com' }}
+      # Shown under Sign out in Profile: the release tag (v1.3.9) on a tag build, otherwise the short commit.
+      EXPO_PUBLIC_APP_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+      EXPO_PUBLIC_APP_COMMIT: ${{ github.sha }}
 
     steps:
       - name: Checkout repository
