@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import { KEEP_UPPERCASE, categoryLabel, toTitleCase } from '../format.ts';
+import { dayHeader, dayNetLabel, dayNetPaise, relativeDay, rowModel, signedAmount, sourceTag, syncState, timeOfDay } from '../../components/transactionRowModel.ts';
+import type { TransactionEntity } from '../../db/types.ts';
+
+let passed = 0;
+const test = (name: string, fn: () => void) => { fn(); passed += 1; console.log(`✓ ${name}`); };
+
+test('names: upper and lower case become title case', () => {
+  assert.equal(toTitleCase('PRADNYA REPAL'), 'Pradnya Repal');
+  assert.equal(toTitleCase('night canteen'), 'Night Canteen');
+  assert.equal(toTitleCase('SUSHANT ANIL REPAL'), 'Sushant Anil Repal');
+  assert.equal(toTitleCase('aNiL sOpAn'), 'Anil Sopan');
+});
+
+test('names: empty, null and extra spaces', () => {
+  assert.equal(toTitleCase(''), '');
+  assert.equal(toTitleCase('   '), '');
+  assert.equal(toTitleCase(null), '');
+  assert.equal(toTitleCase(undefined), '');
+  assert.equal(toTitleCase('  night    CANTEEN  '), 'Night Canteen');
+  assert.equal(toTitleCase('A'), 'A');
+});
+
+test('names: a capital after hyphens and apostrophes', () => {
+  assert.equal(toTitleCase("O'NEIL-SMITH"), "O'Neil-Smith");
+  assert.equal(toTitleCase("d'souza"), "D'Souza");
+  assert.equal(toTitleCase('jean-luc'), 'Jean-Luc');
+  assert.equal(toTitleCase('D’SOUZA'), 'D’Souza', 'a curly apostrophe is treated like a straight one');
+  assert.equal(toTitleCase("ANIL'S SHOP"), "Anil's Shop", 'a possessive stays lower case');
+  assert.equal(toTitleCase('anil’s cafe'), 'Anil’s Cafe');
+  assert.equal(toTitleCase("DON'T"), "Don't");
+});
+
+test('names: listed acronyms stay in capitals only when written in capitals', () => {
+  for (const a of KEEP_UPPERCASE) assert.equal(toTitleCase(`${a} PAYMENT`), `${a} Payment`);
+  assert.equal(toTitleCase('SBI ATM WITHDRAWAL'), 'SBI ATM Withdrawal');
+  assert.equal(toTitleCase('HDFC (EMI)'), 'HDFC (EMI)');
+  assert.equal(toTitleCase('bob marley'), 'Bob Marley', 'a lower-case name that matches an acronym is a name');
+  assert.equal(toTitleCase('Bob Marley'), 'Bob Marley');
+  assert.equal(toTitleCase('UPIDEMO'), 'Upidemo', 'only whole words on the list');
+});
+
+test('category labels: sentence case and "and" instead of "&"', () => {
+  assert.equal(categoryLabel('Food & Dining'), 'Food and dining');
+  assert.equal(categoryLabel('Other Expenses'), 'Other expenses');
+  assert.equal(categoryLabel('Other Income'), 'Other income');
+  assert.equal(categoryLabel('family'), 'Family');
+  assert.equal(categoryLabel('Bills & Utilities'), 'Bills and utilities');
+  assert.equal(categoryLabel('Food&Dining'), 'Food and dining');
+  assert.equal(categoryLabel('  SIP   investments '), 'SIP investments');
+  assert.equal(categoryLabel(''), '');
+});
+
+const tx = (p: Partial<TransactionEntity>): TransactionEntity => ({
+  id: 't', user_id: 'u1', amount: 10, amount_paise: 1000, direction: 'expense', counterparty: 'NIGHT CANTEEN', category: 'Food & Dining',
+  transaction_date: '2026-12-08T10:00:00.000Z', source: 'manual', sync_status: 'synced', created_at: '', updated_at: '', ...p,
+} as TransactionEntity);
+
+test('source tag: payment app, SMS, statement, manual with or without a payment method', () => {
+  assert.deepEqual(sourceTag(tx({ detected_via: ['payment_notification'], payment_app: 'gpay' })), { label: 'Google Pay', kind: 'neutral' });
+  assert.deepEqual(sourceTag(tx({ detected_via: ['payment_notification'], payment_app: 'PhonePe' })), { label: 'PhonePe', kind: 'neutral' });
+  assert.deepEqual(sourceTag(tx({ detected_via: ['sms'] })), { label: 'SMS', kind: 'sms' });
+  assert.deepEqual(sourceTag(tx({ source: 'sms' })), { label: 'SMS', kind: 'sms' });
+  assert.deepEqual(sourceTag(tx({ detected_via: ['csv_import'] })), { label: 'Statement', kind: 'neutral' });
+  assert.deepEqual(sourceTag(tx({})), { label: 'Manual', kind: 'neutral' });
+  assert.deepEqual(sourceTag(tx({ payment_method: 'upi' })), { label: 'UPI', kind: 'neutral' });
+  assert.deepEqual(sourceTag(tx({ payment_method: 'cash' })), { label: 'Cash', kind: 'neutral' });
+});
+
+test('sync state: synced is quiet, failed and pending are told apart, guests never show one', () => {
+  assert.equal(syncState(tx({ sync_status: 'synced' })), 'synced');
+  assert.equal(syncState(tx({ sync_status: 'pending_create' })), 'pending');
+  assert.equal(syncState(tx({ sync_status: 'pending_update' })), 'pending');
+  assert.equal(syncState(tx({ sync_status: 'failed' })), 'failed');
+  assert.equal(syncState(tx({ sync_status: 'pending_create', user_id: null })), 'synced');
+});
+
+test('amounts: true minus for money out, plus for money in, Indian grouping', () => {
+  assert.equal(signedAmount('expense', 128500), '−₹1,285');
+  assert.equal(signedAmount('income', 1266000), '+₹12,660');
+  assert.equal(signedAmount('expense', 21150), '−₹211.50');
+  assert.equal(signedAmount('income', 12345678), '+₹1,23,456.78');
+});
+
+test('day headers and compact dates', () => {
+  const now = new Date(2026, 11, 8, 15, 0);
+  assert.equal(dayHeader(new Date(2026, 11, 8, 9, 0).toISOString(), now), 'Today · 8 Dec');
+  assert.equal(dayHeader(new Date(2026, 11, 7, 23, 0).toISOString(), now), 'Yesterday · 7 Dec');
+  assert.equal(dayHeader(new Date(2026, 11, 6, 12, 0).toISOString(), now), 'Sunday · 6 Dec');
+  assert.equal(dayHeader(new Date(2025, 11, 31, 12, 0).toISOString(), now), 'Wednesday · 31 Dec 2025');
+  assert.equal(relativeDay(new Date(2026, 11, 8, 1, 0).toISOString(), now), 'Today');
+  assert.equal(relativeDay(new Date(2026, 11, 7, 1, 0).toISOString(), now), 'Yesterday');
+  assert.equal(relativeDay(new Date(2026, 11, 6, 1, 0).toISOString(), now), '6 Dec');
+  assert.equal(timeOfDay(new Date(2026, 11, 8, 0, 5).toISOString()), '12:05 am');
+  assert.equal(timeOfDay(new Date(2026, 11, 8, 21, 41).toISOString()), '9:41 pm');
+});
+
+test('day net: income minus spending, green only when money came in overall', () => {
+  const rows = [tx({ direction: 'income', amount_paise: 50000 }), tx({ amount_paise: 12500 }), tx({ amount_paise: 99900, deleted_at: 'x' })];
+  assert.equal(dayNetPaise(rows), 37500);
+  assert.deepEqual(dayNetLabel(37500), { text: 'Net +₹375', positive: true });
+  assert.deepEqual(dayNetLabel(-12000), { text: 'Net −₹120', positive: false });
+  assert.deepEqual(dayNetLabel(0), { text: 'Net ₹0', positive: false });
+});
+
+test('row model formats the stored values without changing them', () => {
+  const t = tx({ counterparty: 'PRADNYA REPAL', category: 'Food & Dining', direction: 'income', amount_paise: 1266000 });
+  const m = rowModel(t);
+  assert.deepEqual([m.name, m.category, m.amount, m.direction], ['Pradnya Repal', 'Food and dining', '+₹12,660', 'income']);
+  assert.equal(t.counterparty, 'PRADNYA REPAL');
+  assert.equal(rowModel(tx({ counterparty: '  ' })).name, 'Unknown');
+});
+
+console.log(`\n${passed} format tests passed`);

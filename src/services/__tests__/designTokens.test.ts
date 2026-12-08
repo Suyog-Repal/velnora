@@ -8,7 +8,7 @@ for (const accent of ACCENTS) {
     applyAccent(accent.id); applyScheme(dark);
     const surface = dark ? palette.darkCard : palette.card;
     const canvas = dark ? palette.darkCanvas : palette.canvas;
-    for (const [name, color] of [['accentText', palette.accentText], ['expenseText', palette.expenseText]] as const) {
+    for (const [name, color] of [['accentText', palette.accentText], ['expenseText', palette.expenseText], ['incomeText', palette.incomeText]] as const) {
       assert.ok(contrastRatio(color, surface) >= 4.5, `${accent.id} ${dark ? 'dark' : 'light'} ${name} on surface: ${contrastRatio(color, surface).toFixed(2)}`);
     }
     assert.ok(contrastRatio(dark ? palette.darkMuted : palette.muted, canvas) >= 4.5, `muted text on ${dark ? 'dark' : 'light'} canvas`);

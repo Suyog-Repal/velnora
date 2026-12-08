@@ -34,7 +34,7 @@ import { PeopleView } from './src/screens/PeopleView';
 import { findOpenForPerson, outstandingPaise, recordPayment } from './src/services/expectedPaymentService';
 import { PrivacyPage, SettingsPage } from './src/screens/SettingsPages';
 import { CURRENCIES } from './src/ui/currency';
-import { ArrowDownLeft, ArrowUpRight, Bell, Chart, ChevronRight, CirclePlus, Eye, EyeOff, Home, KeyRound, LayoutGrid, LockKeyhole, LogOut, PiggyBank, Plus, Search, Settings, Sliders, Target, UserRound, Users, WalletCards, X } from './icons';
+import { ArrowDownLeft, ArrowUpRight, Bell, CalendarDays, Chart, ChevronRight, CirclePlus, Eye, EyeOff, Home, KeyRound, LayoutGrid, LockKeyhole, LogOut, PiggyBank, Plus, Search, Settings, Sliders, Target, UserRound, Users, WalletCards, X } from './icons';
 import {
   initTransactionService,
   getTransactions,
@@ -86,6 +86,7 @@ import { parseLocalDateTime } from './src/services/transactionDetails';
 import { SpendingOverview } from './src/screens/SpendingOverview';
 import { formatAmount, formatMinor, setActiveCurrency } from './src/ui/currency';
 import { TransactionsView } from './src/screens/TransactionsView';
+import { TransactionEntityRow } from './src/components/TransactionRow';
 import { TransactionSheet } from './src/screens/TransactionSheet';
 import { AnalyticsView } from './src/screens/AnalyticsView';
 import { BudgetsView } from './src/screens/BudgetsView';
@@ -226,6 +227,17 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
   const slideDir = useRef(1);
   // Where a Home shortcut lands inside an existing screen. Cleared by ordinary tab navigation.
   const [txPreset, setTxPreset] = useState<'all' | 'income' | 'expense'>('all');
+  // Transactions title row: its date and search buttons are drawn here and handed to the screen as requests.
+  const [txDateRequest, setTxDateRequest] = useState(0);
+  const [txSearchRequest, setTxSearchRequest] = useState<{ n: number; open?: boolean }>({ n: 0 });
+  const [txHeader, setTxHeader] = useState({ dateActive: false, searchOpen: false });
+  // "Retry" on a row whose sync failed: the same sync as Settings › Sync now. Stable, so memoised rows do not re-render.
+  const retrySync = useStableCallback(() => {
+    if (!session) return;
+    void syncPendingTransactions(session)
+      .then((r) => { void reloadData(); showToast(r.errors.length ? 'Some changes still could not sync.' : 'Synced.', r.errors.length ? 'warning' : 'success', 'row-retry'); })
+      .catch(() => showToast('Could not sync right now. Check your connection and try again.', 'warning', 'row-retry'));
+  });
   const [analyticsPreset, setAnalyticsPreset] = useState<'spending' | 'report'>('spending');
   const [peoplePreset, setPeoplePreset] = useState<'people' | 'expected'>('people');
   // Home's "You'll pay" card: Expected filtered to what you will pay, optionally with one item open. `nonce` makes each tap count.
@@ -763,18 +775,21 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
   return <SafeAreaView edges={['top', 'left', 'right']} style={[styles.safe, { backgroundColor: colors.canvas }]}><StatusBar style={dark ? 'light' : 'dark'} /><NameSheet visible={namePromptDue && inGuest && settled} colors={colors} onSave={saveName} onClose={dismissNamePrompt} /><View style={styles.shell}>
     <ScrollView ref={scrollRef} onScroll={(e) => { const n = e.nativeEvent; scrollY.current[tab] = n.contentOffset.y; if (n.contentSize.height - (n.contentOffset.y + n.layoutMeasurement.height) < 1200) notifyNearEnd(); }} scrollEventThrottle={64} keyboardDismissMode="on-drag"
       contentContainerStyle={[styles.content, narrow && { padding: 16 }, { paddingBottom: keyboard ? keyboard + 24 : layout.navHeight + insets.bottom + 54 + 40 }]} keyboardShouldPersistTaps="handled"><View ref={contentRef} collapsable={false}>
-      {tab === 'home' ? <HomeHeader greeting={`${greeting}${firstName(shownName) ? `, ${firstName(shownName)}` : ''}`} initial={initialOf(shownName)} photoUri={photoUri} reviewCount={ledgerHealth.needsReviewCount} colors={colors} dark={dark} onProfile={() => navTo('profile')} onSearch={() => navTo('transactions')} onNotifications={() => setShowReview(true)} />
-      : <View style={styles.header}><View><Text style={[styles.overline, { color: palette.accentText }]}>VELNORA</Text><Text style={[styles.title, { color: colors.text }]}>{tab.charAt(0).toUpperCase() + tab.slice(1)}</Text></View>{tab !== 'profile' ? <Pressable style={[styles.iconButton, { backgroundColor: colors.card, borderColor: colors.border }]} onPress={() => changeTab('profile')} accessibilityRole="button" accessibilityLabel="Open profile"><Text style={[styles.avatarText, { color: colors.text }]}>{initialOf(shownName)}</Text></Pressable> : null}</View>}
+      {tab === 'home' ? <HomeHeader greeting={`${greeting}${firstName(shownName) ? `, ${firstName(shownName)}` : ''}`} initial={initialOf(shownName)} photoUri={photoUri} reviewCount={ledgerHealth.needsReviewCount} colors={colors} dark={dark} onProfile={() => navTo('profile')} onSearch={() => { navTo('transactions'); setTxSearchRequest((r) => ({ n: r.n + 1, open: true })); }} onNotifications={() => setShowReview(true)} />
+      : <View style={styles.header}><View><Text style={[styles.overline, { color: palette.accentText }]}>VELNORA</Text><Text style={[styles.title, { color: colors.text }]}>{tab.charAt(0).toUpperCase() + tab.slice(1)}</Text></View><View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>{tab === 'transactions' ? <>
+        <Pressable style={[styles.iconButton, { width: 44, height: 44, borderRadius: 22, backgroundColor: txHeader.dateActive ? tint(palette.emerald, 0.14) : colors.card, borderColor: txHeader.dateActive ? palette.emerald : colors.border }]} onPress={() => setTxDateRequest((n) => n + 1)} accessibilityRole="button" accessibilityLabel={txHeader.dateActive ? 'Change date filter' : 'Filter by date'}><CalendarDays size={19} color={txHeader.dateActive ? palette.accentText : colors.text} /></Pressable>
+        <Pressable style={[styles.iconButton, { width: 44, height: 44, borderRadius: 22, backgroundColor: txHeader.searchOpen ? tint(palette.emerald, 0.14) : colors.card, borderColor: txHeader.searchOpen ? palette.emerald : colors.border }]} onPress={() => setTxSearchRequest((r) => ({ n: r.n + 1 }))} accessibilityRole="button" accessibilityLabel={txHeader.searchOpen ? 'Close search' : 'Search transactions'} accessibilityState={{ expanded: txHeader.searchOpen }}><Search size={19} color={txHeader.searchOpen ? palette.accentText : colors.text} /></Pressable>
+      </> : null}{tab !== 'profile' ? <Pressable style={[styles.iconButton, { backgroundColor: colors.card, borderColor: colors.border }]} onPress={() => changeTab('profile')} accessibilityRole="button" accessibilityLabel="Open profile"><Text style={[styles.avatarText, { color: colors.text }]}>{initialOf(shownName)}</Text></Pressable> : null}</View></View>}
       {!session && <Text style={[styles.caption, { color: colors.muted, marginBottom: 12 }]}>Stored on this device only</Text>}
       {importNotice ? <Text style={styles.noticeText}>{importNotice}</Text> : null}
       {session && verifyProblem ? <SignInCheckNotice colors={colors} busy={verifyBusy} onRetry={() => void retrySignInCheck()} onSignInAgain={() => void signInAgainFromNotice()} /> : null}
       {tab === 'home' ? <SyncStatus offline={!!session && sessionStale && !verifyProblem} colors={colors} />
         : session && sessionStale && !verifyProblem ? <Text style={[styles.caption, { color: colors.muted, marginBottom: 12 }]}>Offline · working from local data; sync resumes when you reconnect.</Text> : null}
       <Animated.View style={{ opacity: enter.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1] }), transform: [{ translateX: enter.interpolate({ inputRange: [0, 1], outputRange: [slideDir.current * TAB_ENTER.offsetDp, 0] }) }] }}>
-      {visited.has('home') && <KeepAlive active={tab === 'home'}><HomeScreen scope={scope} onOpen={setOpenTx} transactions={homeTransactions} cashFlow={cashFlow} health={ledgerHealth} onReview={() => setShowReview(true)} colors={colors} dark={dark} onAddExpense={() => openForm('expense')} onViewAll={() => navTo('transactions')} onAnalytics={() => navTo('analytics')}
+      {visited.has('home') && <KeepAlive active={tab === 'home'}><HomeScreen scope={scope} onOpen={setOpenTx} categories={catViews} onRetrySync={retrySync} transactions={homeTransactions} cashFlow={cashFlow} health={ledgerHealth} onReview={() => setShowReview(true)} colors={colors} dark={dark} onAddExpense={() => openForm('expense')} onViewAll={() => navTo('transactions')} onAnalytics={() => navTo('analytics')}
         onTransactions={(type) => { navTo('transactions'); setTxPreset(type); }} onQuickAccess={(id) => quickAccess(id)}
           dataTick={dataTick} onSplitDues={openSplitFriends} onPayables={openPayables} onAccounts={() => setShowAccounts(true)} /></KeepAlive>}
-      {visited.has('transactions') && <KeepAlive active={tab === 'transactions'}><TransactionsView scope={scope} key={`${drillCategory ?? 'all'}-${txPreset}`} transactions={transactions} categories={catViews} colors={colors} loading={txLoading} online={online} onOpen={setOpenTx} onAdd={() => openForm('expense')} initialCategory={drillCategory} initialType={txPreset} /></KeepAlive>}
+      {visited.has('transactions') && <KeepAlive active={tab === 'transactions'}><TransactionsView scope={scope} key={`${drillCategory ?? 'all'}-${txPreset}`} transactions={transactions} categories={catViews} colors={colors} loading={txLoading} online={online} onOpen={setOpenTx} onAdd={() => openForm('expense')} initialCategory={drillCategory} initialType={txPreset} onRetrySync={retrySync} dateRequest={txDateRequest} searchRequest={txSearchRequest} onHeaderState={setTxHeader} /></KeepAlive>}
       {visited.has('analytics') && <KeepAlive active={tab === 'analytics'}><AnalyticsView key={analyticsPreset} scope={scope} colors={colors} refreshKey={dataTick} initialSection={analyticsPreset} onDrill={(c) => { setDrillCategory(c); changeTab('transactions'); }} /></KeepAlive>}
       {visited.has('budgets') && <KeepAlive active={tab === 'budgets'}><BudgetsView scope={scope} categories={catViews} colors={colors} refreshKey={dataTick} /></KeepAlive>}
             {visited.has('people') && <KeepAlive active={tab === 'people'}><PeopleView key={`${peoplePreset}:${payTarget?.nonce ?? 0}`} initialTab={peoplePreset} initialFilter={payTarget ? 'pay' : undefined} initialExpectedId={payTarget?.itemId} transactions={transactions} categories={catViews} session={session} colors={colors} refreshKey={dataTick} onOpenTx={setOpenTx} onChanged={() => void reloadData()} onAddTransaction={() => openForm('expense')}
@@ -865,8 +880,9 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
   </SafeAreaView>;
 }
 
-function HomeScreen({ scope, onOpen, transactions, cashFlow, health, onReview, colors, dark, onAddExpense, onViewAll, onAnalytics, onTransactions, onQuickAccess, dataTick, onSplitDues, onPayables, onAccounts }: { dataTick: number; onSplitDues: () => void; onPayables: (itemId?: string) => void; onAccounts: () => void;scope: string | null; onOpen: (tx: TransactionEntity) => void; transactions: Transaction[]; cashFlow: CashFlowSummary; health: LedgerHealth; onReview: () => void; colors: Colors; dark: boolean; onAddExpense: () => void; onViewAll: () => void; onAnalytics: () => void; onTransactions: (type: 'all' | 'income' | 'expense') => void; onQuickAccess: (id: QuickAccessId) => void }) {
+function HomeScreen({ scope, onOpen, categories, onRetrySync, transactions, cashFlow, health, onReview, colors, dark, onAddExpense, onViewAll, onAnalytics, onTransactions, onQuickAccess, dataTick, onSplitDues, onPayables, onAccounts }: { categories: CategoryView[]; onRetrySync: () => void; dataTick: number; onSplitDues: () => void; onPayables: (itemId?: string) => void; onAccounts: () => void;scope: string | null; onOpen: (tx: TransactionEntity) => void; transactions: Transaction[]; cashFlow: CashFlowSummary; health: LedgerHealth; onReview: () => void; colors: Colors; dark: boolean; onAddExpense: () => void; onViewAll: () => void; onAnalytics: () => void; onTransactions: (type: 'all' | 'income' | 'expense') => void; onQuickAccess: (id: QuickAccessId) => void }) {
   // Stable callbacks: the memoised sections below then skip re-rendering when Home is shown again (fast tab switches).
+  const catOf = useMemo(() => new Map(categories.map((c) => [c.name.toLowerCase(), c])), [categories]);
   const onIncome = useStableCallback(() => onTransactions('income'));
   const onExpenses = useStableCallback(() => onTransactions('expense'));
   const onOpenList = useStableCallback(() => onTransactions('all'));
@@ -889,7 +905,10 @@ function HomeScreen({ scope, onOpen, transactions, cashFlow, health, onReview, c
     <SectionHeader title="Spending overview" action="Analytics" onPress={onAnalytics} colors={colors} />
     <SpendingOverview scope={scope} refreshKey={transactions} colors={colors} />
     <SectionHeader title="Recent transactions" action="See all" onPress={onViewAll} colors={colors} />
-    {transactions.length ? <View style={[styles.listCard, { backgroundColor: colors.card, borderColor: colors.border }]}>{transactions.slice(0, 5).map((item, i, arr) => <Pressable key={item.id} onPress={() => onOpen(item)} accessibilityRole="button" android_ripple={{ color: tint(palette.emerald, 0.1) }}><TransactionRow item={item} colors={colors} last={i === arr.length - 1} /></Pressable>)}</View> : <EmptyState colors={colors} onAdd={onAddExpense} />}
+    {transactions.length ? <View style={{ backgroundColor: colors.card, borderColor: colors.border, borderWidth: StyleSheet.hairlineWidth, borderRadius: 18, paddingHorizontal: 14, overflow: 'hidden' }}>
+      {transactions.slice(0, 5).map((item, i, arr) => { const cat = catOf.get(item.category.toLowerCase());
+        return <TransactionEntityRow key={item.id} tx={item} variant="compact" divider={i < arr.length - 1} colors={colors} categoryColor={cat?.color ?? colors.muted} categoryIcon={cat?.icon} onOpen={onOpen} onRetry={onRetrySync} />; })}
+    </View> : <EmptyState colors={colors} onAdd={onAddExpense} />}
   </>;
 }
 

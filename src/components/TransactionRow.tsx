@@ -1,0 +1,118 @@
+/**
+ * The one transaction row of the app: the Transactions list, Home's recent list and a person's payments all use it.
+ * Display only; formatting comes from transactionRowModel (unit tested).
+ */
+import { memo } from 'react';
+import { Pressable, Text, View } from 'react-native';
+import { palette, tint } from '../../theme';
+import { type } from '../../typography';
+import { ArrowDownLeft, CATEGORY_ICON_MAP, CloudOff, MapPin, MessageSquare, ReceiptIcon } from '../../icons';
+import type { Colors } from '../ui/common';
+import type { TransactionEntity } from '../db/types';
+import { relativeDay, rowModel, timeOfDay, type RowDirection, type RowSyncState, type SourceTag } from './transactionRowModel';
+
+export interface TransactionRowProps {
+  name: string;
+  category: string;
+  /** Already signed and formatted ("−₹1,285", "+₹375"). */
+  amount: string;
+  direction: RowDirection;
+  /** "9:41 pm" in the list, "Yesterday" / "6 Dec" in the compact variant. */
+  when: string;
+  source: SourceTag;
+  sync: RowSyncState;
+  /** Category colour and icon name (expense tile); income always uses the green tile. */
+  categoryColor: string;
+  categoryIcon?: string | null;
+  needsReview?: boolean;
+  hasLocation?: boolean;
+  hasReceipt?: boolean;
+  variant?: 'list' | 'compact';
+  /** Divider under the row (inset to the text), off for the last row of a card. */
+  divider?: boolean;
+  colors: Colors;
+  onPress?: () => void;
+  /** Failed rows only: runs the app's normal sync again. */
+  onRetry?: () => void;
+}
+
+const TILE = 42;
+
+function CategoryTile({ direction, color, icon }: { direction: RowDirection; color: string; icon?: string | null }) {
+  if (direction === 'income') {
+    return <View style={{ width: TILE, height: TILE, borderRadius: 14, backgroundColor: tint(palette.income, 0.16), alignItems: 'center', justifyContent: 'center' }}>
+      <ArrowDownLeft size={20} color={palette.incomeText} strokeWidth={2.2} />
+    </View>;
+  }
+  const pascal = icon ? icon.split(/[-_\s]+/).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join('') : '';
+  const Icon = (pascal && (CATEGORY_ICON_MAP[pascal] ?? CATEGORY_ICON_MAP[icon ?? ''])) || CATEGORY_ICON_MAP.Tag;
+  return <View style={{ width: TILE, height: TILE, borderRadius: 14, backgroundColor: tint(color, 0.16), alignItems: 'center', justifyContent: 'center' }}>
+    <Icon size={20} color={color} strokeWidth={2} />
+  </View>;
+}
+
+function SourceChip({ tag, colors }: { tag: SourceTag; colors: Colors }) {
+  const sms = tag.kind === 'sms';
+  const fg = sms ? palette.report : colors.muted;
+  return <View style={{ flexDirection: 'row', alignItems: 'center', borderRadius: 6, paddingHorizontal: 7, paddingVertical: 1, marginLeft: 6, flexShrink: 0,
+    backgroundColor: sms ? tint(palette.report, 0.14) : (colors.canvas2 ?? colors.border) }}>
+    {sms ? <MessageSquare size={10} color={fg} strokeWidth={2.4} style={{ marginRight: 3 }} /> : null}
+    <Text style={{ fontSize: 11, lineHeight: 15, fontWeight: '600', color: fg }} numberOfLines={1}>{tag.label}</Text>
+  </View>;
+}
+
+function TransactionRowBase(p: TransactionRowProps) {
+  const income = p.direction === 'income';
+  const syncWords = p.sync === 'failed' ? ', sync failed' : p.sync === 'pending' ? ', pending sync' : '';
+  return <Pressable onPress={p.onPress} disabled={!p.onPress} accessibilityRole="button"
+    accessibilityLabel={`${income ? 'Income' : 'Expense'}, ${p.name}, ${p.category}, ${p.amount.replace('−', 'minus ')}, ${p.when}, ${p.source.label}${p.needsReview ? ', needs review' : ''}${syncWords}`}
+    android_ripple={{ color: tint(palette.emerald, 0.1) }}
+    style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', minHeight: 64, paddingVertical: 11, opacity: pressed ? 0.85 : 1 })}>
+    <CategoryTile direction={p.direction} color={p.categoryColor} icon={p.categoryIcon} />
+    <View style={{ flex: 1, minWidth: 0, marginLeft: 12, marginRight: 10 }}>
+      <Text numberOfLines={1} style={{ fontSize: 15, lineHeight: 20, fontWeight: '500', color: p.colors.text }}>{p.name}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2 }}>
+        <Text numberOfLines={1} style={{ ...type.caption, color: p.colors.muted, flexShrink: 1 }}>{p.category} · {p.when}</Text>
+        <SourceChip tag={p.source} colors={p.colors} />
+        {p.hasLocation ? <View style={{ marginLeft: 5 }} accessibilityLabel="Has location"><MapPin size={12} color={p.colors.muted} /></View> : null}
+        {p.hasReceipt ? <View style={{ marginLeft: 5 }} accessibilityLabel="Has receipt"><ReceiptIcon size={12} color={p.colors.muted} /></View> : null}
+      </View>
+    </View>
+    <View style={{ alignItems: 'flex-end', flexShrink: 0, maxWidth: '40%' }}>
+      <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}
+        style={{ fontSize: 15, lineHeight: 20, fontWeight: '500', fontVariant: ['tabular-nums'], color: income ? palette.incomeText : p.colors.text }}>{p.amount}</Text>
+      {p.needsReview ? <View style={{ marginTop: 3, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 6, backgroundColor: tint(palette.warning, 0.16) }}>
+        <Text style={{ fontSize: 11, lineHeight: 15, fontWeight: '600', color: palette.amber }}>Review</Text>
+      </View> : null}
+      {p.sync === 'pending' ? <View style={{ marginTop: 3 }} accessible accessibilityLabel="Pending sync"><CloudOff size={15} color={palette.amber} strokeWidth={2} /></View> : null}
+      {p.sync === 'failed' ? <Pressable onPress={p.onRetry} disabled={!p.onRetry} accessibilityRole="button" accessibilityLabel="Sync failed. Retry"
+        hitSlop={{ top: 10, bottom: 10, left: 12, right: 8 }}
+        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', marginTop: 3, minHeight: 24, opacity: pressed ? 0.6 : 1 })}>
+        <CloudOff size={15} color={palette.expenseText} strokeWidth={2} />
+        {p.onRetry ? <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: '600', color: palette.expenseText, marginLeft: 4 }}>Retry</Text> : null}
+      </Pressable> : null}
+    </View>
+    {p.divider ? <View pointerEvents="none" style={{ position: 'absolute', left: TILE + 12, right: 0, bottom: 0, height: 1, backgroundColor: p.colors.border }} /> : null}
+  </Pressable>;
+}
+
+export const TransactionRow = memo(TransactionRowBase);
+
+/**
+ * A row straight from a stored transaction. Keeps the memo working: pass a stable `onOpen(tx)` / `onRetry`, not inline closures.
+ */
+function TransactionEntityRowBase({ tx, categoryColor, categoryIcon, variant = 'list', divider, colors, onOpen, onRetry }: {
+  tx: TransactionEntity; categoryColor: string; categoryIcon?: string | null; variant?: 'list' | 'compact'; divider?: boolean; colors: Colors;
+  onOpen?: (tx: TransactionEntity) => void; onRetry?: () => void;
+}) {
+  const m = rowModel(tx);
+  return <TransactionRow {...m} variant={variant} divider={divider} colors={colors}
+    when={variant === 'compact' ? relativeDay(tx.transaction_date) : timeOfDay(tx.transaction_date)}
+    categoryColor={categoryColor} categoryIcon={categoryIcon}
+    needsReview={tx.verification_status === 'needs_review'}
+    hasLocation={tx.location_lat != null && tx.location_lng != null}
+    hasReceipt={!!(tx.receipt_local_path || tx.receipt_remote_id)}
+    onPress={onOpen ? () => onOpen(tx) : undefined} onRetry={m.sync === 'failed' ? onRetry : undefined} />;
+}
+
+export const TransactionEntityRow = memo(TransactionEntityRowBase);
