@@ -2,7 +2,8 @@ import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { palette, radius, tint } from '../../theme';
 import { typo } from '../../typography';
-import { ArrowDownLeft, ArrowUpRight } from '../../icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { ArrowDownLeft, ArrowUpRight, Eye, EyeOff } from '../../icons';
 import { Button, CategoryIcon, Chip, EmptyBlock, Initial, Input, Labeled, SearchField, Segmented, Sheet, currencySymbol, formatPaise, type Colors, readableOn } from '../ui/common';
 import { DateField } from '../ui/CalendarDatePicker';
 import { Reveal, Tap } from './ProfileView';
@@ -25,14 +26,38 @@ import type { Session, TransactionEntity } from '../db/types';
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 const fmtDue = (d: string) => fmtDate(`${d}T12:00:00`);
 
-function Tile({ label, value, sub, color, colors, icon }: { label: string; value: string; sub?: string; color?: string; colors: Colors; icon?: React.ReactNode }) {
+const HIDDEN_AMOUNT = '••••••';
+const HIDE_PAYEE_TOTALS_KEY = 'velnora.people.hideTotals.v1';
+
+/** Which Payees totals are hidden ("received", "paid"), remembered on this phone like the Home balance. */
+function useHiddenTotals() {
+  const [hidden, setHidden] = useState<string[]>([]);
+  useEffect(() => { AsyncStorage.getItem(HIDE_PAYEE_TOTALS_KEY).then((v) => { if (v) setHidden(JSON.parse(v) as string[]); }).catch(() => undefined); }, []);
+  const toggle = (id: string) => setHidden((cur) => {
+    const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+    AsyncStorage.setItem(HIDE_PAYEE_TOTALS_KEY, JSON.stringify(next)).catch(() => undefined);
+    return next;
+  });
+  return { isHidden: (id: string) => hidden.includes(id), toggle };
+}
+
+function Tile({ label, value, sub, color, colors, icon, hidden, onToggleHidden }: {
+  label: string; value: string; sub?: string; color?: string; colors: Colors; icon?: React.ReactNode;
+  /** When given, an eye button hides the amount behind dots. */
+  hidden?: boolean; onToggleHidden?: () => void;
+}) {
   const tone = color ?? colors.text;
-  return <View style={{ flex: 1, minWidth: '47%', backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: radius.lg, padding: 14 }} accessible accessibilityLabel={`${label}: ${value}${sub ? `, ${sub}` : ''}`}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+  const shown = hidden ? HIDDEN_AMOUNT : value;
+  return <View style={{ flex: 1, minWidth: '47%', backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: radius.lg, padding: 14 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }} accessible accessibilityLabel={`${label}: ${hidden ? 'hidden' : value}${sub ? `, ${sub}` : ''}`}>
       {icon ? <View style={{ width: 28, height: 28, borderRadius: 9, backgroundColor: tint(tone, 0.12), alignItems: 'center', justifyContent: 'center' }}>{icon}</View> : null}
       <Text style={{ color: colors.muted, ...typo.caption, flex: 1 }} numberOfLines={1}>{label}</Text>
     </View>
-    <Text style={{ color: tone, ...typo.amountMd, marginTop: 10 }} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+    {onToggleHidden ? <Pressable onPress={onToggleHidden} accessibilityRole="button" accessibilityLabel={hidden ? `Show ${label.toLowerCase()} amount` : `Hide ${label.toLowerCase()} amount`} hitSlop={10}
+      style={({ pressed }) => ({ position: 'absolute', top: 12, right: 12, width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}>
+      {hidden ? <EyeOff size={18} color={colors.muted} strokeWidth={2} /> : <Eye size={18} color={colors.muted} strokeWidth={2} />}
+    </Pressable> : null}
+    <Text style={{ color: tone, ...typo.amountMd, marginTop: 10 }} numberOfLines={1} adjustsFontSizeToFit>{shown}</Text>
     {sub ? <Text style={{ ...typo.caption, color: colors.muted, marginTop: 2 }} numberOfLines={1}>{sub}</Text> : null}
   </View>;
 }
@@ -87,6 +112,7 @@ export function PeopleView({ transactions, categories, session, colors, refreshK
   const person = people.find((p) => p.key === personKey) ?? null;
   const detail = expected.find((e) => e.id === detailId) ?? null;
   const summary = useMemo(() => summarizeExpected(expected), [expected]);
+  const totalsHidden = useHiddenTotals();
 
   return <View>
     <View style={{ marginBottom: 14 }}><Segmented fitContent colors={colors} value={tab} onChange={(next) => { setStartFilter(undefined); setTab(next); }} badges={{ expected: expectedBadge(summary) }} options={[['friends', 'Friends'], ['groups', 'Groups'], ['payees', 'Payees'], ['expected', 'Expected']] as const} /></View>
@@ -95,8 +121,10 @@ export function PeopleView({ transactions, categories, session, colors, refreshK
       onOpenExpected={(e) => { setTab('expected'); setDetailId(e.id); }} onAddSplit={onAddSplit} /> : null}
     {tab === 'payees' ? <View>
       <Reveal index={0}><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
-        <Tile icon={<ArrowDownLeft size={16} color={palette.accentText} />} label="Received" value={formatPaise(all.incomingPaise)} sub={`${all.incomingCount} transaction${all.incomingCount === 1 ? '' : 's'}`} color={palette.accentText} colors={colors} />
-        <Tile icon={<ArrowUpRight size={16} color={palette.expenseText} />} label="Paid" value={formatPaise(all.outgoingPaise)} sub={`${all.outgoingCount} transaction${all.outgoingCount === 1 ? '' : 's'}`} color={palette.expenseText} colors={colors} />
+        <Tile icon={<ArrowDownLeft size={16} color={palette.accentText} />} label="Received" value={formatPaise(all.incomingPaise)} sub={`${all.incomingCount} transaction${all.incomingCount === 1 ? '' : 's'}`} color={palette.accentText} colors={colors}
+          hidden={totalsHidden.isHidden('received')} onToggleHidden={() => totalsHidden.toggle('received')} />
+        <Tile icon={<ArrowUpRight size={16} color={palette.expenseText} />} label="Paid" value={formatPaise(all.outgoingPaise)} sub={`${all.outgoingCount} transaction${all.outgoingCount === 1 ? '' : 's'}`} color={palette.expenseText} colors={colors}
+          hidden={totalsHidden.isHidden('paid')} onToggleHidden={() => totalsHidden.toggle('paid')} />
         <Tile label="Net" value={formatPaise(all.netPaise)} sub={`${people.length} ${people.length === 1 ? 'person' : 'people'}`} colors={colors} />
         <Tile label="Transactions" value={String(all.count)} sub="all time" colors={colors} />
       </View></Reveal>

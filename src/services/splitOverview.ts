@@ -11,16 +11,24 @@ import { contactLabels, listContacts, listGroups, loadLedger, type Contact, type
 export interface Ledger { expenses: LedgerExpense[]; settlements: LedgerSettlement[] }
 
 export interface FriendRow { contact: Contact; label: string; balancePaise: number }
+/** Someone who is no longer a friend (deleted) but still has a balance with the owner. Shown so the headline always adds up. */
+export interface RemovedRow { id: string; label: string; balancePaise: number }
 export interface GroupRow { group: SplitGroup; /** including the owner */ memberCount: number; netPaise: number; owedToMePaise: number; iOwePaise: number }
 export interface Overview {
   labels: Map<string, string>;
   friends: FriendRow[];
   groups: GroupRow[];
   archivedGroups: GroupRow[];
+  /** Removed people with an open balance: their balance is in the totals, so it must be on screen too. */
+  removed: RemovedRow[];
   /** Across friends AND groups: positive = the owner is owed overall. */
   netPaise: number;
   owedToMePaise: number;
   iOwePaise: number;
+  /** Only what is owed inside groups (active and archived): the Groups tab headline. */
+  groupNetPaise: number;
+  groupOwedToMePaise: number;
+  groupIOwePaise: number;
 }
 
 const byOpenThenSize = (a: { balancePaise: number; label: string }, b: { balancePaise: number; label: string }) =>
@@ -44,11 +52,18 @@ export function buildOverview(activeContacts: Contact[], allContacts: Contact[],
   };
   const rows = groups.map(groupRow);
   const order = (a: GroupRow, b: GroupRow) => (b.netPaise !== 0 ? 1 : 0) - (a.netPaise !== 0 ? 1 : 0) || Math.abs(b.netPaise) - Math.abs(a.netPaise) || a.group.name.localeCompare(b.group.name);
+  const active = new Set(activeContacts.map((c) => c.id));
+  const removed: RemovedRow[] = [...withMe].filter(([id, v]) => v !== 0 && id !== SELF && !active.has(id))
+    .map(([id, v]) => ({ id, label: labels.get(id) ?? 'Removed person', balancePaise: v })).sort(byOpenThenSize);
+  const groupOwedToMePaise = rows.reduce((s, r) => s + r.owedToMePaise, 0);
+  const groupIOwePaise = rows.reduce((s, r) => s + r.iOwePaise, 0);
   return {
     labels, friends,
     groups: rows.filter((r) => !r.group.archived_at).sort(order),
     archivedGroups: rows.filter((r) => !!r.group.archived_at).sort(order),
+    removed,
     netPaise: owedToMePaise - iOwePaise, owedToMePaise, iOwePaise,
+    groupNetPaise: groupOwedToMePaise - groupIOwePaise, groupOwedToMePaise, groupIOwePaise,
   };
 }
 

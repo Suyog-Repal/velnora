@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Alert, Animated, Easing, Image, Pressable, Text, View } from 'react-native';
 import { ACCENTS, palette, type AccentId, type ThemeMode } from '../../theme';
-import { Check, FileText, LogOut, MessageSquare, ReceiptIcon, Settings, Landmark, ShieldCheck, Sliders, TagIcon as Tag, TrendingUp, UserRound, WifiOff } from '../../icons';
+import { Check, FileText, LogOut, MessageSquare, ReceiptIcon, Settings, Landmark, ShieldCheck, Sliders, TagIcon as Tag, TrendingUp, UserRound } from '../../icons';
 import { isSmsDetectionAvailable } from '../../sms';
 import { CaptureHealthSheet } from './CaptureHealthView';
 import { formatPaise, Sheet, type Colors } from '../ui/common';
@@ -87,9 +87,7 @@ export function ProfileView({ session, displayName, photoUri, colors, transactio
   session: Session | null; displayName: string | null; photoUri: string | null; colors: Colors;
   transactions: TransactionEntity[]; cashFlow: CashFlowSummary; health: LedgerHealth; online: boolean; onOpenSettings: () => void; onOpenPrivacy: () => void; onOpenCategories: () => void; onOpenAliases: () => void; onOpenReview: () => void; onOpenAccounts: () => void; onOpenInvestments: () => void; onOpenImport: () => void; onOpenImportPdf: () => void; reviewCount: number; onSignIn: () => void; onCreate: () => void; onLogout: () => void;
 }) {
-  const stats = profileStats(transactions);
   const cash = profileCashFigures(cashFlow, health);
-  const status = !session ? 'Stored on this device only' : !online ? 'Offline' : stats.pending > 0 ? `${stats.pending} waiting to sync${stats.failed > 0 ? ` (${stats.failed} rejected by server)` : ''}` : 'All synced';
   const avatarPulse = useRef(new Animated.Value(0)).current;
   useEffect(() => { Animated.timing(avatarPulse, { toValue: 1, duration: 700, delay: 120, easing: Easing.out(Easing.back(1.6)), useNativeDriver: true }).start(); }, [avatarPulse]);
   let i = 0;
@@ -116,11 +114,7 @@ export function ProfileView({ session, displayName, photoUri, colors, transactio
             <Text style={{ color: palette.onNavySoft, fontSize: 13, marginTop: 2 }} numberOfLines={1}>{session?.user.email ?? 'Not signed in'}</Text>
           </View>
         </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', marginTop: 14, backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: 14, paddingHorizontal: 10, paddingVertical: 5 }}>
-          {session && !online ? <WifiOff size={12} color="#FFFFFF" /> : <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: !session ? '#E8B95F' : stats.pending > 0 ? '#E8B95F' : '#4ADE80' }} />}
-          <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700', marginLeft: 6 }}>{status}</Text>
-        </View>
-        <View style={{ flexDirection: 'row', gap: 10, marginTop: 16 }}>
+        <View style={{ flexDirection: 'row', gap: 10, marginTop: 18 }}>
           <Stat label="TRANSACTIONS" value={String(cash.transactionCount)} colors={colors} />
           <Stat label="SPENT THIS MONTH" value={formatPaise(cash.spentPaise)} colors={colors} />
         </View>
@@ -151,7 +145,7 @@ export function ProfileView({ session, displayName, photoUri, colors, transactio
     <Reveal index={i++}>
       <Group colors={colors}>
         {isSmsDetectionAvailable() ? <NavRow icon={<MessageSquare size={18} color={palette.emerald} />} title="Capture health" subtitle="Why a payment might not be captured" colors={colors} onPress={() => setShowHealth(true)} /> : null}
-        <NavRow icon={<Settings size={18} color={palette.emerald} />} title="Settings" subtitle="Appearance, capture, notifications, currency" colors={colors} onPress={onOpenSettings} last={!session} />
+        <NavRow icon={<Settings size={18} color={palette.emerald} />} title="Settings" subtitle="Profile, sync, appearance, notifications" colors={colors} onPress={onOpenSettings} last={!session} />
         {session ? <NavRow icon={<ShieldCheck size={18} color={palette.emerald} />} title="Privacy & data" subtitle="Delete local data, how messages are read" colors={colors} onPress={onOpenPrivacy} last /> : null}
       </Group>
     </Reveal>

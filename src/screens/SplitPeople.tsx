@@ -394,8 +394,11 @@ export function SplitPeople({ tab, scope, colors, refreshKey, onChanged, expecte
   const friends = q ? o.friends.filter((f) => f.label.toLowerCase().includes(q)) : o.friends;
   const expectedFor = (c: Contact) => expected.filter((e) => e.status === 'pending' && e.person_key === c.name_key).reduce((s, e) => s + (e.direction === 'receive' ? outstandingPaise(e) : -outstandingPaise(e)), 0);
 
+  // Friends: everything, with every person it is owed by or to on screen below. Groups: only what is owed inside groups.
   const summary = <Reveal index={0}><View style={{ marginBottom: 14 }}>
-    <BalanceCard netPaise={o.netPaise} owedPaise={o.owedToMePaise} owePaise={o.iOwePaise} caption="SPLIT BALANCE" colors={colors} />
+    {tab === 'groups'
+      ? <BalanceCard netPaise={o.groupNetPaise} owedPaise={o.groupOwedToMePaise} owePaise={o.groupIOwePaise} caption="GROUP BALANCE" colors={colors} />
+      : <BalanceCard netPaise={o.netPaise} owedPaise={o.owedToMePaise} owePaise={o.iOwePaise} caption="SPLIT BALANCE" colors={colors} />}
     {pendingExpected.receive + pendingExpected.pay > 0 ? <Pressable onPress={onGoExpected} accessibilityRole="button" style={({ pressed }) => ({ marginTop: 8, padding: 12, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, opacity: pressed ? 0.7 : 1 })}>
       <Text style={{ color: colors.text }}>Expected payments · <Text style={{ color: palette.accentText, fontWeight: '700' }}>{formatPaise(pendingExpected.receive)}</Text> to receive · <Text style={{ color: palette.expenseText, fontWeight: '700' }}>{formatPaise(pendingExpected.pay)}</Text> to pay</Text>
       <Text style={{ color: palette.accentText, fontSize: 12, marginTop: 2 }}>Tracked separately from splits. Tap to open.</Text>
@@ -416,6 +419,14 @@ export function SplitPeople({ tab, scope, colors, refreshKey, onChanged, expecte
                 extra={exp !== 0 ? `${formatPaise(Math.abs(exp))} expected ${exp > 0 ? 'from' : 'to'} them` : undefined} onPress={() => setFriendId(f.contact.id)} /></Reveal>;
             })}
           </Card>
+          {o.removed.length ? <>
+            <Section colors={colors}>REMOVED, STILL WITH A BALANCE</Section>
+            <Card colors={colors}>
+              {o.removed.map((r, i) => <Row key={r.id} label={r.label} caption="removed friend · tap to settle" balancePaise={r.balancePaise} colors={colors} last={i === o.removed.length - 1}
+                onPress={() => setSettle(settleTarget(data, r.id, r.balancePaise))} />)}
+            </Card>
+            <Text style={{ color: colors.muted, fontSize: 12, marginTop: 6 }}>They were deleted while a balance with you was open. Record the payment to clear it.</Text>
+          </> : null}
           <View style={{ marginTop: 14, gap: 10 }}>
             <Button title="Split an expense" onPress={() => onAddSplit(null)} />
             <Button title="Add a friend" kind="ghost" onPress={() => setFriendForm({ edit: null })} />

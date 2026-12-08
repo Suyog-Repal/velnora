@@ -15,6 +15,9 @@ import {
 import { Sheet, readableOn, type Colors } from '../ui/common';
 import { formatMinor } from '../ui/currency';
 import type { CashFlowSummary, LedgerHealth } from '../services/cashFlowService';
+import { accountsTotal, type AccountsTotal } from '../services/accountService';
+import { onAccountDataChanged } from '../services/accountBalanceService';
+import { getServiceDb } from '../services/transactionService';
 import {
   DEFAULT_QUICK_ACCESS, QUICK_ACCESS_LABELS, QUICK_ACCESS_STORAGE_KEY, move, normalizeQuickAccess, reviewCta, serializeQuickAccess,
   setVisible, todaySummaryLine, visibleShortcuts, type QuickAccessId, type QuickAccessItem,
@@ -63,7 +66,27 @@ export function SyncStatus({ offline, colors }: { offline: boolean; colors: Colo
 }
 
 // ------------------------------------------------------------------------------------------------------ Recorded balance
-export const RecordedBalanceCard = memo(function RecordedBalanceCard({ balancePaise, colors, dark }: { balancePaise: number; colors: Colors; dark: boolean }) {
+/** The total of the account balances, re-read after any save (refreshKey) and whenever a balance or a tagged payment changes. */
+export function useAccountsTotal(scope: string | null, refreshKey: unknown): AccountsTotal | null {
+  const [total, setTotal] = useState<AccountsTotal | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => onAccountDataChanged(() => setTick((n) => n + 1)), []);
+  useEffect(() => {
+    let live = true;
+    let db; try { db = getServiceDb(); } catch { return; }
+    accountsTotal(db, scope).then((t) => { if (live) setTotal(t); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [scope, refreshKey, tick]);
+  return total;
+}
+
+/**
+ * The sum of the bank balances in Accounts & balances. Until a balance is entered there is nothing to add up, so the card
+ * shows the ledger figure (income minus expenses recorded in Velnora) and invites the person to add their balances.
+ */
+export const RecordedBalanceCard = memo(function RecordedBalanceCard({ balancePaise, accounts, onOpenAccounts, colors, dark }: {
+  balancePaise: number; accounts: AccountsTotal | null; onOpenAccounts: () => void; colors: Colors; dark: boolean;
+}) {
   const [hidden, setHidden] = useState(false);
   useEffect(() => { AsyncStorage.getItem(HIDE_BALANCE_STORAGE_KEY).then((v) => setHidden(v === '1')).catch(() => undefined); }, []);
   const toggle = () => {
@@ -71,16 +94,24 @@ export const RecordedBalanceCard = memo(function RecordedBalanceCard({ balancePa
     setHidden(next);
     AsyncStorage.setItem(HIDE_BALANCE_STORAGE_KEY, next ? '1' : '0').catch(() => undefined);
   };
-  const explain = () => Alert.alert('Recorded balance',
-    'All income minus all expenses you have recorded in Velnora (added by you, imported, or detected from bank messages). It is not read from your bank, so it can differ from your actual account balance.');
+  const fromAccounts = !!accounts && accounts.counted > 0;
+  const explain = () => Alert.alert('Recorded balance', fromAccounts
+    ? 'The total of the balances in Accounts & balances. Each starts from the balance you entered (or a bank SMS stated) and moves with every payment tagged to that bank since. Velnora never reads your bank, so it can differ from your real balance.'
+    : 'All income minus all expenses you have recorded in Velnora. Add your bank balances in Accounts & balances and this card shows their total instead.');
   // Dark: restrained emerald-charcoal surface. Light: a clean emerald tint. Solid (no gradient layer to mis-size).
   const surface = dark ? '#13271F' : '#EAF6F0';
   const ink = dark ? palette.darkText : palette.ink;
   const sub = dark ? palette.darkMuted : palette.muted;
-  const negative = balancePaise < 0;
-  const amount = hidden ? HIDDEN_AMOUNT : formatMinor(balancePaise);
+  const shownPaise = fromAccounts ? accounts.totalPaise : balancePaise;
+  const negative = shownPaise < 0;
+  const amount = hidden ? HIDDEN_AMOUNT : formatMinor(shownPaise);
+  const missing = fromAccounts ? accounts.accounts - accounts.counted : 0;
+  const caption = fromAccounts
+    ? `Total of ${accounts.counted} bank account${accounts.counted === 1 ? '' : 's'}${missing > 0 ? ` · ${missing} without a balance` : ''}`
+    : 'Based on transactions recorded in Velnora.';
+  const note = fromAccounts ? (accounts.estimated ? 'Estimated from your balances and payments since.' : 'From the balances you entered.') : 'Add your bank balances to see their total.';
   return <View style={[s.balance, { backgroundColor: surface, borderColor: dark ? '#24493C' : '#CDEBDD' }]}
-    accessible accessibilityLabel={`Recorded balance ${hidden ? 'hidden' : amount}. Based on transactions recorded in Velnora. Not a verified bank balance.`}>
+    accessible accessibilityLabel={`Recorded balance ${hidden ? 'hidden' : amount}. ${caption} ${note}`}>
     <View style={s.balanceTop}>
       <Pressable onPress={explain} accessibilityRole="button" accessibilityLabel="What is the recorded balance?" hitSlop={8} style={s.balanceTitle}>
         <Text style={[type.cardTitle, { color: ink }]}>Recorded Balance</Text>
@@ -91,11 +122,13 @@ export const RecordedBalanceCard = memo(function RecordedBalanceCard({ balancePa
       </Pressable>
     </View>
     <Text style={[type.amountHero, { color: negative && !hidden ? palette.expenseText : ink, marginTop: space.sm }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>{amount}</Text>
-    <Text style={[type.caption, { color: sub, marginTop: space.sm }]}>Based on transactions recorded in Velnora.</Text>
-    <View style={[s.disclaimer, { backgroundColor: dark ? 'rgba(0,0,0,0.28)' : 'rgba(255,255,255,0.85)', borderColor: dark ? 'rgba(255,255,255,0.06)' : '#D7EEE3' }]}>
+    <Text style={[type.caption, { color: sub, marginTop: space.sm }]} numberOfLines={1}>{caption}</Text>
+    <Pressable onPress={onOpenAccounts} accessibilityRole="button" accessibilityLabel={`${note} Open Accounts and balances`} hitSlop={6}
+      style={({ pressed }) => [s.disclaimer, { backgroundColor: dark ? 'rgba(0,0,0,0.28)' : 'rgba(255,255,255,0.85)', borderColor: dark ? 'rgba(255,255,255,0.06)' : '#D7EEE3', opacity: pressed ? 0.75 : 1 }]}>
       <Info color={palette.accentText} size={13} strokeWidth={2.2} />
-      <Text style={[type.captionStrong, { color: ink }]}>Not a verified bank balance.</Text>
-    </View>
+      <Text style={[type.captionStrong, { color: ink, flexShrink: 1 }]} numberOfLines={1}>{note}</Text>
+      <ChevronRight color={sub} size={14} strokeWidth={2.2} />
+    </Pressable>
   </View>;
 });
 

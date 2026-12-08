@@ -29,7 +29,7 @@ import { SmsStagingStatusSection } from './src/components/SmsStagingStatusSectio
 import { DEFAULT_SMS_RULE, parseSmsTransaction } from './transactionParser';
 import { type } from './typography';
 import { applyAccent, applyScheme, elevation, isDarkScheme, layout, radius, tint, palette, useAccent, useCurrency, useResolvedScheme, useThemeMode, type ThemeMode } from './theme';
-import { ProfileView } from './src/screens/ProfileView';
+import { ProfileView, profileStats } from './src/screens/ProfileView';
 import { PeopleView } from './src/screens/PeopleView';
 import { findOpenForPerson, outstandingPaise, recordPayment } from './src/services/expectedPaymentService';
 import { PrivacyPage, SettingsPage } from './src/screens/SettingsPages';
@@ -59,7 +59,7 @@ import { API_URL } from './auth';
 import { Chip, Input, Sheet, TypeToggle, currencySymbol, readableOn, themeColors, useOnline } from './src/ui/common';
 import { KeepAlive, notifyNearEnd, useKeyboardHeight, useStableCallback } from './src/ui/perf';
 import { MOTION, PopView, useReduceMotion } from './src/ui/motion';
-import { HomeHeader, MonthlySummary, QuickAccessSection, RecordedBalanceCard, SyncStatus, TodayActivityCard, fabColors } from './src/screens/HomeDashboard';
+import { HomeHeader, MonthlySummary, QuickAccessSection, RecordedBalanceCard, SyncStatus, TodayActivityCard, fabColors, useAccountsTotal } from './src/screens/HomeDashboard';
 import type { QuickAccessId } from './src/services/quickAccess';
 import { EMPTY_CASH_FLOW, EMPTY_LEDGER_HEALTH, getCashFlowSummary, getLedgerHealth, type CashFlowSummary, type LedgerHealth } from './src/services/cashFlowService';
 import { Splash } from './src/ui/Splash';
@@ -764,7 +764,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
     <ScrollView ref={scrollRef} onScroll={(e) => { const n = e.nativeEvent; scrollY.current[tab] = n.contentOffset.y; if (n.contentSize.height - (n.contentOffset.y + n.layoutMeasurement.height) < 1200) notifyNearEnd(); }} scrollEventThrottle={64} keyboardDismissMode="on-drag"
       contentContainerStyle={[styles.content, narrow && { padding: 16 }, { paddingBottom: keyboard ? keyboard + 24 : layout.navHeight + insets.bottom + 54 + 40 }]} keyboardShouldPersistTaps="handled"><View ref={contentRef} collapsable={false}>
       {tab === 'home' ? <HomeHeader greeting={`${greeting}${firstName(shownName) ? `, ${firstName(shownName)}` : ''}`} initial={initialOf(shownName)} photoUri={photoUri} reviewCount={ledgerHealth.needsReviewCount} colors={colors} dark={dark} onProfile={() => navTo('profile')} onSearch={() => navTo('transactions')} onNotifications={() => setShowReview(true)} />
-      : <View style={styles.header}><View><Text style={[styles.overline, { color: palette.accentText }]}>VELNORA</Text><Text style={[styles.title, { color: colors.text }]}>{tab.charAt(0).toUpperCase() + tab.slice(1)}</Text></View><Pressable style={[styles.iconButton, { backgroundColor: colors.card, borderColor: colors.border }]} onPress={() => changeTab('profile')}><Text style={[styles.avatarText, { color: colors.text }]}>{initialOf(shownName)}</Text></Pressable></View>}
+      : <View style={styles.header}><View><Text style={[styles.overline, { color: palette.accentText }]}>VELNORA</Text><Text style={[styles.title, { color: colors.text }]}>{tab.charAt(0).toUpperCase() + tab.slice(1)}</Text></View>{tab !== 'profile' ? <Pressable style={[styles.iconButton, { backgroundColor: colors.card, borderColor: colors.border }]} onPress={() => changeTab('profile')} accessibilityRole="button" accessibilityLabel="Open profile"><Text style={[styles.avatarText, { color: colors.text }]}>{initialOf(shownName)}</Text></Pressable> : null}</View>}
       {!session && <Text style={[styles.caption, { color: colors.muted, marginBottom: 12 }]}>Stored on this device only</Text>}
       {importNotice ? <Text style={styles.noticeText}>{importNotice}</Text> : null}
       {session && verifyProblem ? <SignInCheckNotice colors={colors} busy={verifyBusy} onRetry={() => void retrySignInCheck()} onSignInAgain={() => void signInAgainFromNotice()} /> : null}
@@ -773,7 +773,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
       <Animated.View style={{ opacity: enter.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1] }), transform: [{ translateX: enter.interpolate({ inputRange: [0, 1], outputRange: [slideDir.current * TAB_ENTER.offsetDp, 0] }) }] }}>
       {visited.has('home') && <KeepAlive active={tab === 'home'}><HomeScreen scope={scope} onOpen={setOpenTx} transactions={homeTransactions} cashFlow={cashFlow} health={ledgerHealth} onReview={() => setShowReview(true)} colors={colors} dark={dark} onAddExpense={() => openForm('expense')} onViewAll={() => navTo('transactions')} onAnalytics={() => navTo('analytics')}
         onTransactions={(type) => { navTo('transactions'); setTxPreset(type); }} onQuickAccess={(id) => quickAccess(id)}
-          dataTick={dataTick} onSplitDues={openSplitFriends} onPayables={openPayables} /></KeepAlive>}
+          dataTick={dataTick} onSplitDues={openSplitFriends} onPayables={openPayables} onAccounts={() => setShowAccounts(true)} /></KeepAlive>}
       {visited.has('transactions') && <KeepAlive active={tab === 'transactions'}><TransactionsView scope={scope} key={`${drillCategory ?? 'all'}-${txPreset}`} transactions={transactions} categories={catViews} colors={colors} loading={txLoading} online={online} onOpen={setOpenTx} onAdd={() => openForm('expense')} initialCategory={drillCategory} initialType={txPreset} /></KeepAlive>}
       {visited.has('analytics') && <KeepAlive active={tab === 'analytics'}><AnalyticsView key={analyticsPreset} scope={scope} colors={colors} refreshKey={dataTick} initialSection={analyticsPreset} onDrill={(c) => { setDrillCategory(c); changeTab('transactions'); }} /></KeepAlive>}
       {visited.has('budgets') && <KeepAlive active={tab === 'budgets'}><BudgetsView scope={scope} categories={catViews} colors={colors} refreshKey={dataTick} /></KeepAlive>}
@@ -853,7 +853,10 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
   </Sheet>
   <TransactionSheet key={openTx?.id ?? 'none'} tx={openTx} initialMode={openTxMode} session={session} categories={catViews} colors={colors} onClose={() => setOpenTx(null)} onChanged={() => void reloadData()} />
   <SettingsPage visible={showSettings} onClose={() => setShowSettings(false)} colors={colors} mode={mode} setMode={setMode} accent={accent} setAccent={setAccent} scope={scope} currency={currency} setCurrency={setCurrency}
-    name={shownName} onSaveName={saveName} photoUri={photoUri} onPhotoChange={setPhotoUri} />
+    name={shownName} onSaveName={saveName} photoUri={photoUri} onPhotoChange={setPhotoUri}
+    sync={{ signedIn: !!session, online, ...profileStats(transactions) }}
+    onSyncNow={async () => { if (!session) return; await syncPendingTransactions(session); await reloadData(); }}
+    onSignIn={() => { setShowSettings(false); openAuth('signin'); }} />
   <PrivacyPage visible={showPrivacy && !!session} onClose={() => setShowPrivacy(false)} colors={colors}
     deleteSection={session ? <LocalDataSection userId={session.user.id} colors={colors} onDeleted={() => { setTransactions([]); setSmsStatusTick((n) => n + 1); }} /> : null}
     smsSection={session ? <SmsStagingStatusSection userId={session.user.id} colors={colors} refreshKey={smsStatusTick} /> : null} />
@@ -862,7 +865,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
   </SafeAreaView>;
 }
 
-function HomeScreen({ scope, onOpen, transactions, cashFlow, health, onReview, colors, dark, onAddExpense, onViewAll, onAnalytics, onTransactions, onQuickAccess, dataTick, onSplitDues, onPayables }: { dataTick: number; onSplitDues: () => void; onPayables: (itemId?: string) => void;scope: string | null; onOpen: (tx: TransactionEntity) => void; transactions: Transaction[]; cashFlow: CashFlowSummary; health: LedgerHealth; onReview: () => void; colors: Colors; dark: boolean; onAddExpense: () => void; onViewAll: () => void; onAnalytics: () => void; onTransactions: (type: 'all' | 'income' | 'expense') => void; onQuickAccess: (id: QuickAccessId) => void }) {
+function HomeScreen({ scope, onOpen, transactions, cashFlow, health, onReview, colors, dark, onAddExpense, onViewAll, onAnalytics, onTransactions, onQuickAccess, dataTick, onSplitDues, onPayables, onAccounts }: { dataTick: number; onSplitDues: () => void; onPayables: (itemId?: string) => void; onAccounts: () => void;scope: string | null; onOpen: (tx: TransactionEntity) => void; transactions: Transaction[]; cashFlow: CashFlowSummary; health: LedgerHealth; onReview: () => void; colors: Colors; dark: boolean; onAddExpense: () => void; onViewAll: () => void; onAnalytics: () => void; onTransactions: (type: 'all' | 'income' | 'expense') => void; onQuickAccess: (id: QuickAccessId) => void }) {
   // Stable callbacks: the memoised sections below then skip re-rendering when Home is shown again (fast tab switches).
   const onIncome = useStableCallback(() => onTransactions('income'));
   const onExpenses = useStableCallback(() => onTransactions('expense'));
@@ -874,20 +877,17 @@ function HomeScreen({ scope, onOpen, transactions, cashFlow, health, onReview, c
   const payableDues = usePayables(scope, dataTick);
   const onSeePayables = useStableCallback(() => onPayables());
   const onOpenPayable = useStableCallback((id: string) => onPayables(id));
-  const byId = useMemo(() => new Map(transactions.map((t) => [t.id, t])), [transactions]);
-  const renderTransaction = useCallback((id: string) => {
-    const item = byId.get(id);
-    return item ? <Pressable onPress={() => onOpen(item)} accessibilityRole="button"><TransactionRow item={item} colors={colors} /></Pressable> : null;
-  }, [byId, colors, onOpen]);
+  const accounts = useAccountsTotal(scope, dataTick);
+  const onAccountsStable = useStableCallback(onAccounts);
   return <>
-    <RecordedBalanceCard balancePaise={cashFlow.balancePaise} colors={colors} dark={dark} />
+    <RecordedBalanceCard balancePaise={cashFlow.balancePaise} accounts={accounts} onOpenAccounts={onAccountsStable} colors={colors} dark={dark} />
     <MonthlySummary cashFlow={cashFlow} colors={colors} onIncome={onIncome} onExpenses={onExpenses} owedBackPaise={dues.totals.owed} onOwedBack={onSplitDues} onInvestments={onInvestments} />
     <QuickAccessSection colors={colors} onAction={onQuickAccessStable} />
     <SplitDuesCard dues={dues} colors={colors} onOpen={onSplitDues} />
     <YoullPayCard card={payableDues} colors={colors} onSeeAll={onSeePayables} onOpen={onOpenPayable} />
     <TodayActivityCard health={health} colors={colors} dark={dark} onReview={onReviewStable} onOpenList={onOpenList} />
     <SectionHeader title="Spending overview" action="Analytics" onPress={onAnalytics} colors={colors} />
-    <SpendingOverview scope={scope} refreshKey={transactions} colors={colors} transactions={transactions} renderTransaction={renderTransaction} />
+    <SpendingOverview scope={scope} refreshKey={transactions} colors={colors} />
     <SectionHeader title="Recent transactions" action="See all" onPress={onViewAll} colors={colors} />
     {transactions.length ? <View style={[styles.listCard, { backgroundColor: colors.card, borderColor: colors.border }]}>{transactions.slice(0, 5).map((item, i, arr) => <Pressable key={item.id} onPress={() => onOpen(item)} accessibilityRole="button" android_ripple={{ color: tint(palette.emerald, 0.1) }}><TransactionRow item={item} colors={colors} last={i === arr.length - 1} /></Pressable>)}</View> : <EmptyState colors={colors} onAdd={onAddExpense} />}
   </>;

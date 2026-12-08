@@ -71,6 +71,31 @@ export async function listAccounts(db: IDatabase, scope: Scope, now = new Date()
   return out;
 }
 
+/** The Home "Recorded balance": the sum of every active account's current balance. */
+export interface AccountsTotal {
+  totalPaise: number;
+  /** Accounts whose balance is in the total (a balance is known and trusted). */
+  counted: number;
+  /** Active accounts, with or without a balance. */
+  accounts: number;
+  /** True when any counted balance was moved by payments since it was stated (so the total is an estimate). */
+  estimated: boolean;
+}
+
+/**
+ * Adds up the current balances of the active (not archived, not merged) accounts. An account with no balance, or with
+ * one Velnora could not verify, is left out and not counted, so the figure never pretends to know more than it does.
+ */
+export async function accountsTotal(db: IDatabase, scope: Scope, now = new Date()): Promise<AccountsTotal> {
+  const list = await listAccounts(db, scope, now);
+  let totalPaise = 0; let counted = 0; let estimated = false;
+  for (const a of list) {
+    if (!a.balance || !a.balance.reliable) continue;
+    totalPaise += a.balance.amount_paise; counted += 1; estimated = estimated || a.balance.estimated;
+  }
+  return { totalPaise, counted, accounts: list.length, estimated };
+}
+
 const MAX_LABEL = 40;
 
 /**

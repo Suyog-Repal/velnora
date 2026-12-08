@@ -17,10 +17,12 @@ export async function settleWithFriend(
   db: IDatabase, scope: Scope, friendId: string, direction: 'they_pay' | 'i_pay', amountPaise: number, opts: { date?: string; note?: string | null } = {},
 ): Promise<Settlement[]> {
   if (!Number.isInteger(amountPaise) || amountPaise <= 0) throw new SplitError('Enter an amount greater than zero.');
-  if (!(await getContact(db, scope, friendId))) throw new SplitError('That person was not found.');
   const date = opts.date ?? new Date().toISOString();
   if (Number.isNaN(new Date(date).getTime())) throw new SplitError('Enter a valid date.');
   const [groups, ledger] = await Promise.all([listGroups(db, scope, { includeArchived: true }), loadLedger(db, scope)]);
+  // A friend, or someone removed who is still in the ledger (so their left-over balance can be cleared).
+  const inLedger = ledger.expenses.some((e) => e.rows.some((r) => r.party === friendId)) || ledger.settlements.some((s) => s.from === friendId || s.to === friendId);
+  if (friendId === SELF || (!inLedger && !(await getContact(db, scope, friendId)))) throw new SplitError('That person was not found.');
   const parts = allocateFriendPayment(buildFriendDetail(friendId, groups, ledger).scopes, direction, amountPaise);
   const from = direction === 'they_pay' ? friendId : SELF; const to = direction === 'they_pay' ? SELF : friendId;
   const t = new Date().toISOString();

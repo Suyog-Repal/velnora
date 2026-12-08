@@ -1,7 +1,7 @@
 /**
- * Two views of spending, each consistent with itself:
- *   own share (v_spend): Analytics, Budgets, daily/monthly series, monthly report: a split bill counts only my part;
- *   cash (transactions): Home income/expenses/Today, Profile, recorded balance: the full amount that left the account.
+ * One figure for spending everywhere: my own share (v_spend). Home expenses and Today, Profile, Analytics, Budgets, the
+ * daily/monthly series and the monthly report all count only my part of a split bill (and my share of one a friend paid).
+ * The recorded balance stays cash: the full amount that left the account.
  * Settlements must never move any of them.
  */
 import assert from 'node:assert/strict';
@@ -60,17 +60,15 @@ const breakdown = await categoryBreakdown(db, null, monthRange(month));
 assert.equal(breakdown.totalPaise, EXPECT_SPEND);
 assert.deepEqual(Object.fromEntries(breakdown.slices.map((s) => [s.category, s.totalPaise])), { 'Food & Dining': 40000, Groceries: 30000, Travel: 25000 });
 
-const CASH_SPEND = 120000 + 30000; // the full Rs 1200 dinner and the Rs 300 groceries left the account; the friend-paid trip never did
 const cash = await getCashFlowSummary(db, null, now);
-assert.equal(cash.monthExpensePaise, CASH_SPEND, 'Home monthly expenses = money that actually left the account');
+assert.equal(cash.monthExpensePaise, EXPECT_SPEND, 'Home monthly expenses = my share, the same as Analytics');
 assert.equal(cash.monthIncomePaise, 500000);
 assert.equal(cash.balancePaise, 500000 - 120000 - 30000, 'cash balance is money that actually left the bank: the full Rs 1200, not the share');
 const health = await getLedgerHealth(db, null, now);
-assert.equal(health.todayExpensePaise, CASH_SPEND, 'Home Today Out is cash too: the full bill, not my share');
+assert.equal(health.todayExpensePaise, EXPECT_SPEND, 'Home Today Out is my share too');
 assert.equal((await getLedgerHealth(db, null, new Date(2026, 5, 16, 9, 0, 0))).todayExpensePaise, 0, 'and only that day counts as today');
-assert.deepEqual(profileCashFigures(cash, health), { spentPaise: CASH_SPEND, transactionCount: 3 }, 'Profile shows Home\'s spending and the transaction total');
-assert.ok(cash.monthExpensePaise > EXPECT_SPEND, 'cash is larger than my share while friends owe me');
-assert.equal(cash.monthExpensePaise - EXPECT_SPEND, 120000 - 40000 - 25000, 'the gap is what friends owe back, less the trip share a friend paid');
+assert.deepEqual(profileCashFigures(cash, health), { spentPaise: EXPECT_SPEND, transactionCount: 3 }, 'Profile shows Home\'s spending and the transaction total');
+assert.equal(cash.netPaise, 500000 - EXPECT_SPEND, 'net this month uses the same spending');
 
 const points = await loadPoints(db, null, month, month);
 const daily = buildDaily(points, month);
@@ -82,14 +80,14 @@ assert.deepEqual(verifyReport(report), [], 'report is internally consistent');
 assert.ok((await listReportMonths(db, null)).includes(month));
 
 // every screen shows the same number
-assert.equal(breakdown.totalPaise, EXPECT_SPEND); assert.equal(EXPECT_SPEND, report.summary.expensePaise);
+assert.equal(breakdown.totalPaise, EXPECT_SPEND); assert.equal(EXPECT_SPEND, report.summary.expensePaise); assert.equal(cash.monthExpensePaise, breakdown.totalPaise, 'Home equals Analytics');
 assert.equal(report.summary.expensePaise, await spentPaise(db, null, month, null));
 
 // settlements move nobody's spending
 await recordSettlement(db, null, { from: a.id, to: SELF, amountPaise: 20000 });
 await recordSettlement(db, null, { from: SELF, to: a.id, amountPaise: 5000 });
 assert.equal(await spentPaise(db, null, month, null), EXPECT_SPEND);
-assert.equal((await getCashFlowSummary(db, null, now)).monthExpensePaise, CASH_SPEND);
+assert.equal((await getCashFlowSummary(db, null, now)).monthExpensePaise, EXPECT_SPEND);
 assert.equal((await buildMonthlyReport(db, null, month, now)).summary.expensePaise, EXPECT_SPEND);
 assert.equal((await getCashFlowSummary(db, null, now)).balancePaise, cash.balancePaise, 'settlements are not income or expense');
 
@@ -122,7 +120,7 @@ assert.equal(await spentPaise(db, null, month, 'Food & Dining'), 120000);
   await big.runAsync(`UPDATE transactions SET user_id = 'someone-else' WHERE id = ?`, theirs);
 
   const TRUE_COUNT = MANY + 2; // the split bill and last month's row; not the deleted one or the other account's
-  const TRUE_SPEND = MANY * 1000 + 90000;
+  const TRUE_SPEND = MANY * 1000 + 45000; // my half of the split bill
   assert.equal((await new TransactionRepository(big).getAll({ userId: null })).length, 500, 'the cap really is in play');
   const home = await getCashFlowSummary(big, null, now);
   const homeHealth = await getLedgerHealth(big, null, now);
@@ -131,7 +129,7 @@ assert.equal(await spentPaise(db, null, month, 'Food & Dining'), 120000);
   assert.equal(profile.spentPaise, home.monthExpensePaise, 'Profile spending equals Home');
   assert.equal(profile.transactionCount, homeHealth.totalCount, 'Profile count equals Home');
   assert.equal(profile.transactionCount, TRUE_COUNT);
-  assert.equal(await spentPaise(big, null, month, null), TRUE_SPEND - 45000, 'budgets still count only my share of the split');
+  assert.equal(await spentPaise(big, null, month, null), TRUE_SPEND, 'budgets show the same figure');
 }
 
 console.log('split spending tests passed');

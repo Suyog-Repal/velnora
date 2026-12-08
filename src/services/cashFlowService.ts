@@ -1,13 +1,13 @@
 import type { IDatabase } from '../db/types.ts';
 import type { Scope } from './categoryService.ts';
 import { currentMonth, monthRange } from './budgetService.ts';
-import { SQL_COUNTS_AS_EXPENSE, SQL_COUNTS_AS_INCOME, SQL_COUNTS_AS_REFUND, SQL_IS_INVESTMENT_FLOW } from './ledgerRules.ts';
+import { SPEND_VIEW, SQL_COUNTS_AS_EXPENSE, SQL_COUNTS_AS_INCOME, SQL_COUNTS_AS_REFUND, SQL_IS_INVESTMENT_FLOW } from './ledgerRules.ts';
 
 /** Home-screen money summary, all in exact integer paise. */
 export interface CashFlowSummary {
   /** Income dated in the current calendar month. */
   monthIncomePaise: number;
-  /** Expenses dated in the current calendar month. */
+  /** My spending dated in the current calendar month: my share of split bills (the same figure as Analytics and Budgets). */
   monthExpensePaise: number;
   /** monthIncome - monthExpense; negative when spending exceeds income. */
   netPaise: number;
@@ -58,12 +58,12 @@ export async function getLedgerHealth(db: IDatabase, scope: Scope, now: Date = n
      FROM transactions WHERE deleted_at IS NULL AND ${scopeSql}`,
     dayStart, dayEnd, dayStart, dayEnd, scope, scope,
   );
-  // Home is the cash view: money that actually left the account (the full bill, even when part of it is owed back by friends).
+  // Spending is my share (v_spend), the same figure Analytics, Budgets and the Spending overview show (the person's choice, 2026-12-08).
   const spend = await db.getFirstAsync<Record<string, number | null>>(
     `SELECT
        SUM(CASE WHEN transaction_date >= ? AND transaction_date < ? THEN ${PAISE} ELSE 0 END) AS expense,
        SUM(CASE WHEN verification_status IN ('detected', 'needs_review') AND transaction_date >= ? AND transaction_date < ? THEN ${PAISE} ELSE 0 END) AS unverified
-     FROM transactions WHERE ${SQL_COUNTS_AS_EXPENSE} AND deleted_at IS NULL AND ${scopeSql}`,
+     FROM ${SPEND_VIEW} WHERE ${SQL_COUNTS_AS_EXPENSE} AND deleted_at IS NULL AND ${scopeSql}`,
     dayStart, dayEnd, start, end, scope, scope,
   );
   const income = Number(row?.income ?? 0); const expense = Number(spend?.expense ?? 0); const refund = Number(row?.refund ?? 0);
@@ -95,9 +95,10 @@ export async function getCashFlowSummary(db: IDatabase, scope: Scope, now: Date 
      WHERE deleted_at IS NULL AND ${scopeSql}`,
     start, end, start, end, start, end, start, end, scope, scope,
   );
-  // This month's spending is cash too: the full transaction amounts, the same as Profile and the recorded balance.
+  // This month's spending is my share, so Home, Profile, Analytics, Budgets and the report all show one number.
+  // The recorded balance above stays cash: the full bill really left the bank.
   const spend = await db.getFirstAsync<{ expense: number | null }>(
-    `SELECT SUM(${PAISE}) AS expense FROM transactions
+    `SELECT SUM(${PAISE}) AS expense FROM ${SPEND_VIEW}
      WHERE ${SQL_COUNTS_AS_EXPENSE} AND deleted_at IS NULL AND ${scopeSql} AND transaction_date >= ? AND transaction_date < ?`,
     scope, scope, start, end,
   );

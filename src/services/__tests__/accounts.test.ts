@@ -16,7 +16,7 @@ import {
   DEFAULT_STALE_HOURS, balanceFreshness, balanceHistory, balanceStatus, captureSmsBalance, deleteManualBalance, getStaleHours, latestBalance,
   parseBalanceInput, recordBalance, relativeAge, smsBalanceCandidate,
 } from '../accountBalanceService.ts';
-import { accountLabel, createAccount, listAccounts, mergeAccounts, recordAccountEvidence, setAccountArchived, updateAccount } from '../accountService.ts';
+import { accountLabel, accountsTotal, createAccount, listAccounts, mergeAccounts, recordAccountEvidence, setAccountArchived, updateAccount } from '../accountService.ts';
 import { deleteUserLocalData } from '../localDataService.ts';
 import { setTransactionServiceAdapter } from '../transactionService.ts';
 import { processIncomingSms } from '../smsIntegrationService.ts';
@@ -240,6 +240,29 @@ await test('archiving hides an account from lists but keeps its balances; restor
   await assert.rejects(createAccount(db, null, { bankKey: 'axis', last4: '1111' }), /archived/);
   await setAccountArchived(db, null, id, false);
   assert.equal((await listAccounts(db, null, NOW)).length, 1);
+});
+
+await test('the recorded balance is the sum of the active accounts that have a trusted balance', async () => {
+  const db = await fresh();
+  assert.deepEqual(await accountsTotal(db, null, NOW), { totalPaise: 0, counted: 0, accounts: 0, estimated: false }, 'no accounts: nothing counted');
+  const sbi = await createAccount(db, null, { bankKey: 'sbi', last4: '1111' });
+  const bob = await createAccount(db, null, { bankKey: 'bob', last4: '2222' });
+  const axis = await createAccount(db, null, { bankKey: 'axis', last4: '3333' });
+  const icici = await createAccount(db, null, { bankKey: 'icici', last4: '4444' });
+  await createAccount(db, null, { bankKey: 'hdfc', last4: '5555' }); // no balance yet
+  await recordBalance(db, null, sbi, 61617, { now: NOW });
+  await recordBalance(db, null, bob, 5927, { now: NOW });
+  await recordBalance(db, null, axis, 99999, { now: NOW, reliable: false }); // could not be verified: left out
+  await recordBalance(db, null, icici, 70000, { now: NOW });
+  await setAccountArchived(db, null, icici, true); // archived: left out
+  assert.deepEqual(await accountsTotal(db, null, NOW), { totalPaise: 61617 + 5927, counted: 2, accounts: 4, estimated: false });
+  // a payment tagged to SBI after its stated balance moves the total with it
+  await db.runAsync(`INSERT INTO transactions (id, user_id, amount, amount_paise, direction, counterparty, category, description, transaction_date, source, sync_status, bank_name, account_last4, created_at, updated_at)
+    VALUES ('p1', NULL, 100, 10000, 'expense', 'Shop', 'Shopping', '', ?, 'manual', 'synced', 'SBI', '1111', ?, ?)`, new Date(NOW.getTime() + 1000).toISOString(), NOW.toISOString(), NOW.toISOString());
+  const later = new Date(NOW.getTime() + 60_000);
+  const total = await accountsTotal(db, null, later);
+  assert.equal(total.totalPaise, 61617 + 5927 - 10000);
+  assert.equal(total.estimated, true);
 });
 
 await test('merging moves balance history to the surviving account', async () => {

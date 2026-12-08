@@ -153,10 +153,15 @@ export async function getSimplifyPreview(db: IDatabase, scope: Scope, groupId: s
   return previewSimplify(inScope(l.expenses, groupId), inScope(l.settlements, groupId));
 }
 
+/**
+ * Open when the person's overall position is not zero, OR when they still owe me / I owe them. The second check matters:
+ * someone can net to zero overall (they owe one friend what I owe them) and still have a balance with me; deleting them
+ * then would hide that balance from every list while it still counts in the totals.
+ */
 async function partyHasOpenBalance(db: IDatabase, scope: Scope, party: string, groupId?: string): Promise<boolean> {
   const l = await loadLedger(db, scope);
-  const nets = netBalances(groupId ? inScope(l.expenses, groupId) : l.expenses, groupId ? inScope(l.settlements, groupId) : l.settlements);
-  return (nets.get(party) ?? 0) !== 0;
+  const exp = groupId ? inScope(l.expenses, groupId) : l.expenses; const st = groupId ? inScope(l.settlements, groupId) : l.settlements;
+  return (netBalances(exp, st).get(party) ?? 0) !== 0 || (balancesWithMe(pairwiseDebts(exp, st)).get(party) ?? 0) !== 0;
 }
 
 /** Blocked while the person is owed or owes anything (never silently lose a debt). Otherwise removed from groups and hidden. */

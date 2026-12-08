@@ -3,7 +3,7 @@ import { Alert, Image, Modal, Pressable, ScrollView, Share, Text, View } from 'r
 import Constants from 'expo-constants';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { palette } from '../../theme';
-import { Bell, Camera, Check, Clock, FileText, UserRound, X } from '../../icons';
+import { Bell, Camera, Check, Clock, FileText, RefreshCw, UserRound, WifiOff, X } from '../../icons';
 import { NameSheet } from '../components/NameSheet';
 import { pickProfilePhoto, removeProfilePhoto } from '../services/profilePhoto';
 import { showToast } from '../ui/Toast';
@@ -135,16 +135,64 @@ function ProfileSettings({ colors, name, onSaveName, photoUri, onPhotoChange }: 
   </>;
 }
 
-/** Full-screen Settings page: Profile, Appearance, Automatic capture, Notifications, General. */
-export function SettingsPage({ visible, onClose, colors, mode, setMode, accent, setAccent, scope, currency, setCurrency, name, onSaveName, photoUri, onPhotoChange }: {
+/** What the Sync & data section needs: whether there is an account to sync to, the connection, and what is still to upload. */
+export interface SyncInfo { signedIn: boolean; online: boolean; pending: number; failed: number }
+
+/** One line for the sync state, and the detail under it. The same wording the Profile card used to show. */
+export function syncStatusText(s: SyncInfo): { headline: string; detail: string; tone: 'ok' | 'waiting' | 'off' } {
+  if (!s.signedIn) return { headline: 'Stored on this device only', detail: 'Sign in or create an account to back up and sync.', tone: 'off' };
+  if (!s.online) return { headline: 'Offline', detail: s.pending > 0 ? `${s.pending} waiting to sync. Sync resumes when you reconnect.` : 'Working from data on this phone. Sync resumes when you reconnect.', tone: 'off' };
+  if (s.pending === 0) return { headline: 'All synced', detail: 'Everything on this phone is backed up to your account.', tone: 'ok' };
+  return {
+    headline: `${s.pending} waiting to sync`,
+    detail: s.failed > 0 ? `${s.failed} rejected by the server. To report it, use Copy diagnostics in Privacy & data.` : 'They upload automatically when Velnora syncs.',
+    tone: 'waiting',
+  };
+}
+
+function SyncSettings({ colors, sync, onSyncNow, onSignIn }: { colors: Colors; sync: SyncInfo; onSyncNow: () => Promise<void>; onSignIn: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const status = syncStatusText(sync);
+  const dot = status.tone === 'ok' ? '#22A06B' : status.tone === 'waiting' ? '#E8B95F' : colors.muted;
+  const canSync = sync.signedIn && sync.online;
+  const runSync = () => {
+    if (busy) return;
+    setBusy(true);
+    void onSyncNow().then(() => showToast('Sync finished.', 'success', 'sync-now')).catch(() => showToast('Could not sync right now. Try again later.', 'warning', 'sync-now')).finally(() => setBusy(false));
+  };
+  return <Group title="Sync & data" colors={colors}>
+    <View accessible accessibilityLabel={`Sync status: ${status.headline}. ${status.detail}`}
+      style={{ flexDirection: 'row', alignItems: 'center', minHeight: 64, paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+      <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: `${palette.emerald}1F`, alignItems: 'center', justifyContent: 'center' }}>
+        {sync.signedIn && !sync.online ? <WifiOff size={18} color={palette.emerald} /> : <RefreshCw size={18} color={palette.emerald} />}
+      </View>
+      <View style={{ flex: 1, marginLeft: 12 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: dot }} />
+          <Text style={{ color: colors.text, fontWeight: '700', fontSize: 15, flexShrink: 1 }}>{status.headline}</Text>
+        </View>
+        <Text style={{ color: colors.muted, fontSize: 12, marginTop: 3 }}>{status.detail}</Text>
+      </View>
+    </View>
+    {sync.signedIn
+      ? <ActionRow icon={<RefreshCw size={18} color={palette.emerald} />} title={busy ? 'Syncing…' : 'Sync now'} subtitle={canSync ? 'Upload changes and fetch the latest from your account' : 'Available when you are online'}
+        action={busy ? undefined : 'Sync'} onPress={() => { if (canSync) runSync(); }} last colors={colors} />
+      : <ActionRow icon={<UserRound size={18} color={palette.emerald} />} title="Back up your data" subtitle="Create a free account or sign in" action="Sign in" onPress={onSignIn} last colors={colors} />}
+  </Group>;
+}
+
+/** Full-screen Settings page: Profile, Sync & data, Appearance, Automatic capture, Notifications, General. */
+export function SettingsPage({ visible, onClose, colors, mode, setMode, accent, setAccent, scope, currency, setCurrency, name, onSaveName, photoUri, onPhotoChange, sync, onSyncNow, onSignIn }: {
   visible: boolean; onClose: () => void; colors: Colors; mode: ThemeMode; setMode: (m: ThemeMode) => void; accent: AccentId; setAccent: (a: AccentId) => void;
   /** Signed-in user id, or null for guest data (scopes the review-reminder pass). */
   scope: string | null; currency: string; setCurrency: (c: string) => void;
   name: string | null; onSaveName: (name: string) => Promise<void>; photoUri: string | null; onPhotoChange: (uri: string | null) => void;
+  sync: SyncInfo; onSyncNow: () => Promise<void>; onSignIn: () => void;
 }) {
   const [showCurrency, setShowCurrency] = useState(false);
   return <FullPage visible={visible} onClose={onClose} colors={colors} title="Settings" closeLabel="Close settings">
     <Reveal index={0}><ProfileSettings colors={colors} name={name} onSaveName={onSaveName} photoUri={photoUri} onPhotoChange={onPhotoChange} /></Reveal>
+    <Reveal index={0}><SyncSettings colors={colors} sync={sync} onSyncNow={onSyncNow} onSignIn={onSignIn} /></Reveal>
     <SettingsContent colors={colors} mode={mode} setMode={setMode} accent={accent} setAccent={setAccent} scope={scope} currency={currency} openCurrency={() => setShowCurrency(true)} />
     <CurrencySheet visible={showCurrency} onClose={() => setShowCurrency(false)} colors={colors} code={currency} setCode={setCurrency} />
   </FullPage>;

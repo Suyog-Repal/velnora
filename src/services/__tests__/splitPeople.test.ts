@@ -178,4 +178,36 @@ await test('two friends with one name are two rows, labelled so they can be told
   assert.equal(after.overview.labels.get(r2.id), 'Rohan (…0002)', 'still resolvable for history');
 });
 
+await test('a removed person who still has a balance with me is listed, and can be settled to zero', async (db) => {
+  const a = await createContact(db, null, { name: 'Asha' }); const b = await createContact(db, null, { name: 'Bala' });
+  // Bala paid Rs 232 for Asha and me (116 each): I owe Bala 116, Asha owes Bala 116.
+  await createSplitExpense(db, null, eq({ totalPaise: 23200, participants: [{ party: SELF }, { party: a.id }], payers: [{ party: b.id, paidPaise: 23200 }] }));
+  // Asha pays me 116 instead of paying Bala: now I owe Asha 116 and I still owe Bala 116.
+  await recordSettlement(db, null, { from: a.id, to: SELF, amountPaise: 11600 });
+  // Asha's overall position is zero (she owes Bala 116, I owe her 116), yet she has a balance with me: deleting is refused.
+  await rejectsSplit(deleteContact(db, null, a.id), /unsettled/);
+  // A row deleted before this check existed: simulate it directly.
+  await db.runAsync('UPDATE contacts SET deleted_at = ? WHERE id = ?', new Date().toISOString(), a.id);
+  const { overview } = await loadOverview(db, null);
+  assert.deepEqual(overview.friends.map((f) => f.label), ['Bala']);
+  assert.deepEqual(overview.removed.map((r) => [r.label, r.balancePaise]), [['Asha', -11600]], 'the hidden balance is shown, with the name kept');
+  const shown = [...overview.friends.map((f) => f.balancePaise), ...overview.removed.map((r) => r.balancePaise)];
+  assert.equal(shown.reduce((s, v) => s + v, 0), overview.netPaise, 'the headline equals the rows on screen');
+  // Settling the removed person clears it.
+  await settleWithFriend(db, null, a.id, 'i_pay', 11600);
+  const after = (await loadOverview(db, null)).overview;
+  assert.deepEqual(after.removed, []);
+  assert.equal(after.netPaise, -11600, 'only what I owe Bala is left');
+});
+
+await test('the Groups headline is the sum of the groups only', async (db) => {
+  const { a } = await world(db);
+  const { overview } = await loadOverview(db, null);
+  // Goa trip: owed 300 + 300 + 300, I owe Bala 266.67, so the group nets 633.33 to me; the Rs 250 I owe Asha is outside groups.
+  assert.equal(overview.groupNetPaise, 90000 - 26667);
+  assert.equal(overview.netPaise, overview.groupNetPaise - 25000);
+  await settleWithFriend(db, null, a.id, 'i_pay', 25000);
+  assert.equal((await loadOverview(db, null)).overview.groupNetPaise, 90000 - 26667, 'settling outside groups leaves the groups alone');
+});
+
 console.log(`${passed} passed`);
