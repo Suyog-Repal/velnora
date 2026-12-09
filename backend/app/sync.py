@@ -37,6 +37,15 @@ CLOCK_SKEW_TOLERANCE = timedelta(seconds=60)
 E164_RE = re.compile(r"\+[1-9]\d{7,14}")
 
 
+# Older Android installations use these local IDs for built-in categories.
+LEGACY_LOCAL_CATEGORY_IDS = frozenset({
+    "cat-business", "cat-education", "cat-entertainment", "cat-food",
+    "cat-freelance", "cat-groceries", "cat-health", "cat-investment",
+    "cat-other-exp", "cat-other-inc", "cat-personal-care", "cat-rent",
+    "cat-salary", "cat-shopping", "cat-transport", "cat-travel", "cat-utilities",
+})
+
+
 LEDGER_FIELDS = ("capture_source", "account_last4", "bank_name", "payment_app", "possible_duplicate_of", "confidence")
 
 
@@ -185,6 +194,14 @@ class SyncItemPayload(BaseModel):
     status: Optional[str] = Field(default=None, max_length=12)
     settled_at: Optional[datetime] = None
     payments: Optional[list] = None
+
+    @field_validator("category_id", mode="before")
+    @classmethod
+    def _normalize_local_category_id(cls, value: Any) -> Any:
+        # The separate category name still syncs. Local IDs cannot be server foreign keys.
+        if isinstance(value, str) and value in LEGACY_LOCAL_CATEGORY_IDS:
+            return None
+        return value
 
     @field_validator("merchant_phone")
     @classmethod
