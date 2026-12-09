@@ -25,9 +25,9 @@ import { PlanTxnSection, TxnFormSheet, type TxnTarget } from './InvestmentTxnUi'
 import { showToast } from '../ui/Toast';
 import { InsightsView } from './InsightsView';
 import { InvestCalendar } from './InvestCalendar';
-import { loadInvestData, type InvestData } from './analytics';
+import { calendarMonth, loadInvestData, monthPeriod, monthlySeries, type InvestData } from './analytics';
 import { onInvestmentTxnsChanged, reconcileLinkedEntries, summarizeTxns } from './txnService';
-import { formatDisplayDate, formatDisplayTime, localYmd, type Ymd } from '../services/dateUtils';
+import { formatDisplayDate, formatDisplayTime, localYmd, parseYmd, type Ymd } from '../services/dateUtils';
 import { parseMoneyToPaise, paiseToInput } from '../services/splitDraft';
 import { describeSchedule, relativeDayLabel, WEEKDAY_NAMES } from './schedule';
 import {
@@ -85,7 +85,6 @@ export function InvestmentsPage({ visible, scope, colors, onClose, onOpenAccount
   const current = (views ?? []).filter((v) => v.state !== 'archived');
   const archived = (views ?? []).filter((v) => v.state === 'archived');
   const active = current.filter((v) => v.state === 'active');
-  const upcoming = active.filter((v) => v.next).sort((a, b) => a.next!.at.getTime() - b.next!.at.getTime())[0];
   const opened = (views ?? []).find((v) => v.plan.id === openId) ?? null;
   const today = localYmd(new Date());
   const money = moneyFormatFor(activeCurrency());
@@ -100,39 +99,36 @@ export function InvestmentsPage({ visible, scope, colors, onClose, onOpenAccount
     </View>
     : views === null ? <ActivityIndicator color={palette.emerald} style={{ marginTop: 40 }} />
     : <>
-      <Text style={{ color: colors.muted, ...type.caption, marginBottom: space.md }}>Your recurring investments, kept on this device only. Velnora never moves money or connects to your bank or platform.</Text>
-
-      {current.length ? <View style={{ borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, padding: space.lg, marginBottom: space.lg }}>
-        <Text style={{ color: colors.muted, ...type.label }}>{active.length} ACTIVE PLAN{active.length === 1 ? '' : 'S'}</Text>
-        {upcoming ? <>
-          <Text style={{ color: colors.text, ...type.heading, marginTop: 6 }}>{formatPaise(upcoming.plan.amount_paise)} · {upcoming.plan.name}</Text>
-          <Text style={{ color: colors.muted, ...type.caption, marginTop: 2 }}>Next: {relativeDayLabel(upcoming.next!.date, today)} · {formatDisplayTime(upcoming.plan.reminder_time)}</Text>
-          <View style={{ marginTop: 4 }}><BalanceLineText line={lineFor(upcoming)} colors={colors} /></View>
-        </> : <Text style={{ color: colors.muted, ...type.caption, marginTop: 6 }}>Nothing scheduled right now.</Text>}
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: space.md, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: space.sm }}>
-          <Figure label="CONTRIBUTED" value={formatPaise(totals.contributedPaise)} sub={totals.pendingCount ? `${formatPaise(totals.pendingPaise)} pending` : `${totals.contributionCount} recorded`} colors={colors} />
-          <Figure label="CURRENT VALUE" value="Not available" sub="No valuation data" colors={colors} />
-          {totals.redemptionCount ? <Figure label="REDEEMED" value={formatPaise(totals.redeemedPaise)} sub={`${totals.redemptionCount} recorded`} colors={colors} /> : null}
-          {totals.redemptionCount ? <Figure label="REALIZED" value={totals.realizedPaise === null ? 'Unknown' : `${totals.realizedPaise < 0 ? '−' : ''}${formatPaise(Math.abs(totals.realizedPaise))}`} sub={totals.realizedPaise === null ? 'Cost of redeemed units missing' : 'From costs you entered'} colors={colors} /> : null}
-        </View>
-      </View> : null}
-
-      {(views ?? []).length ? <View style={{ marginBottom: space.lg }}>
-        <Segmented options={[['plans', 'Plans'], ['insights', 'Insights'], ['calendar', 'Calendar']] as const} value={tab} onChange={(x) => { animate(); setTab(x); }} colors={colors} />
-      </View> : null}
+      <View accessibilityRole="tablist" style={{ flexDirection: 'row', borderBottomWidth: 1, borderColor: colors.border, marginBottom: space.lg }}>
+        {([['plans', 'Plans'], ['insights', 'Insights'], ['calendar', 'Calendar']] as const).map(([key, label]) => (
+          <Pressable key={key} accessibilityRole="tab" accessibilityState={{ selected: tab === key }}
+            onPress={() => { animate(); setTab(key); }}
+            style={{ flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 3, borderBottomColor: tab === key ? palette.accentText : 'transparent' }}>
+            <Text style={{ color: tab === key ? palette.accentText : colors.muted, ...type.bodyStrong }}>{label}</Text>
+          </Pressable>
+        ))}
+      </View>
 
       {tab === 'insights' && data ? <InsightsView data={data} accounts={accountNames} today={today} colors={colors} />
       : tab === 'calendar' && data ? <InvestCalendar data={data} today={today} colors={colors} onOpenPlan={setOpenId} />
       : <>
 
-      <Button title="Add investment plan" icon={Plus} onPress={() => setEditing({ plan: null })} />
+      {data ? <PlansSummary data={data} total={totals.contributedPaise} today={today} /> : null}
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm, marginTop: space.lg }}>
+        <Text style={{ color: colors.text, ...type.heading, flex: 1 }}>Your plans</Text>
+        <Pressable accessibilityRole="button" onPress={() => setEditing({ plan: null })}
+          style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, opacity: pressed ? 0.65 : 1 })}>
+          <Plus size={18} color={palette.accentText} />
+          <Text style={{ color: palette.accentText, ...type.bodyStrong }}>Add plan</Text>
+        </Pressable>
+      </View>
 
       {!current.length ? <View style={{ alignItems: 'center', borderRadius: radius.lg, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.border, padding: 24, marginTop: space.lg }}>
         <View style={{ width: 52, height: 52, borderRadius: 26, backgroundColor: tint(palette.emerald, 0.16), alignItems: 'center', justifyContent: 'center' }}><TrendingUp color={palette.emerald} size={24} /></View>
         <Text style={{ color: colors.text, ...type.cardTitle, marginTop: space.md }}>No investment plans yet</Text>
         <Text style={{ color: colors.muted, textAlign: 'center', marginTop: 6 }}>Add a SIP or other recurring investment: how much, how often, and which bank account pays for it.</Text>
       </View> : <View style={{ marginTop: space.lg, gap: space.md }}>
-        {current.map((v) => <PlanCard key={v.plan.id} view={v} line={lineFor(v)} today={today} colors={colors} onPress={() => setOpenId(v.plan.id)} />)}
+        {current.map((v) => <PlanCard key={v.plan.id} view={v} line={lineFor(v)} colors={colors} onPress={() => setOpenId(v.plan.id)} />)}
       </View>}
 
       {current.length ? <RemindersSection scope={scope} colors={colors} hasActivePlans={active.length > 0} refreshKey={refreshKey} /> : null}
@@ -141,10 +137,12 @@ export function InvestmentsPage({ visible, scope, colors, onClose, onOpenAccount
         <Pressable onPress={() => { animate(); setShowArchived((s) => !s); }} accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }}>
           <Text style={{ color: palette.accentText, ...type.bodyStrong }}>{showArchived ? 'Hide' : 'Show'} archived ({archived.length})</Text>
         </Pressable>
-        {showArchived ? <View style={{ gap: space.md }}>{archived.map((v) => <PlanCard key={v.plan.id} view={v} line={null} today={today} colors={colors} onPress={() => setOpenId(v.plan.id)} />)}</View> : null}
+        {showArchived ? <View style={{ gap: space.md }}>{archived.map((v) => <PlanCard key={v.plan.id} view={v} line={null} colors={colors} onPress={() => setOpenId(v.plan.id)} />)}</View> : null}
       </View> : null}
       </>}
     </>}
+
+    <Text style={{ color: colors.muted, ...type.caption, marginTop: space.lg }}>Investment records are stored on this device.</Text>
 
     <PlanDetailSheet view={opened} scope={scope} colors={colors} today={today} onClose={() => setOpenId(null)} onChanged={load}
       onEdit={(plan) => { setOpenId(null); setEditing({ plan }); }} />
@@ -178,22 +176,26 @@ function BalanceLineText({ line, colors }: { line: BalanceLine | null; colors: C
   return <Text style={{ color: LINE_COLOR[line.state](colors), ...type.caption }}>{line.text}</Text>;
 }
 
-function PlanCard({ view, line, today, colors, onPress }: { view: PlanView; line: BalanceLine | null; today: Ymd; colors: Colors; onPress: () => void }) {
+function PlanCard({ view, line, colors, onPress }: { view: PlanView; line: BalanceLine | null; colors: Colors; onPress: () => void }) {
   const p = view.plan;
   return <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${p.name}, ${formatPaise(p.amount_paise)}, ${STATE_LABEL[view.state]}`}
     style={({ pressed }) => ({ borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, padding: space.lg, gap: 8, opacity: pressed ? 0.88 : 1 })}>
-    <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+      <View style={{ width: 40, height: 40, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', backgroundColor: tint(palette.accentText, 0.13) }}>
+        <TrendingUp size={20} color={palette.accentText} />
+      </View>
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={{ color: colors.text, ...type.cardTitle }} numberOfLines={1}>{p.name}</Text>
-        <Text style={{ color: colors.muted, ...type.caption, marginTop: 2 }} numberOfLines={1}>{typeLabel(p.investment_type)} · {platformLabel(p)}</Text>
+        <Text style={{ color: colors.muted, ...type.caption, marginTop: 2 }} numberOfLines={1}>
+          {FREQUENCY_LABELS[p.frequency]}{view.next ? ' · ' + formatDisplayDate(view.next.date) : ''}
+        </Text>
       </View>
       <Text style={{ color: colors.text, ...type.amountSm }}>{formatPaise(p.amount_paise)}</Text>
     </View>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
       <StateBadge state={view.state} colors={colors} />
-      <Text style={{ color: colors.muted, ...type.caption, flexShrink: 1 }}>{describeSchedule(p)}</Text>
+      <Text style={{ color: colors.muted, ...type.caption, flexShrink: 1 }}>{typeLabel(p.investment_type)} · {platformLabel(p)}</Text>
     </View>
-    {view.next ? <Text style={{ color: colors.text, ...type.caption }}>Next: {relativeDayLabel(view.next.date, today)}</Text> : null}
     <BalanceLineText line={line} colors={colors} />
     <FundingLine view={view} colors={colors} />
   </Pressable>;
@@ -201,11 +203,29 @@ function PlanCard({ view, line, today, colors, onPress }: { view: PlanView; line
 
 // ───────────────────────── detail ─────────────────────────
 
-function Figure({ label, value, sub, colors }: { label: string; value: string; sub: string; colors: Colors }) {
-  return <View style={{ width: '50%', paddingVertical: 6, paddingRight: 8 }}>
-    <Text style={{ color: colors.muted, ...type.label }}>{label}</Text>
-    <Text style={{ color: colors.text, ...type.bodyStrong, marginTop: 2 }}>{value}</Text>
-    <Text style={{ color: colors.muted, ...type.caption }}>{sub}</Text>
+function PlansSummary({ data, total, today }: { data: InvestData; total: number; today: Ymd }) {
+  const date = parseYmd(today)!;
+  const days = calendarMonth(data, date.year, date.month0, today);
+  const planned = [...days.values()].flatMap((day) => day.scheduled)
+    .filter((event) => event.status === 'upcoming')
+    .reduce((sum, event) => sum + event.amountPaise, 0);
+  const firstMonth = new Date(date.year, date.month0 - 5, 1);
+  const series = monthlySeries(data.txns, { from: localYmd(firstMonth), to: monthPeriod(today.slice(0, 7)).to });
+  const max = Math.max(1, ...series.map((bucket) => bucket.contributedPaise));
+
+  return <View style={{ backgroundColor: '#351641', borderRadius: radius.lg, padding: space.lg, flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+    <View style={{ flex: 1 }}>
+      <Text style={{ color: '#F0DDF7', ...type.body }}>Recorded contributions</Text>
+      <Text adjustsFontSizeToFit numberOfLines={1} style={{ color: '#FFFFFF', ...type.display, marginVertical: 4 }}>{formatPaise(total)}</Text>
+      <Text style={{ color: '#F0DDF7', ...type.caption }}>{formatPaise(planned)} upcoming this month</Text>
+    </View>
+    {series.some((bucket) => bucket.contributedPaise > 0) ? <View accessible={false} importantForAccessibility="no-hide-descendants"
+      style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 4, height: 56 }}>
+      {series.map((bucket) => <View key={bucket.month} style={{
+        width: 9, height: Math.max(2, 56 * bucket.contributedPaise / max),
+        backgroundColor: bucket.contributedPaise ? '#C6A4FF' : '#765587', borderRadius: 3,
+      }} />)}
+    </View> : null}
   </View>;
 }
 

@@ -4,6 +4,7 @@
  */
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
+import Svg, { Circle } from 'react-native-svg';
 import { palette, radius, space, tint } from '../../theme';
 import { type } from '../../typography';
 import { ChevronLeft, ChevronRight, FileText } from '../../icons';
@@ -21,7 +22,7 @@ import {
 } from './analytics';
 import { exportInvestments } from './investExport';
 
-const SERIES = [palette.emerald, palette.info, palette.amber, '#8B5CF6', '#EC4899'];
+const SERIES = ['#7951E5', '#BD9EF7', '#76C8AC', '#DBA04E', '#D87EAD'];
 const PLOT = 120;
 const pctText = (tenths: number) => `${(tenths / 10).toFixed(1)}%`;
 
@@ -39,6 +40,7 @@ export function InsightsView({ data, accounts, today, colors }: { data: InvestDa
   const range = useMemo(() => analyzePeriod(data, period, today), [data, period.from, period.to, today]); // eslint-disable-line react-hooks/exhaustive-deps
   const series = useMemo(() => monthlySeries(data.txns, period), [data, period.from, period.to]); // eslint-disable-line react-hooks/exhaustive-deps
   const slices = useMemo(() => allocation(data, period, by), [data, period.from, period.to, by]); // eslint-disable-line react-hooks/exhaustive-deps
+  const allocatedPaise = slices.reduce((sum, slice) => sum + slice.paise, 0);
   const monthA = useMemo(() => analyzePeriod(data, monthPeriod(month), today), [data, month, today]);
   const prevMonthA = useMemo(() => analyzePeriod(data, monthPeriod(shiftMonth(month, -1)), today), [data, month, today]);
   const yearP = yearPeriod(year, yearKind);
@@ -67,9 +69,8 @@ export function InsightsView({ data, accounts, today, colors }: { data: InvestDa
     </View> : null}
     <Text style={{ color: colors.muted, ...type.caption, marginTop: 6 }}>{formatDisplayDate(period.from)} – {formatDisplayDate(period.to)}</Text>
 
-    <SummaryCard a={range} colors={colors} />
-
-    <Section title="Monthly contributions" colors={colors}>
+    <Section title="Contributions" colors={colors}>
+      <Text style={{ color: colors.text, ...type.display, marginBottom: space.md }}>{formatPaise(range.totals.contributedPaise)}</Text>
       {series.some((b) => b.contributedPaise || b.redeemedPaise)
         ? <Bars buckets={series} selected={month} onSelect={(m) => setMonth(m)} colors={colors} />
         : <Empty text="No contributions recorded in this range." colors={colors} />}
@@ -79,8 +80,19 @@ export function InsightsView({ data, accounts, today, colors }: { data: InvestDa
     <Section title="Allocation" colors={colors}>
       <Segmented options={[['plan', 'By plan'], ['platform', 'By platform'], ['type', 'By type']] as const} value={by} onChange={setBy} colors={colors} />
       {slices.length ? <>
-        <View style={{ flexDirection: 'row', height: 14, borderRadius: 7, overflow: 'hidden', marginTop: space.md }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          {slices.map((s, i) => <View key={s.key} style={{ flex: s.tenths || 1, backgroundColor: SERIES[i % SERIES.length], marginRight: i < slices.length - 1 ? 2 : 0 }} />)}
+        <View style={{ alignItems: 'center', justifyContent: 'center', marginVertical: space.md }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <Svg width={140} height={140} viewBox="0 0 140 140">
+            {slices.map((slice, index) => {
+              const circumference = 2 * Math.PI * 57;
+              const previous = slices.slice(0, index).reduce((sum, entry) => sum + entry.paise, 0);
+              return <Circle key={slice.key} cx={70} cy={70} r={57} fill="none" stroke={SERIES[index % SERIES.length]} strokeWidth={15}
+                strokeDasharray={[circumference * slice.paise / allocatedPaise, circumference]}
+                strokeDashoffset={-circumference * previous / allocatedPaise} rotation={-90} origin="70, 70" />;
+            })}
+          </Svg>
+          <View style={{ position: 'absolute', width: 100, alignItems: 'center' }}>
+            <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: colors.text, ...type.bodyStrong }}>{formatPaise(allocatedPaise)}</Text>
+          </View>
         </View>
         {slices.map((s, i) => <View key={s.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 7 }} accessible accessibilityLabel={`${s.label}, ${pctText(s.tenths)}, ${formatPaise(s.paise)}`}>
           <View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: SERIES[i % SERIES.length] }} />
@@ -91,6 +103,8 @@ export function InsightsView({ data, accounts, today, colors }: { data: InvestDa
         <Text style={{ color: colors.muted, ...type.caption }}>Shares of the amount contributed in this range, not of current value.</Text>
       </> : <Empty text="Nothing contributed in this range." colors={colors} />}
     </Section>
+
+    <SummaryCard a={range} colors={colors} />
 
     <Section title="Month" colors={colors}>
       <Stepper label={monthTitle(month)} onPrev={() => setMonth((m) => shiftMonth(m, -1))} onNext={() => setMonth((m) => shiftMonth(m, 1))} canNext={month < monthKey(today)} colors={colors} />
@@ -200,9 +214,9 @@ function Bars({ buckets, selected, onSelect, colors }: { buckets: MonthBucket[];
           const on = b.month === selected;
           return <Pressable key={b.month} onPress={() => onSelect(b.month)} accessibilityRole="button" accessibilityState={{ selected: on }}
             accessibilityLabel={`${b.label}: contributed ${formatPaise(b.contributedPaise)}${b.redeemedPaise ? `, redeemed ${formatPaise(b.redeemedPaise)}` : ''}`}
-            style={{ alignItems: 'center', width: 40, borderRadius: 8, paddingTop: 6, backgroundColor: on ? tint(palette.emerald, 0.12) : 'transparent' }}>
+            style={{ alignItems: 'center', minWidth: 40, flex: 1, borderRadius: 8, paddingTop: 6, backgroundColor: on ? tint(SERIES[0], 0.12) : 'transparent' }}>
             <View style={{ height: PLOT, flexDirection: 'row', alignItems: 'flex-end', gap: 2 }}>
-              <View style={{ width: hasRedeemed ? 10 : 18, height: h(b.contributedPaise), backgroundColor: palette.emerald, borderTopLeftRadius: 3, borderTopRightRadius: 3 }} />
+              <View style={{ width: hasRedeemed ? 10 : 18, height: h(b.contributedPaise), backgroundColor: on ? SERIES[0] : SERIES[1], borderTopLeftRadius: 4, borderTopRightRadius: 4 }} />
               {hasRedeemed ? <View style={{ width: 10, height: h(b.redeemedPaise), backgroundColor: palette.info, borderTopLeftRadius: 3, borderTopRightRadius: 3 }} /> : null}
             </View>
             <Text style={{ color: on ? colors.text : colors.muted, ...type.caption, marginTop: 4 }}>{b.label.slice(0, 3)}</Text>
@@ -211,7 +225,7 @@ function Bars({ buckets, selected, onSelect, colors }: { buckets: MonthBucket[];
       </View>
     </ScrollView>
     <View style={{ flexDirection: 'row', gap: 14, marginTop: 8 }}>
-      <Legend color={palette.emerald} label="Contributed" colors={colors} />
+      <Legend color={SERIES[0]} label="Contributed" colors={colors} />
       {hasRedeemed ? <Legend color={palette.info} label="Redeemed" colors={colors} /> : null}
     </View>
     {shown ? <Text style={{ color: colors.text, ...type.caption, marginTop: 6 }}>{shown.label}: {formatPaise(shown.contributedPaise)} contributed{shown.redeemedPaise ? `, ${formatPaise(shown.redeemedPaise)} redeemed` : ''}</Text> : null}
