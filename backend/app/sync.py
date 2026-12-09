@@ -72,6 +72,10 @@ def invalid_item_result(raw: Any, exc: ValidationError) -> "SyncPushItemResult":
     """Per-item result for an item that failed validation. Names the offending fields only, never the submitted values."""
     raw = raw if isinstance(raw, dict) else {}
     fields = sorted({".".join(str(p) for p in err.get("loc", ())) or "item" for err in exc.errors()})
+    schema_fields = set(SyncPushItem.model_fields) | {
+        f"payload.{field}" for field in SyncItemPayload.model_fields
+    }
+    logger.warning("sync push validation rejected fields=%s", sorted(set(fields) & schema_fields))
     entity_id: Optional[UUID] = None
     operation: Optional[SyncOperationType] = None
     try:

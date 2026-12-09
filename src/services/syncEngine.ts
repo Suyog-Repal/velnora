@@ -926,10 +926,10 @@ export class SyncEngine {
    * Manually retry a failed transaction or queue operation.
    * Resets retry count, clears dead-letter next_retry_at, and sets transaction to pending.
    */
-  public async retryFailedOperation(entityId: string): Promise<boolean> {
+  public async retryFailedOperation(entityId: string, userId?: string): Promise<boolean> {
     const { syncQueueRepo, txRepo } = await this.getRepos();
-    const queue = await syncQueueRepo.peek(5000);
-    const item = queue.find((q) => q.entity_id === entityId);
+    const queue = await syncQueueRepo.peek(5000, userId);
+    const item = queue.find((q) => q.entity_type === 'transaction' && q.entity_id === entityId);
     if (!item) return false;
 
     // Reset backoff delay and error in queue
@@ -975,8 +975,8 @@ export function triggerSync(session?: SyncSession | null, apiBaseUrl?: string): 
   return syncEngine.triggerSync(session, apiBaseUrl);
 }
 
-export function retryFailedOperation(entityId: string): Promise<boolean> {
-  return syncEngine.retryFailedOperation(entityId);
+export function retryFailedOperation(entityId: string, userId?: string): Promise<boolean> {
+  return syncEngine.retryFailedOperation(entityId, userId);
 }
 
 export function retryAllFailed(): Promise<number> {

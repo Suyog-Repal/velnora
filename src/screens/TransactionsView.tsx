@@ -44,8 +44,7 @@ export function TransactionsView({ transactions, scope = null, categories, color
   onOpen: (tx: TransactionEntity) => void; onAdd: () => void; initialCategory?: string | null;
   /** Home income / expense cards open the list already filtered to that type. */
   initialType?: 'all' | 'income' | 'expense';
-  /** "Retry" on a row whose sync failed: runs the app's normal sync. */
-  onRetrySync?: () => void;
+  onRetrySync?: (tx: TransactionEntity) => void;
   /** The title row's date and search buttons live in the app header; each tap bumps one of these.
    *  Search toggles from its own button; Home's search button always opens it. */
   dateRequest?: number; searchRequest?: { n: number; open?: boolean };

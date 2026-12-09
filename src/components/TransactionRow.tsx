@@ -103,7 +103,7 @@ export const TransactionRow = memo(TransactionRowBase);
  */
 function TransactionEntityRowBase({ tx, categoryColor, categoryIcon, variant = 'list', divider, colors, onOpen, onRetry }: {
   tx: TransactionEntity; categoryColor: string; categoryIcon?: string | null; variant?: 'list' | 'compact'; divider?: boolean; colors: Colors;
-  onOpen?: (tx: TransactionEntity) => void; onRetry?: () => void;
+  onOpen?: (tx: TransactionEntity) => void; onRetry?: (tx: TransactionEntity) => void;
 }) {
   const m = rowModel(tx);
   return <TransactionRow {...m} variant={variant} divider={divider} colors={colors}
@@ -112,7 +112,7 @@ function TransactionEntityRowBase({ tx, categoryColor, categoryIcon, variant = '
     needsReview={tx.verification_status === 'needs_review'}
     hasLocation={tx.location_lat != null && tx.location_lng != null}
     hasReceipt={!!(tx.receipt_local_path || tx.receipt_remote_id)}
-    onPress={onOpen ? () => onOpen(tx) : undefined} onRetry={m.sync === 'failed' ? onRetry : undefined} />;
+    onPress={onOpen ? () => onOpen(tx) : undefined} onRetry={m.sync === 'failed' && onRetry ? () => onRetry(tx) : undefined} />;
 }
 
 export const TransactionEntityRow = memo(TransactionEntityRowBase);

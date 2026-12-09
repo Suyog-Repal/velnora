@@ -53,7 +53,7 @@ import { commitAttachmentChanges, syncDeletedAttachments, uploadPendingAttachmen
 import { expoAttachmentApi, expoAttachmentFs } from './src/services/attachmentFiles';
 import { AttachmentSection, EMPTY_DRAFT, draftChanges, type AttachmentDraft } from './src/components/AttachmentSection';
 import { AccountPicker, type AccountChoice } from './src/ui/AccountPicker';
-import { setSyncSessionRefresher, startSyncEngine, stopSyncEngine, triggerSync } from './src/services/syncEngine';
+import { retryFailedOperation, setSyncSessionRefresher, startSyncEngine, stopSyncEngine, triggerSync } from './src/services/syncEngine';
 import { createSessionRefresher } from './src/services/sessionRefresh';
 import { API_URL } from './auth';
 import { Chip, Input, Sheet, TypeToggle, currencySymbol, readableOn, themeColors, useOnline } from './src/ui/common';
@@ -231,12 +231,23 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
   const [txDateRequest, setTxDateRequest] = useState(0);
   const [txSearchRequest, setTxSearchRequest] = useState<{ n: number; open?: boolean }>({ n: 0 });
   const [txHeader, setTxHeader] = useState({ dateActive: false, searchOpen: false });
-  // "Retry" on a row whose sync failed: the same sync as Settings › Sync now. Stable, so memoised rows do not re-render.
-  const retrySync = useStableCallback(() => {
-    if (!session) return;
-    void syncPendingTransactions(session)
-      .then((r) => { void reloadData(); showToast(r.errors.length ? 'Some changes still could not sync.' : 'Synced.', r.errors.length ? 'warning' : 'success', 'row-retry'); })
-      .catch(() => showToast('Could not sync right now. Check your connection and try again.', 'warning', 'row-retry'));
+  const retrySync = useStableCallback(async (tx: TransactionEntity) => {
+    if (!session?.user?.id || tx.user_id !== session.user.id) return;
+    try {
+      const requeued = await retryFailedOperation(tx.id, session.user.id);
+      if (!requeued) {
+        showToast('Could not find the upload for this transaction.', 'warning', 'row-retry');
+        return;
+      }
+      const result = await syncPendingTransactions(session);
+      if (result.errors.length) {
+        showToast('Some changes still could not sync.', 'warning', 'row-retry');
+      }
+    } catch {
+      showToast('Could not sync right now. Try again.', 'warning', 'row-retry');
+    } finally {
+      void reloadData().catch(() => undefined);
+    }
   });
   const [analyticsPreset, setAnalyticsPreset] = useState<'spending' | 'report'>('spending');
   const [peoplePreset, setPeoplePreset] = useState<'people' | 'expected'>('people');
@@ -880,7 +891,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
   </SafeAreaView>;
 }
 
-function HomeScreen({ scope, onOpen, categories, onRetrySync, transactions, cashFlow, health, onReview, colors, dark, onAddExpense, onViewAll, onAnalytics, onTransactions, onQuickAccess, dataTick, onSplitDues, onPayables, onAccounts }: { categories: CategoryView[]; onRetrySync: () => void; dataTick: number; onSplitDues: () => void; onPayables: (itemId?: string) => void; onAccounts: () => void;scope: string | null; onOpen: (tx: TransactionEntity) => void; transactions: Transaction[]; cashFlow: CashFlowSummary; health: LedgerHealth; onReview: () => void; colors: Colors; dark: boolean; onAddExpense: () => void; onViewAll: () => void; onAnalytics: () => void; onTransactions: (type: 'all' | 'income' | 'expense') => void; onQuickAccess: (id: QuickAccessId) => void }) {
+function HomeScreen({ scope, onOpen, categories, onRetrySync, transactions, cashFlow, health, onReview, colors, dark, onAddExpense, onViewAll, onAnalytics, onTransactions, onQuickAccess, dataTick, onSplitDues, onPayables, onAccounts }: { categories: CategoryView[]; onRetrySync: (tx: TransactionEntity) => void; dataTick: number; onSplitDues: () => void; onPayables: (itemId?: string) => void; onAccounts: () => void;scope: string | null; onOpen: (tx: TransactionEntity) => void; transactions: Transaction[]; cashFlow: CashFlowSummary; health: LedgerHealth; onReview: () => void; colors: Colors; dark: boolean; onAddExpense: () => void; onViewAll: () => void; onAnalytics: () => void; onTransactions: (type: 'all' | 'income' | 'expense') => void; onQuickAccess: (id: QuickAccessId) => void }) {
   // Stable callbacks: the memoised sections below then skip re-rendering when Home is shown again (fast tab switches).
   const catOf = useMemo(() => new Map(categories.map((c) => [c.name.toLowerCase(), c])), [categories]);
   const onIncome = useStableCallback(() => onTransactions('income'));
