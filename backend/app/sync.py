@@ -850,7 +850,7 @@ def sync_push(
                                 existing.category = item.payload.category.strip()
                             if item.payload.category_id is not None:
                                 existing.category_id = item.payload.category_id
-                            if item.payload.description is not None:
+                            if "description" in item.payload.model_fields_set and item.payload.description is not None:
                                 existing.description = item.payload.description.strip()
                             if item.payload.transaction_date is not None:
                                 existing.transaction_date = item.payload.transaction_date
@@ -1010,30 +1010,32 @@ def sync_pull(
     if since_cursor and since_cursor.strip() and since_cursor.strip() != "0":
         clean_cursor = since_cursor.strip()
         try:
-            # Monotonic revision sequence cursor
             cursor_rev = int(clean_cursor)
-            stmt = stmt.where(TransactionModel.sync_revision > cursor_rev)
         except ValueError:
-            # Backward compatibility for legacy ISO timestamp or composite ts|id cursors
-            if "|" in clean_cursor:
-                ts_part, id_part = clean_cursor.split("|", 1)
-                clean_ts = ts_part.replace(" ", "+").replace("Z", "+00:00")
-                try:
-                    cursor_dt = datetime.fromisoformat(clean_ts)
-                    cursor_uuid = UUID(id_part)
-                    stmt = stmt.where(
-                        or_(
-                            TransactionModel.updated_at > cursor_dt,
-                            (TransactionModel.updated_at == cursor_dt) & (TransactionModel.id > cursor_uuid),
-                        )
-                    )
-                except (ValueError, TypeError):
-                    cursor_dt = datetime.fromisoformat(clean_ts)
-                    stmt = stmt.where(TransactionModel.updated_at > cursor_dt)
-            else:
-                clean_ts = clean_cursor.replace(" ", "+").replace("Z", "+00:00")
+            # Legacy cursors use an ISO timestamp, optionally followed by a UUID.
+            ts_part, _, id_part = clean_cursor.partition("|")
+            clean_ts = ts_part.replace(" ", "+").replace("Z", "+00:00")
+            try:
                 cursor_dt = datetime.fromisoformat(clean_ts)
-                stmt = stmt.where(TransactionModel.updated_at > cursor_dt)
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail="Invalid sync cursor") from exc
+
+            cursor_filter = TransactionModel.updated_at > cursor_dt
+            if id_part:
+                try:
+                    cursor_uuid = UUID(id_part)
+                except ValueError:
+                    pass  # Preserve the legacy timestamp-only fallback.
+                else:
+                    cursor_filter = or_(
+                        cursor_filter,
+                        (TransactionModel.updated_at == cursor_dt) & (TransactionModel.id > cursor_uuid),
+                    )
+            stmt = stmt.where(cursor_filter)
+        else:
+            if not 0 <= cursor_rev <= 2**63 - 1:
+                raise HTTPException(status_code=422, detail="Invalid sync cursor")
+            stmt = stmt.where(TransactionModel.sync_revision > cursor_rev)
 
     # Monotonic deterministic ordering by sync_revision
     stmt = stmt.order_by(TransactionModel.sync_revision.asc(), TransactionModel.id.asc()).limit(limit + 1)
