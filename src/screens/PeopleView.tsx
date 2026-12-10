@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { palette, radius, tint } from '../../theme';
 import { typo } from '../../typography';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { ArrowDownLeft, ArrowUpRight, Eye, EyeOff } from '../../icons';
+import { ArrowDownUp } from 'lucide-react-native';
+import { ArrowDownLeft, ArrowUpRight, Check } from '../../icons';
 import { Button, CategoryIcon, Chip, EmptyBlock, Initial, Input, Labeled, SearchField, Segmented, Sheet, currencySymbol, formatPaise, type Colors, readableOn } from '../ui/common';
 import { DateField } from '../ui/CalendarDatePicker';
 import { Reveal, Tap } from './ProfileView';
 import { PayeeRow } from '../components/PayeeRow';
 import { toTitleCase } from '../utils/format';
-import { TransactionEntityRow } from '../components/TransactionRow';
+import { SummaryCard, SummaryVisibility } from '../components/SummaryCard';
+import { transactionCount } from '../components/summaryCardModel';
+import { PayeeDetailSheet } from './PayeeDetailSheet';
 import { useProgressiveCount } from '../ui/perf';
-import { aggregatePeople, payeeDisplayKey, personTransactions, totalsOf, type PersonAggregate } from '../services/peopleService';
+import { aggregatePeople, payeeDisplayKey, totalsOf, type PersonAggregate } from '../services/peopleService';
 import {
   createExpected, deleteExpected, expectedBadge, isOverdue, listExpected, markSettled, outstandingPaise, recordPayment, recordPaymentWithTransaction, summarizeExpected, updateExpected,
   type ExpectedDirection, type ExpectedPayment,
@@ -21,52 +23,31 @@ import { SplitPeople } from './SplitPeople';
 import { useExpectedReminder } from './ExpectedReminder';
 import { payables } from '../services/expectedPayables';
 import type { SplitGroup } from '../services/splitService';
-import { normalizeMerchantKey } from '../services/merchantAliasService';
 import type { CategoryView } from '../services/categoryService';
 import type { Session, TransactionEntity } from '../db/types';
 
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 const fmtDue = (d: string) => fmtDate(`${d}T12:00:00`);
 
-const HIDDEN_AMOUNT = '••••••';
-const HIDE_PAYEE_TOTALS_KEY = 'velnora.people.hideTotals.v1';
+const payeeSortOptions = [
+  ['count', 'Most transactions'],
+  ['recent', 'Recent'],
+  ['name', 'Name A to Z'],
+  ['amount', 'Highest amount'],
+] as const;
+type PayeeSort = (typeof payeeSortOptions)[number][0];
 
-/** Which Payees totals are hidden ("received", "paid"), remembered on this phone like the Home balance. */
-function useHiddenTotals() {
-  const [hidden, setHidden] = useState<string[]>([]);
-  useEffect(() => { AsyncStorage.getItem(HIDE_PAYEE_TOTALS_KEY).then((v) => { if (v) setHidden(JSON.parse(v) as string[]); }).catch(() => undefined); }, []);
-  const toggle = (id: string) => setHidden((cur) => {
-    const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
-    AsyncStorage.setItem(HIDE_PAYEE_TOTALS_KEY, JSON.stringify(next)).catch(() => undefined);
-    return next;
-  });
-  return { isHidden: (id: string) => hidden.includes(id), toggle };
-}
-
-function Tile({ label, value, sub, color, colors, icon, hidden, onToggleHidden }: {
-  label: string; value: string; sub?: string; color?: string; colors: Colors; icon?: React.ReactNode;
-  /** When given, an eye button hides the amount behind dots. */
-  hidden?: boolean; onToggleHidden?: () => void;
-}) {
-  const tone = color ?? colors.text;
-  const shown = hidden ? HIDDEN_AMOUNT : value;
+function ExpectedTotal({ label, value, sub, color, colors }: { label: string; value: string; sub: string; color: string; colors: Colors }) {
   return <View style={{ flex: 1, minWidth: '47%', backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: radius.lg, padding: 14 }}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }} accessible accessibilityLabel={`${label}: ${hidden ? 'hidden' : value}${sub ? `, ${sub}` : ''}`}>
-      {icon ? <View style={{ width: 28, height: 28, borderRadius: 9, backgroundColor: tint(tone, 0.12), alignItems: 'center', justifyContent: 'center' }}>{icon}</View> : null}
-      <Text style={{ color: colors.muted, ...typo.caption, flex: 1 }} numberOfLines={1}>{label}</Text>
-    </View>
-    {onToggleHidden ? <Pressable onPress={onToggleHidden} accessibilityRole="button" accessibilityLabel={hidden ? `Show ${label.toLowerCase()} amount` : `Hide ${label.toLowerCase()} amount`} hitSlop={10}
-      style={({ pressed }) => ({ position: 'absolute', top: 12, right: 12, width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}>
-      {hidden ? <EyeOff size={18} color={colors.muted} strokeWidth={2} /> : <Eye size={18} color={colors.muted} strokeWidth={2} />}
-    </Pressable> : null}
-    <Text style={{ color: tone, ...typo.amountMd, marginTop: 10 }} numberOfLines={1} adjustsFontSizeToFit>{shown}</Text>
-    {sub ? <Text style={{ ...typo.caption, color: colors.muted, marginTop: 2 }} numberOfLines={1}>{sub}</Text> : null}
+    <Text style={{ color: colors.muted, ...typo.caption }}>{label}</Text>
+    <Text style={{ color, ...typo.amountMd, marginTop: 10 }} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+    <Text style={{ ...typo.caption, color: colors.muted, marginTop: 2 }} numberOfLines={1}>{sub}</Text>
   </View>;
 }
 
-export function PeopleView({ transactions, categories, session, colors, refreshKey, onOpenTx, onChanged, onAddTransaction, onAddSplit, initialTab = 'people', initialFilter, initialExpectedId }: {
+export function PeopleView({ transactions, categories, session, colors, refreshKey, onOpenTx, onRetryTx, onChanged, onAddTransaction, onAddSplit, initialTab = 'people', initialFilter, initialExpectedId }: {
   transactions: TransactionEntity[]; categories: CategoryView[]; session: Session | null; colors: Colors; refreshKey: number;
-  onOpenTx: (tx: TransactionEntity) => void; onChanged: () => void; onAddTransaction: () => void;
+  onOpenTx: (tx: TransactionEntity) => void; onRetryTx: (tx: TransactionEntity) => void; onChanged: () => void; onAddTransaction: () => void;
   /** Opens the Add sheet with the split switched on (and the group chosen, if one is given). */
   onAddSplit: (group: SplitGroup | null) => void;
   /** Home "Expected Payment" shortcut opens the existing Expected section directly. */
@@ -80,6 +61,8 @@ export function PeopleView({ transactions, categories, session, colors, refreshK
   const [expected, setExpected] = useState<ExpectedPayment[]>([]);
   const [personKey, setPersonKey] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<PayeeSort>('count');
+  const [sortOpen, setSortOpen] = useState(false);
   const [form, setForm] = useState<{ edit?: ExpectedPayment; person?: string; direction?: ExpectedDirection } | null>(null);
   const [detailId, setDetailId] = useState<string | null>(initialExpectedId ?? null);
   // Applies to the first look only: after switching sub-tabs, Expected starts on Pending as usual.
@@ -92,33 +75,40 @@ export function PeopleView({ transactions, categories, session, colors, refreshK
   const people = useMemo(() => aggregatePeople(transactions), [transactions]);
   const all = useMemo(() => totalsOf(transactions), [transactions]);
   const q = payeeDisplayKey(query);
-  const shown = useMemo(() => (q ? people.filter((p) => p.key.includes(q)) : people), [people, q]);
+  const shown = useMemo(() => {
+    const matches = q ? people.filter((p) => p.key.includes(q)) : people;
+    if (sort === 'count') return matches;
+    const byName = (a: PersonAggregate, b: PersonAggregate) => a.key.localeCompare(b.key);
+    return [...matches].sort((a, b) => {
+      if (sort === 'recent') return b.lastAt.localeCompare(a.lastAt) || byName(a, b);
+      if (sort === 'amount') return (b.incomingPaise + b.outgoingPaise) - (a.incomingPaise + a.outgoingPaise) || byName(a, b);
+      return byName(a, b);
+    });
+  }, [people, q, sort]);
   // First rows paint immediately; the rest follow in small chunks (restarts on a new search).
-  const limit = useProgressiveCount(shown.length, `${q}|${people.length}`);
+  const limit = useProgressiveCount(shown.length, `${q}|${people.length}|${sort}`);
   const person = people.find((p) => p.key === personKey) ?? null;
   const detail = expected.find((e) => e.id === detailId) ?? null;
   const summary = useMemo(() => summarizeExpected(expected), [expected]);
-  const totalsHidden = useHiddenTotals();
+  const activeSort = payeeSortOptions.find(([value]) => value === sort)?.[1] ?? payeeSortOptions[0][1];
+  const closePayee = useCallback(() => setPersonKey(null), []);
+  const openExpected = useCallback((item: ExpectedPayment) => setDetailId(item.id), []);
+  const addExpectedForPayee = useCallback((name: string) => setForm({ person: name }), []);
 
-  return <View>
+  return <SummaryVisibility><View>
     <View style={{ marginBottom: 14 }}><Segmented fitContent colors={colors} value={tab} onChange={(next) => { setStartFilter(undefined); setTab(next); }} badges={{ expected: expectedBadge(summary) }} options={[['friends', 'Friends'], ['groups', 'Groups'], ['payees', 'Payees'], ['expected', 'Expected']] as const} /></View>
 
     {tab === 'friends' || tab === 'groups' ? <SplitPeople tab={tab} scope={scope} colors={colors} refreshKey={refreshKey} onChanged={onChanged} expected={expected} onGoExpected={() => setTab('expected')}
       onOpenExpected={(e) => { setTab('expected'); setDetailId(e.id); }} onAddSplit={onAddSplit} /> : null}
     {tab === 'payees' ? <View style={{ paddingBottom: 16 }}>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 12 }}>
-        <Text accessibilityRole="header" style={{ ...typo.cardTitle, color: colors.text }}>Payees</Text>
-        <Text style={{ ...typo.caption, color: colors.muted }}>Most transactions</Text>
+      <SummaryCard totals={all} caption={`${people.length} ${people.length === 1 ? 'person' : 'people'} · ${transactionCount(all.count)}`} colors={colors} showEye />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 }}>
+        <View style={{ flex: 1 }}><SearchField colors={colors} value={query} onChangeText={setQuery} placeholder="Search payees" pill /></View>
+        <Pressable onPress={() => { Keyboard.dismiss(); setSortOpen(true); }} accessibilityRole="button" accessibilityLabel={`Sort: ${activeSort.toLowerCase()}`}
+          style={{ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border }}>
+          <ArrowDownUp size={19} color={colors.text} />
+        </Pressable>
       </View>
-      <Reveal index={0}><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
-        <Tile icon={<ArrowDownLeft size={16} color={palette.accentText} />} label="Received" value={formatPaise(all.incomingPaise)} sub={`${all.incomingCount} transaction${all.incomingCount === 1 ? '' : 's'}`} color={palette.accentText} colors={colors}
-          hidden={totalsHidden.isHidden('received')} onToggleHidden={() => totalsHidden.toggle('received')} />
-        <Tile icon={<ArrowUpRight size={16} color={palette.expenseText} />} label="Paid" value={formatPaise(all.outgoingPaise)} sub={`${all.outgoingCount} transaction${all.outgoingCount === 1 ? '' : 's'}`} color={palette.expenseText} colors={colors}
-          hidden={totalsHidden.isHidden('paid')} onToggleHidden={() => totalsHidden.toggle('paid')} />
-        <Tile label="Net" value={formatPaise(all.netPaise)} sub={`${people.length} ${people.length === 1 ? 'person' : 'people'}`} colors={colors} />
-        <Tile label="Transactions" value={String(all.count)} sub="all time" colors={colors} />
-      </View></Reveal>
-      <SearchField colors={colors} value={query} onChangeText={setQuery} placeholder="Search payees" pill />
       {people.length === 0 ? <View><EmptyBlock title="No payees yet" text="People appear here from the merchants and names on your transactions." colors={colors} /><Pressable onPress={onAddTransaction}><Text style={{ color: palette.accentText, fontWeight: '700', textAlign: 'center' }}>Add transaction</Text></Pressable></View>
         : shown.length === 0 ? <EmptyBlock title="No match" text="No one matches that search." colors={colors} />
         : <View removeClippedSubviews style={{ backgroundColor: colors.card, borderColor: colors.border, borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.lg, paddingHorizontal: 14, marginTop: 12, overflow: 'hidden' }}>
@@ -127,11 +117,20 @@ export function PeopleView({ transactions, categories, session, colors, refreshK
     </View> : null}
     {tab === 'expected' ? <ExpectedTab expected={expected} summary={summary} initialFilter={startFilter} colors={colors} onAdd={() => setForm({})} onOpen={(e) => setDetailId(e.id)} /> : null}
 
-    <PersonSheet person={person} transactions={transactions} categories={categories} expected={expected} colors={colors} onClose={() => setPersonKey(null)} onOpenTx={onOpenTx}
-      onOpenExpected={(e) => setDetailId(e.id)} onAddExpected={(name) => setForm({ person: name })} />
+    <Sheet visible={sortOpen} onClose={() => setSortOpen(false)} title="Sort payees" colors={colors}>
+      {payeeSortOptions.map(([value, label]) => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: sort === value }}
+        onPress={() => { setSort(value); setSortOpen(false); }}
+        style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth }}>
+        <Text style={{ color: sort === value ? palette.report : colors.text, fontSize: 15 }}>{label}</Text>
+        {sort === value && <Check size={18} color={palette.report} />}
+      </Pressable>)}
+    </Sheet>
+    {person && <PayeeDetailSheet key={person.key} payee={person} transactions={transactions} categories={categories} expected={expected} scope={scope} colors={colors}
+      onClose={closePayee} onOpenTx={onOpenTx} onRetryTx={onRetryTx}
+      onOpenExpected={openExpected} onAddExpected={addExpectedForPayee} />}
     <ExpectedForm state={form} people={people} scope={scope} colors={colors} onClose={() => setForm(null)} onSaved={async () => { setForm(null); await changed(); }} />
     <ExpectedDetail item={detail} scope={scope} colors={colors} onClose={() => setDetailId(null)} onChanged={changed} onEdit={(e) => { setDetailId(null); setForm({ edit: e }); }} />
-  </View>;
+  </View></SummaryVisibility>;
 }
 
 function ExpectedTab({ expected, summary, initialFilter, colors, onAdd, onOpen }: { expected: ExpectedPayment[]; summary: ReturnType<typeof summarizeExpected>; initialFilter?: 'pay'; colors: Colors; onAdd: () => void; onOpen: (e: ExpectedPayment) => void }) {
@@ -140,8 +139,8 @@ function ExpectedTab({ expected, summary, initialFilter, colors, onAdd, onOpen }
   const items = filter === 'pay' ? payables(expected) : expected.filter((e) => filter === 'all' || (filter === 'pending' && e.status === 'pending') || (filter === 'settled' && e.status === 'settled') || (filter === 'overdue' && isOverdue(e)));
   return <View>
     <Reveal index={0}><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
-      <Tile label="To receive" value={formatPaise(summary.receive.outstandingPaise)} sub={`${summary.receive.count} pending · ${summary.receive.people} ${summary.receive.people === 1 ? 'person' : 'people'}`} color={palette.accentText} colors={colors} />
-      <Tile label="To pay" value={formatPaise(summary.pay.outstandingPaise)} sub={`${summary.pay.count} pending · ${summary.pay.people} ${summary.pay.people === 1 ? 'person' : 'people'}`} color={palette.expenseText} colors={colors} />
+      <ExpectedTotal label="To receive" value={formatPaise(summary.receive.outstandingPaise)} sub={`${summary.receive.count} pending · ${summary.receive.people} ${summary.receive.people === 1 ? 'person' : 'people'}`} color={palette.accentText} colors={colors} />
+      <ExpectedTotal label="To pay" value={formatPaise(summary.pay.outstandingPaise)} sub={`${summary.pay.count} pending · ${summary.pay.people} ${summary.pay.people === 1 ? 'person' : 'people'}`} color={palette.expenseText} colors={colors} />
     </View></Reveal>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>
       <Chip label="Pending" active={filter === 'pending'} onPress={() => setFilter('pending')} colors={colors} />
@@ -170,65 +169,6 @@ function ExpectedTab({ expected, summary, initialFilter, colors, onAdd, onOpen }
         </Tap></Reveal>;
       })}
   </View>;
-}
-
-function PersonSheet({ person, transactions, categories, expected, colors, onClose, onOpenTx, onOpenExpected, onAddExpected }: {
-  person: PersonAggregate | null; transactions: TransactionEntity[]; categories: CategoryView[]; expected: ExpectedPayment[]; colors: Colors;
-  onClose: () => void; onOpenTx: (tx: TransactionEntity) => void; onOpenExpected: (e: ExpectedPayment) => void; onAddExpected: (name: string) => void;
-}) {
-  const [dir, setDir] = useState<'all' | 'income' | 'expense'>('all');
-  const [period, setPeriod] = useState<'all' | 'month'>('all');
-  useEffect(() => { setDir('all'); setPeriod('all'); }, [person?.key]);
-  const all = useMemo(() => (person ? personTransactions(transactions, person.key) : []), [person, transactions]);
-  const inPeriod = useMemo(() => {
-    if (period === 'all') return all;
-    const now = new Date();
-    return all.filter((t) => { const d = new Date(t.transaction_date); return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth(); });
-  }, [all, period]);
-  const totals = useMemo(() => totalsOf(inPeriod), [inPeriod]);
-  const list = inPeriod.filter((t) => dir === 'all' || t.direction === dir);
-  const colorOf = new Map(categories.map((c) => [c.name.toLowerCase(), c.color])); const iconOf = new Map(categories.map((c) => [c.name.toLowerCase(), c.icon]));
-  const expectedKey = person ? normalizeMerchantKey(person.rawName) : null;
-  const theirs = expectedKey ? expected.filter((e) => e.person_key === expectedKey) : [];
-  const owesMe = theirs.filter((e) => e.status === 'pending' && e.direction === 'receive').reduce((s, e) => s + outstandingPaise(e), 0);
-  const iOwe = theirs.filter((e) => e.status === 'pending' && e.direction === 'pay').reduce((s, e) => s + outstandingPaise(e), 0);
-  if (!person) return null;
-
-  return <Sheet visible onClose={onClose} title={person.name} colors={colors}>
-    <View style={{ alignItems: 'center', marginBottom: 14 }}><Initial label={person.name} color={palette.emerald} size={64} />
-      <Text style={{ color: colors.muted, marginTop: 8 }}>{person.count} transaction{person.count === 1 ? '' : 's'} · since {fmtDate(all[all.length - 1]?.transaction_date ?? person.lastAt)}</Text></View>
-    <View style={{ flexDirection: 'row', marginBottom: 12 }}>
-      <Chip label="All time" active={period === 'all'} onPress={() => setPeriod('all')} colors={colors} />
-      <Chip label="This month" active={period === 'month'} onPress={() => setPeriod('month')} colors={colors} />
-    </View>
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
-      <Tile label="Received" value={formatPaise(totals.incomingPaise)} sub={`${totals.incomingCount} transaction${totals.incomingCount === 1 ? '' : 's'}`} color={palette.accentText} colors={colors} />
-      <Tile label="Paid" value={formatPaise(totals.outgoingPaise)} sub={`${totals.outgoingCount} transaction${totals.outgoingCount === 1 ? '' : 's'}`} color={palette.expenseText} colors={colors} />
-      <Tile label="Net" value={formatPaise(totals.netPaise)} sub={totals.netPaise >= 0 ? 'in your favour' : 'you paid more'} color={totals.netPaise >= 0 ? palette.accentText : palette.expenseText} colors={colors} />
-      <Tile label="Total" value={String(totals.count)} sub="transactions" colors={colors} />
-    </View>
-
-    <Text style={{ color: colors.muted, ...typo.label, marginTop: 6, marginBottom: 8 }}>EXPECTED PAYMENTS</Text>
-    {owesMe > 0 ? <Text style={{ color: palette.accentText, fontWeight: '700', marginBottom: 6, fontVariant: ['tabular-nums'] }}>{person.name} still owes you {formatPaise(owesMe)}</Text> : null}
-    {iOwe > 0 ? <Text style={{ color: palette.expenseText, fontWeight: '700', marginBottom: 6, fontVariant: ['tabular-nums'] }}>You still owe {person.name} {formatPaise(iOwe)}</Text> : null}
-    {theirs.length === 0 ? <Text style={{ color: colors.muted, marginBottom: 8 }}>Nothing expected from or to {person.name}.</Text> : theirs.map((e) => <Tap key={e.id} onPress={() => onOpenExpected(e)} label={toTitleCase(e.person)}
-      style={{ flexDirection: 'row', justifyContent: 'space-between', backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: 14, padding: 12, marginBottom: 8 }}>
-      <View style={{ flex: 1 }}><Text style={{ color: colors.text, fontWeight: '700' }} numberOfLines={1}>{e.note || (e.direction === 'receive' ? 'Will pay you' : 'You will pay')}</Text><Text style={{ color: isOverdue(e) ? palette.expenseText : colors.muted, fontSize: 12 }}>{e.status === 'settled' ? 'Settled' : e.due_date ? `${isOverdue(e) ? 'Overdue' : 'Due'} ${fmtDue(e.due_date)}` : 'No due date'}</Text></View>
-      <Text style={{ color: e.status === 'settled' ? colors.muted : e.direction === 'receive' ? palette.accentText : palette.expenseText, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{formatPaise(e.status === 'settled' ? e.amount_paise : outstandingPaise(e))}</Text></Tap>)}
-    <Button title="Add expected payment" kind="ghost" onPress={() => onAddExpected(person.rawName)} />
-
-    <Text style={{ color: colors.muted, ...typo.label, marginTop: 14, marginBottom: 8 }}>HISTORY</Text>
-    <View style={{ flexDirection: 'row', marginBottom: 8 }}>
-      <Chip label="All" active={dir === 'all'} onPress={() => setDir('all')} colors={colors} />
-      <Chip label="Incoming" active={dir === 'income'} onPress={() => setDir('income')} colors={colors} color={palette.emerald} />
-      <Chip label="Outgoing" active={dir === 'expense'} onPress={() => setDir('expense')} colors={colors} color={palette.danger} />
-    </View>
-    {list.length === 0 ? <EmptyBlock title="No transactions" text="Nothing matches this filter." colors={colors} />
-      : <View style={{ backgroundColor: colors.card, borderColor: colors.border, borderWidth: StyleSheet.hairlineWidth, borderRadius: 18, paddingHorizontal: 14, overflow: 'hidden' }}>
-        {list.map((t, i) => <TransactionEntityRow key={t.id} tx={t} variant="compact" divider={i < list.length - 1} colors={colors}
-          categoryColor={colorOf.get(t.category.toLowerCase()) ?? colors.muted} categoryIcon={iconOf.get(t.category.toLowerCase())} onOpen={onOpenTx} />)}
-      </View>}
-  </Sheet>;
 }
 
 function ExpectedForm({ state, people, scope, colors, onClose, onSaved }: {

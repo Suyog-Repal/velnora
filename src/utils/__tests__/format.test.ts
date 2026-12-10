@@ -3,6 +3,7 @@ import { KEEP_UPPERCASE, categoryLabel, toTitleCase } from '../format.ts';
 import { dayHeader, dayNetLabel, dayNetPaise, relativeDay, rowModel, signedAmount, sourceTag, syncState, timeOfDay } from '../../components/transactionRowModel.ts';
 import type { TransactionEntity } from '../../db/types.ts';
 import { payeeAvatarTint, payeeInitials } from '../../components/payeeRowModel.ts';
+import { netCaption, summaryAmount, transactionCount } from '../../components/summaryCardModel.ts';
 import { aggregatePeople, payeeDisplayKey, personTransactions } from '../../services/peopleService.ts';
 
 let passed = 0;
@@ -148,6 +149,33 @@ test('row model formats the stored values without changing them', () => {
   assert.deepEqual([m.name, m.category, m.amount, m.direction], ['Pradnya Repal', 'Food and dining', '+₹12,660', 'income']);
   assert.equal(t.counterparty, 'PRADNYA REPAL');
   assert.equal(rowModel(tx({ counterparty: '  ' })).name, 'Unknown');
+});
+
+test('summary amounts use green for money received and true minus for net outflow and paid', () => {
+  assert.deepEqual(summaryAmount(-21544, 'net', false), { text: '−₹215.44', tone: 'neutral' });
+  assert.deepEqual(summaryAmount(1266000, 'net', false), { text: '₹12,660', tone: 'income' });
+  assert.deepEqual(summaryAmount(0, 'net', false), { text: '₹0', tone: 'neutral' });
+  assert.deepEqual(summaryAmount(1266000, 'received', false), { text: '+₹12,660', tone: 'income' });
+  assert.deepEqual(summaryAmount(21544, 'paid', false), { text: '−₹215.44', tone: 'neutral' });
+  for (const kind of ['received', 'paid'] as const) {
+    assert.deepEqual(summaryAmount(0, kind, false), { text: '₹0', tone: 'neutral' });
+  }
+});
+
+test('summary masking hides the amount and preserves its tone', () => {
+  assert.deepEqual(summaryAmount(12000, 'net', true), { text: '••••••', tone: 'income' });
+  assert.deepEqual(summaryAmount(-12000, 'net', true), { text: '••••••', tone: 'neutral' });
+  assert.deepEqual(summaryAmount(12000, 'received', true), { text: '••••••', tone: 'income' });
+  assert.deepEqual(summaryAmount(12000, 'paid', true), { text: '••••••', tone: 'neutral' });
+});
+
+test('summary captions describe the balance and pluralise the transaction count', () => {
+  assert.equal(netCaption(-1), 'You paid more');
+  assert.equal(netCaption(1), 'You received more');
+  assert.equal(netCaption(0), 'All settled');
+  assert.equal(transactionCount(0), '0 transactions');
+  assert.equal(transactionCount(1), '1 transaction');
+  assert.equal(transactionCount(2), '2 transactions');
 });
 
 console.log(`\n${passed} format tests passed`);

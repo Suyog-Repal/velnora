@@ -19,14 +19,14 @@ const NO_DETAILS: PaymentDetails = { upiId: null, displayName: null, qrPath: nul
  * Sends nothing by itself and records nothing. `actions` goes inside the detail sheet and `sheet` beside it; both are null
  * when there is nobody to remind.
  */
-export function useExpectedReminder(item: ExpectedPayment | null, scope: string | null, colors: Colors): { actions: ReactNode; sheet: ReactNode } {
+export function useExpectedReminder(item: ExpectedPayment | null, scope: string | null, colors: Colors, compact = false): { actions: ReactNode; sheet: ReactNode } {
   const [saved, setSaved] = useState<{ details: PaymentDetails; contacts: Contact[] } | null>(null);
   const [signature, setSignature] = useState(false);
   // An edit belongs to the item as it was: once the amount, date, name or reason changes, the standard message returns.
   const [draft, setDraft] = useState<{ version: string; text: string } | null>(null);
   const [more, setMore] = useState(false);
   const [error, setError] = useState('');
-  const id = item?.id ?? null;
+  const id = item && canRemind(item) ? item.id : null;
   useEffect(() => {
     setSaved(null); setSignature(false); setDraft(null); setMore(false); setError('');
     if (!id) return;
@@ -55,7 +55,14 @@ export function useExpectedReminder(item: ExpectedPayment | null, scope: string 
   const send = () => { const text = getText(); if (text) void sendReminderOnWhatsApp(text, phone, setError); };
   const errorText = error ? <Text style={{ color: palette.expenseText, marginBottom: space.sm }} accessibilityLiveRegion="polite">{error}</Text> : null;
 
-  const actions = <View style={{ marginBottom: space.lg }}>
+  const actions = compact ? <View>
+    <Pressable onPress={send} disabled={!saved} accessibilityRole="button" accessibilityState={{ disabled: !saved }}
+      style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: 7, opacity: saved ? 1 : 0.5 }}>
+      <WhatsAppIcon size={16} color={palette.incomeText} />
+      <Text style={{ color: palette.incomeText, fontSize: 13, fontWeight: '500' }}>Remind on WhatsApp</Text>
+    </Pressable>
+    {errorText}
+  </View> : <View style={{ marginBottom: space.lg }}>
     <Button title="Remind on WhatsApp" icon={WhatsAppIcon} onPress={send} disabled={!saved} />
     <Pressable onPress={() => { setError(''); setMore(true); }} disabled={!saved} accessibilityRole="button" accessibilityLabel="More reminder options"
       style={({ pressed }) => ({ alignSelf: 'center', alignItems: 'center', justifyContent: 'center', minHeight: 44, paddingHorizontal: space.md, opacity: !saved ? 0.5 : pressed ? 0.7 : 1 })}>

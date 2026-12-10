@@ -164,7 +164,7 @@ export function useKeyboardVisible(): boolean {
  * swipe never conflict. All enter/exit animations (including backdrop) are driven by `rise`
  * and `dragY` so the Modal uses animationType="none".
  */
-export function Sheet({ visible, onClose, title, colors, children, footer, headerAction, footerGap = space.md }: { visible: boolean; onClose: () => void; title: string; colors: Colors; children: ReactNode; footer?: ReactNode; /** Optional button shown left of the close button (e.g. edit). */ headerAction?: ReactNode; /** Space left under the last item when there is a footer: give a long form more, so its end clears the footer. */ footerGap?: number }) {
+export function Sheet({ visible, onClose, title, colors, children, footer, headerAction, footerGap = space.md, handlesOnly = false }: { visible: boolean; onClose: () => void; title: string; colors: Colors; children: ReactNode; footer?: ReactNode; /** Optional button shown left of the close button (e.g. edit). */ headerAction?: ReactNode; /** Space left under the last item when there is a footer: give a long form more, so its end clears the footer. */ footerGap?: number; /** The title is supplied in the scrolling content. */ handlesOnly?: boolean }) {
   const keyboard = useKeyboardVisible();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const contentRef = useRef<ComponentRef<typeof View>>(null);
@@ -253,9 +253,13 @@ export function Sheet({ visible, onClose, title, colors, children, footer, heade
         {/* Swipe-down target: grabber pill + header row only — never conflicts with scroll */}
         <View {...panResponder.panHandlers}>
           <View style={[ui.grabber, { backgroundColor: colors.border }]} />
-          <View style={ui.sheetHeader}><Text style={[ui.sheetTitle, { color: colors.text, flex: 1 }]} numberOfLines={1}>{title}</Text>{headerAction ? <View style={{ marginRight: 10 }}>{headerAction}</View> : null}<Pressable onPress={animatedClose} hitSlop={14} accessibilityRole="button" accessibilityLabel="Close" style={[ui.closeButton, { backgroundColor: colors.card, borderColor: colors.border }]}><X color={colors.muted} size={18} /></Pressable></View>
+          {handlesOnly ? <View style={{ alignItems: 'flex-end', paddingHorizontal: 14 }}>
+            <Pressable onPress={animatedClose} accessibilityRole="button" accessibilityLabel="Close" style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+              <View style={[ui.closeButton, { width: 38, height: 38, borderRadius: 19, backgroundColor: colors.card, borderColor: colors.border }]}><X color={colors.muted} size={18} /></View>
+            </Pressable>
+          </View> : <View style={ui.sheetHeader}><Text style={[ui.sheetTitle, { color: colors.text, flex: 1 }]} numberOfLines={1}>{title}</Text>{headerAction ? <View style={{ marginRight: 10 }}>{headerAction}</View> : null}<Pressable onPress={animatedClose} hitSlop={14} accessibilityRole="button" accessibilityLabel="Close" style={[ui.closeButton, { backgroundColor: colors.card, borderColor: colors.border }]}><X color={colors.muted} size={18} /></Pressable></View>}
         </View>
-        <ScrollView ref={scrollRef} style={ui.sheetScroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 14, paddingBottom: footer ? footerGap : 28 }}>
+        <ScrollView ref={scrollRef} style={ui.sheetScroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingHorizontal: 20, paddingTop: handlesOnly ? 0 : 14, paddingBottom: footer ? footerGap : 28 }}>
           <View ref={contentRef} collapsable={false}>{children}</View>
         </ScrollView>
         {footer ? <View style={[ui.sheetFooter, { borderTopColor: colors.border, backgroundColor: colors.canvas }]}>{footer}</View> : null}

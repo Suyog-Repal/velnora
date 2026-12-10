@@ -21,9 +21,9 @@ if (Platform.OS === 'android' && typeof UIManager.setLayoutAnimationEnabledExper
 }
 
 /** Call right before a state change that shows/hides rows so the change animates (skipped with reduce-motion). */
-export function useAnimateNext(): () => void {
+export function useAnimateNext(duration = LayoutAnimation.Presets.easeInEaseOut.duration): () => void {
   const reduce = useReduceMotion();
-  return useCallback(() => { if (!reduce) { try { LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut); } catch { /* best effort */ } } }, [reduce]);
+  return useCallback(() => { if (!reduce) { try { LayoutAnimation.configureNext({ ...LayoutAnimation.Presets.easeInEaseOut, duration }); } catch { /* best effort */ } } }, [duration, reduce]);
 }
 
 /** Pressable that gives tactile feedback (springs down on press, back on release). */

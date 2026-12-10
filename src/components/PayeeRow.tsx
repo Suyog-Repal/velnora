@@ -5,7 +5,7 @@ import { type } from '../../typography';
 import type { PersonAggregate } from '../services/peopleService';
 import type { Colors } from '../ui/common';
 import { Tap } from '../ui/rows';
-import { payeeAvatarTint, payeeInitials } from './payeeRowModel';
+import { PayeeAvatar } from './PayeeAvatar';
 import { signedAmount } from './transactionRowModel';
 
 const avatarSize = 42;
@@ -16,7 +16,6 @@ const pastYearDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: '
 export const PayeeRow = memo(function PayeeRow({ payee, divider, colors, onOpen }: {
   payee: PersonAggregate; divider: boolean; colors: Colors; onOpen: (key: string) => void;
 }) {
-  const [backgroundColor, avatarText] = payeeAvatarTint(payee.name, colors.canvas === palette.darkCanvas);
   const last = new Date(payee.lastAt);
   const dateFormat = last.getFullYear() === new Date().getFullYear() ? currentYearDate : pastYearDate;
   const count = `${payee.count} transaction${payee.count === 1 ? '' : 's'}`;
@@ -26,9 +25,7 @@ export const PayeeRow = memo(function PayeeRow({ payee, divider, colors, onOpen 
   const label = [payee.name, summary, received && `Received ${received}`, paid && `Paid ${paid}`].filter(Boolean).join(', ');
 
   return <Tap onPress={() => onOpen(payee.key)} label={label} style={styles.row}>
-    <View style={[styles.avatar, { backgroundColor }]}>
-      <Text style={[styles.initials, { color: avatarText }]}>{payeeInitials(payee.name)}</Text>
-    </View>
+    <PayeeAvatar name={payee.name} size={avatarSize} dark={colors.canvas === palette.darkCanvas} />
     <View style={styles.details}>
       <Text numberOfLines={1} style={[styles.name, { color: colors.text }]}>{payee.name}</Text>
       <Text numberOfLines={1} style={[type.caption, { color: colors.muted, marginTop: 2 }]}>{summary}</Text>
@@ -43,8 +40,6 @@ export const PayeeRow = memo(function PayeeRow({ payee, divider, colors, onOpen 
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 64, paddingVertical: 11 },
-  avatar: { width: avatarSize, height: avatarSize, borderRadius: avatarSize / 2, justifyContent: 'center', alignItems: 'center' },
-  initials: { fontSize: 14, fontWeight: '600' },
   details: { flex: 1, minWidth: 0, marginLeft: nameGap, marginRight: 10 },
   name: { fontSize: 15, lineHeight: 20, fontWeight: '500' },
   amounts: { alignItems: 'flex-end', flexShrink: 0, maxWidth: '40%' },

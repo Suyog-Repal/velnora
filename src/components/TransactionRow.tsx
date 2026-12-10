@@ -14,6 +14,8 @@ import { relativeDay, rowModel, timeOfDay, type RowDirection, type RowSyncState,
 export interface TransactionRowProps {
   name: string;
   category: string;
+  /** Custom secondary text for histories that use the category as the title. */
+  metadata?: string;
   /** Already signed and formatted ("−₹1,285", "+₹375"). */
   amount: string;
   direction: RowDirection;
@@ -64,15 +66,17 @@ function SourceChip({ tag, colors }: { tag: SourceTag; colors: Colors }) {
 function TransactionRowBase(p: TransactionRowProps) {
   const income = p.direction === 'income';
   const syncWords = p.sync === 'failed' ? ', sync failed' : p.sync === 'pending' ? ', pending sync' : '';
+  const spokenAmount = p.amount.replace('−', 'minus ');
+  const details = p.metadata === undefined ? `${p.category}, ${spokenAmount}, ${p.when}` : `${p.metadata}, ${spokenAmount}`;
   return <Pressable onPress={p.onPress} disabled={!p.onPress} accessibilityRole="button"
-    accessibilityLabel={`${income ? 'Income' : 'Expense'}, ${p.name}, ${p.category}, ${p.amount.replace('−', 'minus ')}, ${p.when}, ${p.source.label}${p.needsReview ? ', needs review' : ''}${syncWords}`}
+    accessibilityLabel={`${income ? 'Income' : 'Expense'}, ${p.name}, ${details}, ${p.source.label}${p.needsReview ? ', needs review' : ''}${syncWords}`}
     android_ripple={{ color: tint(palette.emerald, 0.1) }}
     style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', minHeight: 64, paddingVertical: 11, opacity: pressed ? 0.85 : 1 })}>
     <CategoryTile direction={p.direction} color={p.categoryColor} icon={p.categoryIcon} />
     <View style={{ flex: 1, minWidth: 0, marginLeft: 12, marginRight: 10 }}>
       <Text numberOfLines={1} style={{ fontSize: 15, lineHeight: 20, fontWeight: '500', color: p.colors.text }}>{p.name}</Text>
       <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2 }}>
-        <Text numberOfLines={1} style={{ ...type.caption, color: p.colors.muted, flexShrink: 1 }}>{p.category} · {p.when}</Text>
+        <Text numberOfLines={1} style={{ ...type.caption, color: p.colors.muted, flexShrink: 1 }}>{p.metadata ?? `${p.category} · ${p.when}`}</Text>
         <SourceChip tag={p.source} colors={p.colors} />
         {p.hasLocation ? <View style={{ marginLeft: 5 }} accessibilityLabel="Has location"><MapPin size={12} color={p.colors.muted} /></View> : null}
         {p.hasReceipt ? <View style={{ marginLeft: 5 }} accessibilityLabel="Has receipt"><ReceiptIcon size={12} color={p.colors.muted} /></View> : null}
