@@ -1,8 +1,8 @@
-import { normalizeMerchantKey } from './merchantAliasService.ts';
+import { toTitleCase } from '../utils/format.ts';
 import type { TransactionEntity } from '../db/types.ts';
 
 export interface PersonAggregate {
-  key: string; name: string;
+  key: string; name: string; rawName: string;
   incomingPaise: number; outgoingPaise: number; incomingCount: number; outgoingCount: number;
   count: number; netPaise: number; lastAt: string;
 }
@@ -23,12 +23,14 @@ export function totalsOf(transactions: TransactionEntity[]): Totals {
   return t;
 }
 
-/** Groups by exact normalized name (same conservative identity as merchant aliases). Display name = most frequent spelling. */
+export const payeeDisplayKey = (name: string): string => toTitleCase(name).toLowerCase();
+
+/** Groups transactions for display and keeps the most frequent raw name for form defaults. */
 export function aggregatePeople(transactions: TransactionEntity[]): PersonAggregate[] {
   const map = new Map<string, { names: Map<string, number>; txs: TransactionEntity[] }>();
   for (const x of transactions) {
     if (!live(x)) continue;
-    const key = normalizeMerchantKey(x.counterparty);
+    const key = payeeDisplayKey(x.counterparty);
     if (!key) continue;
     const g = map.get(key) ?? { names: new Map<string, number>(), txs: [] as TransactionEntity[] };
     g.names.set(x.counterparty.trim(), (g.names.get(x.counterparty.trim()) ?? 0) + 1);
@@ -38,12 +40,12 @@ export function aggregatePeople(transactions: TransactionEntity[]): PersonAggreg
   const out: PersonAggregate[] = [];
   for (const [key, g] of map) {
     const t = totalsOf(g.txs);
-    const name = [...g.names.entries()].sort((a, b) => b[1] - a[1])[0][0];
-    out.push({ key, name, ...t, lastAt: g.txs.reduce((m, x) => (x.transaction_date > m ? x.transaction_date : m), '') });
+    const rawName = [...g.names.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    out.push({ key, name: toTitleCase(rawName), rawName, ...t, lastAt: g.txs.reduce((m, x) => (x.transaction_date > m ? x.transaction_date : m), '') });
   }
-  return out.sort((a, b) => b.count - a.count || b.lastAt.localeCompare(a.lastAt));
+  return out.sort((a, b) => b.count - a.count || b.lastAt.localeCompare(a.lastAt) || a.key.localeCompare(b.key));
 }
 
 export function personTransactions(transactions: TransactionEntity[], key: string): TransactionEntity[] {
-  return transactions.filter((x) => live(x) && normalizeMerchantKey(x.counterparty) === key).sort((a, b) => b.transaction_date.localeCompare(a.transaction_date));
+  return transactions.filter((x) => live(x) && payeeDisplayKey(x.counterparty) === key).sort((a, b) => b.transaction_date.localeCompare(a.transaction_date));
 }

@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { palette, radius, tint } from '../../theme';
 import { typo } from '../../typography';
@@ -7,9 +7,11 @@ import { ArrowDownLeft, ArrowUpRight, Eye, EyeOff } from '../../icons';
 import { Button, CategoryIcon, Chip, EmptyBlock, Initial, Input, Labeled, SearchField, Segmented, Sheet, currencySymbol, formatPaise, type Colors, readableOn } from '../ui/common';
 import { DateField } from '../ui/CalendarDatePicker';
 import { Reveal, Tap } from './ProfileView';
+import { PayeeRow } from '../components/PayeeRow';
+import { toTitleCase } from '../utils/format';
 import { TransactionEntityRow } from '../components/TransactionRow';
 import { useProgressiveCount } from '../ui/perf';
-import { aggregatePeople, personTransactions, totalsOf, type PersonAggregate } from '../services/peopleService';
+import { aggregatePeople, payeeDisplayKey, personTransactions, totalsOf, type PersonAggregate } from '../services/peopleService';
 import {
   createExpected, deleteExpected, expectedBadge, isOverdue, listExpected, markSettled, outstandingPaise, recordPayment, recordPaymentWithTransaction, summarizeExpected, updateExpected,
   type ExpectedDirection, type ExpectedPayment,
@@ -62,22 +64,6 @@ function Tile({ label, value, sub, color, colors, icon, hidden, onToggleHidden }
   </View>;
 }
 
-/** One person row. Memoised with a stable onOpen, so progressive list growth never re-renders rows already shown. */
-const PersonRow = memo(function PersonRow({ p, last, colors, onOpen }: { p: PersonAggregate; last: boolean; colors: Colors; onOpen: (key: string) => void }) {
-  return <Tap onPress={() => onOpen(p.key)} label={`${p.name}, ${p.count} transaction${p.count === 1 ? '' : 's'}`}
-            style={{ flexDirection: 'row', alignItems: 'center', minHeight: 64, paddingVertical: 12, borderBottomWidth: last ? 0 : 1, borderBottomColor: colors.border }}>
-            <Initial label={p.name} color={palette.emerald} size={40} />
-            <View style={{ flex: 1, marginHorizontal: 12, minWidth: 0 }}>
-              <Text numberOfLines={1} style={{ ...typo.cardTitle, color: colors.text }}>{p.name}</Text>
-              <Text numberOfLines={1} style={{ ...typo.caption, color: colors.muted, marginTop: 2 }}>{p.count} transaction{p.count === 1 ? '' : 's'} · last {fmtDate(p.lastAt)}</Text>
-            </View>
-            <View style={{ alignItems: 'flex-end', flexShrink: 0, maxWidth: '40%' }}>
-              {p.incomingPaise > 0 ? <Text style={{ color: palette.accentText, ...typo.amountSm }} numberOfLines={1} adjustsFontSizeToFit>+{formatPaise(p.incomingPaise)}</Text> : null}
-              {p.outgoingPaise > 0 ? <Text style={{ color: palette.expenseText, ...typo.amountSm }} numberOfLines={1} adjustsFontSizeToFit>-{formatPaise(p.outgoingPaise)}</Text> : null}
-            </View>
-  </Tap>;
-});
-
 export function PeopleView({ transactions, categories, session, colors, refreshKey, onOpenTx, onChanged, onAddTransaction, onAddSplit, initialTab = 'people', initialFilter, initialExpectedId }: {
   transactions: TransactionEntity[]; categories: CategoryView[]; session: Session | null; colors: Colors; refreshKey: number;
   onOpenTx: (tx: TransactionEntity) => void; onChanged: () => void; onAddTransaction: () => void;
@@ -105,8 +91,8 @@ export function PeopleView({ transactions, categories, session, colors, refreshK
 
   const people = useMemo(() => aggregatePeople(transactions), [transactions]);
   const all = useMemo(() => totalsOf(transactions), [transactions]);
-  const q = query.trim().toLowerCase();
-  const shown = useMemo(() => (q ? people.filter((p) => p.name.toLowerCase().includes(q)) : people), [people, q]);
+  const q = payeeDisplayKey(query);
+  const shown = useMemo(() => (q ? people.filter((p) => p.key.includes(q)) : people), [people, q]);
   // First rows paint immediately; the rest follow in small chunks (restarts on a new search).
   const limit = useProgressiveCount(shown.length, `${q}|${people.length}`);
   const person = people.find((p) => p.key === personKey) ?? null;
@@ -119,7 +105,11 @@ export function PeopleView({ transactions, categories, session, colors, refreshK
 
     {tab === 'friends' || tab === 'groups' ? <SplitPeople tab={tab} scope={scope} colors={colors} refreshKey={refreshKey} onChanged={onChanged} expected={expected} onGoExpected={() => setTab('expected')}
       onOpenExpected={(e) => { setTab('expected'); setDetailId(e.id); }} onAddSplit={onAddSplit} /> : null}
-    {tab === 'payees' ? <View>
+    {tab === 'payees' ? <View style={{ paddingBottom: 16 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 12 }}>
+        <Text accessibilityRole="header" style={{ ...typo.cardTitle, color: colors.text }}>Payees</Text>
+        <Text style={{ ...typo.caption, color: colors.muted }}>Most transactions</Text>
+      </View>
       <Reveal index={0}><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
         <Tile icon={<ArrowDownLeft size={16} color={palette.accentText} />} label="Received" value={formatPaise(all.incomingPaise)} sub={`${all.incomingCount} transaction${all.incomingCount === 1 ? '' : 's'}`} color={palette.accentText} colors={colors}
           hidden={totalsHidden.isHidden('received')} onToggleHidden={() => totalsHidden.toggle('received')} />
@@ -128,11 +118,11 @@ export function PeopleView({ transactions, categories, session, colors, refreshK
         <Tile label="Net" value={formatPaise(all.netPaise)} sub={`${people.length} ${people.length === 1 ? 'person' : 'people'}`} colors={colors} />
         <Tile label="Transactions" value={String(all.count)} sub="all time" colors={colors} />
       </View></Reveal>
-      <SearchField colors={colors} value={query} onChangeText={setQuery} placeholder="Search people" accessibilityLabel="Search people" />
-      {people.length === 0 ? <View><EmptyBlock title="No people yet" text="People appear here from the merchants and names on your transactions." colors={colors} /><Pressable onPress={onAddTransaction}><Text style={{ color: palette.accentText, fontWeight: '700', textAlign: 'center' }}>Add transaction</Text></Pressable></View>
+      <SearchField colors={colors} value={query} onChangeText={setQuery} placeholder="Search payees" pill />
+      {people.length === 0 ? <View><EmptyBlock title="No payees yet" text="People appear here from the merchants and names on your transactions." colors={colors} /><Pressable onPress={onAddTransaction}><Text style={{ color: palette.accentText, fontWeight: '700', textAlign: 'center' }}>Add transaction</Text></Pressable></View>
         : shown.length === 0 ? <EmptyBlock title="No match" text="No one matches that search." colors={colors} />
-        : <View style={{ backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: radius.lg, paddingHorizontal: 14, overflow: 'hidden' }}>
-          {shown.slice(0, limit).map((p, i) => <PersonRow key={p.key} p={p} last={i === shown.length - 1} colors={colors} onOpen={setPersonKey} />)}
+        : <View removeClippedSubviews style={{ backgroundColor: colors.card, borderColor: colors.border, borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.lg, paddingHorizontal: 14, marginTop: 12, overflow: 'hidden' }}>
+          {shown.slice(0, limit).map((p, i) => <PayeeRow key={p.key} payee={p} divider={i < limit - 1} colors={colors} onOpen={setPersonKey} />)}
         </View>}
     </View> : null}
     {tab === 'expected' ? <ExpectedTab expected={expected} summary={summary} initialFilter={startFilter} colors={colors} onAdd={() => setForm({})} onOpen={(e) => setDetailId(e.id)} /> : null}
@@ -164,11 +154,11 @@ function ExpectedTab({ expected, summary, initialFilter, colors, onAdd, onOpen }
     {items.length === 0 ? <EmptyBlock title={filter === 'settled' ? 'Nothing settled yet' : filter === 'overdue' ? 'Nothing overdue' : filter === 'pay' ? 'Nothing to pay' : 'No expected payments'} text="Track money someone will pay you (or that you will pay), with a reason. It settles automatically when the matching payment arrives." colors={colors} />
       : items.map((e, i) => {
         const over = isOverdue(e); const recv = e.direction === 'receive'; const pct = Math.min(100, Math.floor((e.paid_paise * 100) / e.amount_paise));
-        return <Reveal key={e.id} index={Math.min(i, 8) + 1}><Tap onPress={() => onOpen(e)} label={e.person} style={{ backgroundColor: colors.card, borderColor: over ? `${palette.danger}88` : colors.border, borderWidth: 1, borderRadius: 16, padding: 14, marginTop: 10 }}>
+        return <Reveal key={e.id} index={Math.min(i, 8) + 1}><Tap onPress={() => onOpen(e)} label={toTitleCase(e.person)} style={{ backgroundColor: colors.card, borderColor: over ? `${palette.danger}88` : colors.border, borderWidth: 1, borderRadius: 16, padding: 14, marginTop: 10 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <Initial label={e.person} color={recv ? palette.emerald : palette.danger} size={36} />
+            <Initial label={toTitleCase(e.person)} color={recv ? palette.emerald : palette.danger} size={36} />
             <View style={{ flex: 1, marginHorizontal: 10 }}>
-              <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '700' }}>{e.person}</Text>
+              <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '700' }}>{toTitleCase(e.person)}</Text>
               <Text numberOfLines={1} style={{ ...typo.caption, color: colors.muted }}>{recv ? 'Will pay you' : 'You will pay'}{e.note ? ` · ${e.note}` : ''}</Text>
             </View>
             <View style={{ alignItems: 'flex-end' }}>
@@ -198,7 +188,8 @@ function PersonSheet({ person, transactions, categories, expected, colors, onClo
   const totals = useMemo(() => totalsOf(inPeriod), [inPeriod]);
   const list = inPeriod.filter((t) => dir === 'all' || t.direction === dir);
   const colorOf = new Map(categories.map((c) => [c.name.toLowerCase(), c.color])); const iconOf = new Map(categories.map((c) => [c.name.toLowerCase(), c.icon]));
-  const theirs = person ? expected.filter((e) => e.person_key === person.key) : [];
+  const expectedKey = person ? normalizeMerchantKey(person.rawName) : null;
+  const theirs = expectedKey ? expected.filter((e) => e.person_key === expectedKey) : [];
   const owesMe = theirs.filter((e) => e.status === 'pending' && e.direction === 'receive').reduce((s, e) => s + outstandingPaise(e), 0);
   const iOwe = theirs.filter((e) => e.status === 'pending' && e.direction === 'pay').reduce((s, e) => s + outstandingPaise(e), 0);
   if (!person) return null;
@@ -220,11 +211,11 @@ function PersonSheet({ person, transactions, categories, expected, colors, onClo
     <Text style={{ color: colors.muted, ...typo.label, marginTop: 6, marginBottom: 8 }}>EXPECTED PAYMENTS</Text>
     {owesMe > 0 ? <Text style={{ color: palette.accentText, fontWeight: '700', marginBottom: 6, fontVariant: ['tabular-nums'] }}>{person.name} still owes you {formatPaise(owesMe)}</Text> : null}
     {iOwe > 0 ? <Text style={{ color: palette.expenseText, fontWeight: '700', marginBottom: 6, fontVariant: ['tabular-nums'] }}>You still owe {person.name} {formatPaise(iOwe)}</Text> : null}
-    {theirs.length === 0 ? <Text style={{ color: colors.muted, marginBottom: 8 }}>Nothing expected from or to {person.name}.</Text> : theirs.map((e) => <Tap key={e.id} onPress={() => onOpenExpected(e)} label={e.person}
+    {theirs.length === 0 ? <Text style={{ color: colors.muted, marginBottom: 8 }}>Nothing expected from or to {person.name}.</Text> : theirs.map((e) => <Tap key={e.id} onPress={() => onOpenExpected(e)} label={toTitleCase(e.person)}
       style={{ flexDirection: 'row', justifyContent: 'space-between', backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: 14, padding: 12, marginBottom: 8 }}>
       <View style={{ flex: 1 }}><Text style={{ color: colors.text, fontWeight: '700' }} numberOfLines={1}>{e.note || (e.direction === 'receive' ? 'Will pay you' : 'You will pay')}</Text><Text style={{ color: isOverdue(e) ? palette.expenseText : colors.muted, fontSize: 12 }}>{e.status === 'settled' ? 'Settled' : e.due_date ? `${isOverdue(e) ? 'Overdue' : 'Due'} ${fmtDue(e.due_date)}` : 'No due date'}</Text></View>
       <Text style={{ color: e.status === 'settled' ? colors.muted : e.direction === 'receive' ? palette.accentText : palette.expenseText, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{formatPaise(e.status === 'settled' ? e.amount_paise : outstandingPaise(e))}</Text></Tap>)}
-    <Button title="Add expected payment" kind="ghost" onPress={() => onAddExpected(person.name)} />
+    <Button title="Add expected payment" kind="ghost" onPress={() => onAddExpected(person.rawName)} />
 
     <Text style={{ color: colors.muted, ...typo.label, marginTop: 14, marginBottom: 8 }}>HISTORY</Text>
     <View style={{ flexDirection: 'row', marginBottom: 8 }}>
@@ -270,7 +261,7 @@ function ExpectedForm({ state, people, scope, colors, onClose, onSaved }: {
       <Chip label="I will pay them" active={direction === 'pay'} onPress={() => setDirection('pay')} colors={colors} color={palette.danger} /></View></Labeled> : null}
     <Labeled label="PERSON" colors={colors}>
       <Input colors={colors} value={person} onChangeText={setPerson} placeholder="Name" maxLength={80} />
-      {!edit && people.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 8 }}>{people.slice(0, 8).map((p) => <Chip key={p.key} label={p.name} active={normalizeMerchantKey(person) === p.key} onPress={() => setPerson(p.name)} colors={colors} />)}</ScrollView> : null}
+      {!edit && people.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 8 }}>{people.slice(0, 8).map((p) => <Chip key={p.key} label={p.name} active={payeeDisplayKey(person) === p.key} onPress={() => setPerson(p.rawName)} colors={colors} />)}</ScrollView> : null}
     </Labeled>
     <Labeled label={`AMOUNT (${currencySymbol()})`} colors={colors}><Input colors={colors} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="0.00" /></Labeled>
     <Labeled label="REASON / NOTE (OPTIONAL)" colors={colors}><Input colors={colors} value={note} onChangeText={setNote} placeholder="e.g. Dinner split, loan, rent share" maxLength={200} /></Labeled>
@@ -297,9 +288,9 @@ function ExpectedDetail({ item, scope, colors, onClose, onChanged, onEdit }: { i
     const paise = Math.round(rupees * 100); const db = getServiceDb();
     if (asTx) await recordPaymentWithTransaction(db, scope, item.id, { amountPaise: paise }); else await recordPayment(db, scope, item.id, { amountPaise: paise });
   });
-  return <><Sheet visible onClose={onClose} title={item.person} colors={colors}>
+  return <><Sheet visible onClose={onClose} title={toTitleCase(item.person)} colors={colors}>
     <Text style={{ ...typo.amountLg, fontSize: 30, color: item.status === 'settled' ? colors.muted : recv ? palette.accentText : palette.expenseText, fontVariant: ['tabular-nums'] }}>{formatPaise(item.status === 'settled' ? item.amount_paise : left)}</Text>
-    <Text style={{ color: colors.muted, marginBottom: 12 }}>{item.status === 'settled' ? `Settled${item.settled_at ? ` on ${fmtDate(item.settled_at)}` : ''}` : recv ? `still to receive from ${item.person}` : `still to pay to ${item.person}`}</Text>
+    <Text style={{ color: colors.muted, marginBottom: 12 }}>{item.status === 'settled' ? `Settled${item.settled_at ? ` on ${fmtDate(item.settled_at)}` : ''}` : recv ? `still to receive from ${toTitleCase(item.person)}` : `still to pay to ${toTitleCase(item.person)}`}</Text>
     {item.note ? <View style={{ backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: 14, padding: 12, marginBottom: 12 }}><Text style={{ color: colors.muted, fontSize: 12, fontWeight: '600' }}>REASON</Text><Text style={{ color: colors.text, marginTop: 4 }}>{item.note}</Text></View> : null}
     <Text style={{ color: colors.muted, marginBottom: 4, fontVariant: ['tabular-nums'] }}>Total {formatPaise(item.amount_paise)} · paid {formatPaise(item.paid_paise)}</Text>
     <Text style={{ color: over ? palette.expenseText : colors.muted, fontWeight: over ? '700' : '500', marginBottom: 12 }}>{item.due_date ? `${over ? 'Overdue since' : 'Expected by'} ${fmtDue(item.due_date)}` : 'No due date'}</Text>

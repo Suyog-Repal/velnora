@@ -3,7 +3,7 @@
  */
 
 /** Short all-caps tokens that are acronyms, kept as they are. Add to this list as needed. */
-export const KEEP_UPPERCASE: readonly string[] = ['UPI', 'SBI', 'HDFC', 'ICICI', 'BOB', 'ATM', 'EMI', 'SIP', 'IMPS', 'NEFT', 'RTGS', 'NACH', 'POS', 'GST', 'LIC', 'IRCTC', 'PNB', 'IDFC', 'RBL', 'KYC'];
+export const KEEP_UPPERCASE: readonly string[] = ['UPI', 'SBI', 'HDFC', 'ICICI', 'BOB', 'ATM', 'EMI', 'SIP', 'SPCE', 'SPIT', 'IRCTC', 'KFC', 'IMPS', 'NEFT', 'RTGS', 'NACH', 'POS', 'GST', 'LIC', 'PNB', 'IDFC', 'RBL', 'KYC'];
 const ACRONYMS = new Set(KEEP_UPPERCASE);
 
 /** Already written in capitals and on the list ("SBI", "UPI:", "(EMI)"). A name like "Bob" is not touched. */
@@ -20,11 +20,10 @@ function isAcronym(word: string): boolean {
 export function toTitleCase(name: string | null | undefined): string {
   const clean = (name ?? '').replace(/\s+/g, ' ').trim();
   if (!clean) return '';
-  return clean.split(' ').map((word) => {
-    if (isAcronym(word)) return word;
-    // After a hyphen, or after an apostrophe followed by 2+ letters (O'Neil, D'Souza), but not a possessive or contraction ('s, 't).
-    return word.toLowerCase().replace(/(^|[-(\/]|['’](?=[a-zà-ɏ]{2}))([a-zà-ɏ])/g, (_, sep: string, ch: string) => sep + ch.toUpperCase());
-  }).join(' ');
+  return clean.toLowerCase().replace(/(^|[ (\/'’-])(\p{L}[\p{L}\p{M}\p{N}]*)/gu, (_, separator: string, word: string) => {
+    const upper = word.toUpperCase();
+    return separator + (ACRONYMS.has(upper) ? upper : word.replace(/^\p{L}/u, (letter) => letter.toUpperCase()));
+  });
 }
 
 /** "Food & Dining" -> "Food and dining", "OTHER EXPENSES" -> "Other expenses", "family" -> "Family". Acronyms kept. */

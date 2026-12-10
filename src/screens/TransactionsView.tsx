@@ -1,3 +1,4 @@
+import { toTitleCase } from '../utils/format';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useProgressiveCount } from '../ui/perf';
@@ -33,7 +34,7 @@ export function filterTransactions(items: TransactionEntity[], f: { type: 'all' 
     (f.type === 'all' || t.direction === f.type) &&
     (!f.category || t.category.toLowerCase() === f.category.toLowerCase()) &&
     inDateRange(t.transaction_date, f.from, f.to) &&
-    (!q || t.counterparty.toLowerCase().includes(q) || (t.description ?? '').toLowerCase().includes(q) || t.category.toLowerCase().includes(q)));
+    (!q || toTitleCase(t.counterparty).toLowerCase().includes(q) || (t.description ?? '').toLowerCase().includes(q) || t.category.toLowerCase().includes(q)));
 }
 
 

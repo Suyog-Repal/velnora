@@ -1,3 +1,4 @@
+import { toTitleCase } from '../utils/format';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { palette, radius, tint } from '../../theme';
@@ -94,7 +95,7 @@ export function SplitFields({ split, totalPaise, colors, payerLocked }: { split:
   const { draft, setDraft, contacts, groups, attempted } = split;
   const labels = useMemo(() => { const m = contactLabels(contacts); m.set(SELF, 'You'); return m; }, [contacts]);
   const evaluation: DraftEvaluation = useMemo(() => evaluateDraft(draft, totalPaise), [draft, totalPaise]);
-  const nameOf = (id: string) => labels.get(id) ?? 'Removed person';
+  const nameOf = (id: string) => toTitleCase(labels.get(id)) || 'Removed person';
   const shareOf = (id: string) => evaluation.perPerson.find((p) => p.party === id)?.sharePaise ?? null;
   const chosenGroup = groups.find((g) => g.id === draft.groupId) ?? null;
   const people: string[] = [SELF, ...(chosenGroup ? chosenGroup.memberIds : contacts.map((c) => c.id))];

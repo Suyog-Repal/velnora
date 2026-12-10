@@ -1,3 +1,4 @@
+import { toTitleCase } from '../utils/format';
 /**
  * Investment transactions on screen: a plan's money summary, its plan dates, its history, and the forms to record or
  * correct an entry (by hand, or from a bank payment). Planned reminders are never shown as payments: a date only reads
@@ -299,7 +300,7 @@ export function RecordFromLedgerSheet({ tx, scope, colors, onClose, onDone }: {
 
   return <Sheet visible onClose={onClose} title="Record as investment" colors={colors} footer={footer} footerGap={space.xl}>
     <Text style={{ color: colors.text, ...type.body, marginBottom: space.md }}>
-      {formatPaise(tx.amount_paise)} {isDebit ? 'paid to' : 'received from'} {tx.counterparty} on {formatDisplayDate(day)}.{' '}
+      {formatPaise(tx.amount_paise)} {isDebit ? 'paid to' : 'received from'} {toTitleCase(tx.counterparty)} on {formatDisplayDate(day)}.{' '}
       {isDebit ? 'As a contribution it moves money into your investment, so it no longer counts as spending.' : 'As a redemption it’s money back from your investment, so it doesn’t count as income.'}
     </Text>
 

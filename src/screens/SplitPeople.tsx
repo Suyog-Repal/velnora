@@ -1,3 +1,4 @@
+import { toTitleCase } from '../utils/format';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
 import { palette, radius, tint } from '../../theme';
@@ -119,7 +120,7 @@ function ExpenseSheet({ expense, labels, scope, colors, onClose, onChanged }: { 
   const [editing, setEditing] = useState(false);
   useEffect(() => { setEditing(false); }, [expense?.id]);
   if (!expense) return null;
-  const name = (id: string) => labels.get(id) ?? 'Removed person';
+  const name = (id: string) => toTitleCase(labels.get(id)) || 'Removed person';
   const linked = !!expense.transaction_id;
   const payers = expense.rows.filter((r) => r.paidPaise > 0);
   const remove = () => Alert.alert(linked ? 'Remove split?' : 'Delete expense?',
@@ -128,7 +129,7 @@ function ExpenseSheet({ expense, labels, scope, colors, onClose, onChanged }: { 
       { text: linked ? 'Remove' : 'Delete', style: 'destructive', onPress: () => { void deleteSplitExpense(getServiceDb(), scope, expense.id).then(() => { onChanged(); onClose(); }); } },
     ]);
   return <>
-    <Sheet visible={!editing} onClose={onClose} title={expense.title} colors={colors}>
+    <Sheet visible={!editing} onClose={onClose} title={expense.transaction_id ? toTitleCase(expense.title) : expense.title} colors={colors}>
       <Text style={{ color: colors.text, fontSize: 28, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{formatPaise(expense.total_paise)}</Text>
       <Text style={{ color: colors.muted, marginTop: 2 }}>{fmtDate(expense.expense_date)} · {expense.category} · {payers.length ? `paid by ${payers.map((p) => name(p.party)).join(' and ')}` : ''}</Text>
       <Section colors={colors}>WHO OWES WHAT</Section>
@@ -149,7 +150,7 @@ function ExpenseSheet({ expense, labels, scope, colors, onClose, onChanged }: { 
         <View style={{ flex: 1 }}><Button title={linked ? 'Remove split' : 'Delete'} kind="danger" onPress={remove} /></View>
       </View>
     </Sheet>
-    {!linked ? <SplitSheet visible={editing} onClose={() => setEditing(false)} scope={scope} title={expense.title} totalPaise={expense.total_paise} existing={expense} lockPayer={false} colors={colors}
+    {!linked ? <SplitSheet visible={editing} onClose={() => setEditing(false)} scope={scope} title={expense.transaction_id ? toTitleCase(expense.title) : expense.title} totalPaise={expense.total_paise} existing={expense} lockPayer={false} colors={colors}
       onSubmit={async (input) => {
         await updateSplitExpense(getServiceDb(), scope, expense.id, { ...input, title: expense.title, category: expense.category, expenseDate: expense.expense_date, totalPaise: expense.total_paise, note: expense.note });
         setEditing(false); onChanged(); onClose();
@@ -162,11 +163,11 @@ function ExpenseRows({ expenses, labels, colors, onOpen }: { expenses: SplitExpe
   return <Card colors={colors}>
     {expenses.map((e, i) => {
       const mine = e.rows.find((r) => r.party === SELF)?.sharePaise ?? 0;
-      const payers = e.rows.filter((r) => r.paidPaise > 0).map((r) => labels.get(r.party) ?? 'Removed person');
+      const payers = e.rows.filter((r) => r.paidPaise > 0).map((r) => toTitleCase(labels.get(r.party)) || 'Removed person');
       return <Pressable key={e.id} onPress={() => onOpen(e)} accessibilityRole="button" accessibilityLabel={`${e.title}, ${formatPaise(e.total_paise)}`}
         style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', minHeight: 60, paddingVertical: 10, borderBottomWidth: i === expenses.length - 1 ? 0 : 1, borderBottomColor: colors.border, opacity: pressed ? 0.7 : 1 })}>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '700' }}>{e.title}</Text>
+          <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '700' }}>{e.transaction_id ? toTitleCase(e.title) : e.title}</Text>
           <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>{fmtDate(e.expense_date)} · {payers.length ? `${payers.join(' and ')} paid` : 'no payer'}</Text>
         </View>
         <View style={{ alignItems: 'flex-end', marginLeft: 10 }}>
@@ -194,11 +195,11 @@ function FriendSheet({ friendId, data, expected, scope, colors, onClose, onChang
   if (!friend) return null;
   const detail = buildFriendDetail(friend.contact.id, data.allGroups, data.ledger);
   const pending = expected.filter((e) => e.status === 'pending' && e.person_key === friend.contact.name_key);
-  const confirmDelete = () => Alert.alert('Delete friend?', `${friend.label} is removed from your friends. Past expenses keep their name.`, [
+  const confirmDelete = () => Alert.alert('Delete friend?', `${toTitleCase(friend.label)} is removed from your friends. Past expenses keep their name.`, [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Delete', style: 'destructive', onPress: () => { void deleteContact(getServiceDb(), scope, friend.contact.id).then(() => { onChanged(); onClose(); }).catch((e) => Alert.alert('Cannot delete yet', messageOf(e, 'Could not delete.'))); } },
   ]);
-  return <Sheet visible onClose={onClose} title={friend.label} colors={colors}>
+  return <Sheet visible onClose={onClose} title={toTitleCase(friend.label)} colors={colors}>
     <Reveal index={0}><BalanceCard netPaise={friend.balancePaise} owedPaise={Math.max(0, friend.balancePaise)} owePaise={Math.max(0, -friend.balancePaise)} colors={colors} /></Reveal>
     {friend.contact.phone || friend.contact.upi_id ? <Text style={{ color: colors.muted, marginTop: 8, fontSize: 12 }}>{[friend.contact.phone, friend.contact.upi_id].filter(Boolean).join(' · ')}  (stays on this device)</Text> : null}
     <View style={{ marginTop: 12 }}><Button title={friend.balancePaise === 0 ? 'Record a payment' : friend.balancePaise > 0 ? 'Settle up' : 'Pay back'} kind={friend.balancePaise === 0 ? 'ghost' : 'primary'}
@@ -256,7 +257,7 @@ function CreateGroupSheet({ visible, friends, scope, colors, onClose, onCreated 
     <Labeled label="GROUP NAME" colors={colors}><Input colors={colors} value={name} onChangeText={(t) => { setName(t); setError(''); }} placeholder="e.g. Goa trip" autoCapitalize="words" maxLength={80} accessibilityLabel="Group name" /></Labeled>
     <Text style={{ color: colors.muted, fontSize: 11, fontWeight: '700', letterSpacing: 0.6, marginBottom: 8 }}>MEMBERS</Text>
     <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-      {all.map((c) => <Chip key={c.id} label={c.name} active={picked.includes(c.id)} onPress={() => toggle(c.id)} colors={colors} />)}
+      {all.map((c) => <Chip key={c.id} label={toTitleCase(c.name)} active={picked.includes(c.id)} onPress={() => toggle(c.id)} colors={colors} />)}
     </View>
     <AddPerson colors={colors} onAdd={async (n, p) => { const c = await createContact(getServiceDb(), scope, { name: n, phone: p }); setExtra((x) => [...x, c]); setPicked((x) => [...x, c.id]); onCreated(); }} />
     <Text style={{ color: colors.muted, fontSize: 12, marginTop: 8 }}>You are always in the group. {SPLIT_LOCAL_NOTE}</Text>
@@ -322,15 +323,15 @@ function GroupSheet({ groupId, data, scope, colors, onClose, onChanged, onSettle
         <Initial label="You" color={palette.info} size={32} /><Text style={{ color: colors.text, marginLeft: 10, fontWeight: '600' }}>You</Text>
       </View>
       {detail.members.map((m, i) => <View key={m.id} style={{ flexDirection: 'row', alignItems: 'center' }}>
-        <View style={{ flex: 1 }}><Row label={m.label} caption={manage ? 'tap Remove to take out of the group' : balanceWord(m.balancePaise) === 'settled' ? 'settled up' : 'tap to settle up'} balancePaise={m.balancePaise} colors={colors} last={i === detail.members.length - 1}
+        <View style={{ flex: 1 }}><Row label={toTitleCase(m.label)} caption={manage ? 'tap Remove to take out of the group' : balanceWord(m.balancePaise) === 'settled' ? 'settled up' : 'tap to settle up'} balancePaise={m.balancePaise} colors={colors} last={i === detail.members.length - 1}
           onPress={manage || archived ? undefined : () => onSettle(settleTarget(data, m.id, m.balancePaise, { groupId: group.id, context: group.name }))} /></View>
-        {manage ? <Pressable onPress={() => { void removeGroupMember(getServiceDb(), scope, group.id, m.id).then(onChanged).catch(fail('Cannot remove yet')); }} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Remove ${m.label}`}><Text style={{ color: palette.expenseText, fontWeight: '700', paddingLeft: 8 }}>Remove</Text></Pressable> : null}
+        {manage ? <Pressable onPress={() => { void removeGroupMember(getServiceDb(), scope, group.id, m.id).then(onChanged).catch(fail('Cannot remove yet')); }} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Remove ${toTitleCase(m.label)}`}><Text style={{ color: palette.expenseText, fontWeight: '700', paddingLeft: 8 }}>Remove</Text></Pressable> : null}
       </View>)}
     </Card>
     {!archived ? <View style={{ marginTop: 10 }}><Button title={manage ? 'Done' : 'Manage members'} kind="ghost" onPress={() => setManage((v) => !v)} /></View> : null}</Reveal>
     {manage && !archived ? <View style={{ marginTop: 10 }}>
       {nonMembers.length ? <><Text style={{ color: colors.muted, fontSize: 12, marginBottom: 6 }}>Add a friend to this group</Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>{nonMembers.map((f) => <Chip key={f.contact.id} label={`+ ${f.label}`} active={false} colors={colors} onPress={() => { void addGroupMember(getServiceDb(), scope, group.id, f.contact.id).then(onChanged).catch(fail('Could not add')); }} />)}</View></> : null}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>{nonMembers.map((f) => <Chip key={f.contact.id} label={`+ ${toTitleCase(f.label)}`} active={false} colors={colors} onPress={() => { void addGroupMember(getServiceDb(), scope, group.id, f.contact.id).then(onChanged).catch(fail('Could not add')); }} />)}</View></> : null}
       <AddPerson colors={colors} onAdd={async (n, p) => { const c = await createContact(getServiceDb(), scope, { name: n, phone: p }); await addGroupMember(getServiceDb(), scope, group.id, c.id); onChanged(); }} />
     </View> : null}
 
@@ -343,8 +344,8 @@ function GroupSheet({ groupId, data, scope, colors, onClose, onChanged, onSettle
         <Text style={{ color: colors.muted, marginTop: 4 }}>{detail.simplify.afterCount < detail.simplify.beforeCount ? `Everyone can settle with ${detail.simplify.afterCount} instead of ${detail.simplify.beforeCount}.` : 'Already as simple as it gets.'}</Text>
         {!archived ? <View style={{ marginTop: 10 }}><Button title={showPlan ? 'Hide payments' : 'Show the payments'} kind="ghost" onPress={() => setShowPlan((v) => !v)} /></View> : null}
         {showPlan ? detail.simplify.after.map((p, i) => <View key={`${p.from}-${p.to}-${i}`} style={{ flexDirection: 'row', alignItems: 'center', minHeight: 48, borderTopWidth: 1, borderTopColor: colors.border, marginTop: i === 0 ? 10 : 0 }}>
-          <Text style={{ color: colors.text, flex: 1 }} numberOfLines={2}>{labels.get(p.from) ?? 'Removed person'} pays {labels.get(p.to) ?? 'Removed person'} <Text style={{ fontWeight: '700' }}>{formatPaise(p.paise)}</Text></Text>
-          <Pressable onPress={() => void recordPlan(p.from, p.to, p.paise)} accessibilityRole="button" accessibilityLabel={`Record ${labels.get(p.from)} pays ${labels.get(p.to)} ${formatPaise(p.paise)}`} hitSlop={8}>
+          <Text style={{ color: colors.text, flex: 1 }} numberOfLines={2}>{toTitleCase(labels.get(p.from)) || 'Removed person'} pays {toTitleCase(labels.get(p.to)) || 'Removed person'} <Text style={{ fontWeight: '700' }}>{formatPaise(p.paise)}</Text></Text>
+          <Pressable onPress={() => void recordPlan(p.from, p.to, p.paise)} accessibilityRole="button" accessibilityLabel={`Record ${toTitleCase(labels.get(p.from))} pays ${toTitleCase(labels.get(p.to))} ${formatPaise(p.paise)}`} hitSlop={8}>
             <Text style={{ color: palette.accentText, fontWeight: '700', paddingLeft: 10 }}>Record</Text>
           </Pressable>
         </View>) : null}
@@ -391,7 +392,7 @@ export function SplitPeople({ tab, scope, colors, refreshKey, onChanged, expecte
   if (!data) return <View style={{ paddingVertical: 40 }}><Text style={{ color: colors.muted, textAlign: 'center' }}>Loading…</Text></View>;
   const o = data.overview;
   const q = query.trim().toLowerCase();
-  const friends = q ? o.friends.filter((f) => f.label.toLowerCase().includes(q)) : o.friends;
+  const friends = q ? o.friends.filter((f) => toTitleCase(f.label).toLowerCase().includes(q)) : o.friends;
   const expectedFor = (c: Contact) => expected.filter((e) => e.status === 'pending' && e.person_key === c.name_key).reduce((s, e) => s + (e.direction === 'receive' ? outstandingPaise(e) : -outstandingPaise(e)), 0);
 
   // Friends: everything, with every person it is owed by or to on screen below. Groups: only what is owed inside groups.
@@ -415,14 +416,14 @@ export function SplitPeople({ tab, scope, colors, refreshKey, onChanged, expecte
           <Card colors={colors} style={{ marginTop: o.friends.length > 6 ? 10 : 0 }}>
             {friends.length === 0 ? <Text style={{ color: colors.muted, paddingVertical: 16 }}>No friend matches that search.</Text> : friends.map((f, i) => {
               const exp = expectedFor(f.contact);
-              return <Reveal key={f.contact.id} index={Math.min(i, 8) + 1}><Row label={f.label} caption={f.contact.phone ? 'phone saved' : 'tap to open'} balancePaise={f.balancePaise} colors={colors} last={i === friends.length - 1}
+              return <Reveal key={f.contact.id} index={Math.min(i, 8) + 1}><Row label={toTitleCase(f.label)} caption={f.contact.phone ? 'phone saved' : 'tap to open'} balancePaise={f.balancePaise} colors={colors} last={i === friends.length - 1}
                 extra={exp !== 0 ? `${formatPaise(Math.abs(exp))} expected ${exp > 0 ? 'from' : 'to'} them` : undefined} onPress={() => setFriendId(f.contact.id)} /></Reveal>;
             })}
           </Card>
           {o.removed.length ? <>
             <Section colors={colors}>REMOVED, STILL WITH A BALANCE</Section>
             <Card colors={colors}>
-              {o.removed.map((r, i) => <Row key={r.id} label={r.label} caption="removed friend · tap to settle" balancePaise={r.balancePaise} colors={colors} last={i === o.removed.length - 1}
+              {o.removed.map((r, i) => <Row key={r.id} label={toTitleCase(r.label)} caption="removed friend · tap to settle" balancePaise={r.balancePaise} colors={colors} last={i === o.removed.length - 1}
                 onPress={() => setSettle(settleTarget(data, r.id, r.balancePaise))} />)}
             </Card>
             <Text style={{ color: colors.muted, fontSize: 12, marginTop: 6 }}>They were deleted while a balance with you was open. Record the payment to clear it.</Text>

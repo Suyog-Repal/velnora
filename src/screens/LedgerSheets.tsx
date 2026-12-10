@@ -1,3 +1,4 @@
+import { toTitleCase } from '../utils/format';
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
@@ -36,7 +37,7 @@ export function ReviewSheet({ visible, session, colors, onClose, onComplete }: {
     {error ? <Text style={{ color: palette.expenseText, marginBottom: 8 }}>{error}</Text> : null}
     {items.length === 0 ? <Text style={{ color: colors.muted }}>Nothing needs your attention.</Text> : null}
     {items.map(({ transaction: row, missing }) => <View key={row.id} style={{ borderBottomWidth: 1, borderBottomColor: colors.border, paddingVertical: 12 }}>
-      <Text style={{ color: colors.text, fontWeight: '700' }}>{row.counterparty} · {formatPaise(row.amount_paise)}</Text>
+      <Text style={{ color: colors.text, fontWeight: '700' }}>{toTitleCase(row.counterparty)} · {formatPaise(row.amount_paise)}</Text>
       <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>{when(row.transaction_date)} · {row.direction === 'income' ? 'Money in' : 'Money out'}</Text>
       <Text style={{ color: colors.text, marginTop: 6 }}>Needs: {missing.length ? missing.map((m) => REVIEW_FIELD_LABELS[m].toLowerCase()).join(', ') : 'a quick check'}</Text>
       <View style={{ marginTop: 8 }}><Button title="Complete" onPress={() => { onClose(); onComplete(row.id); }} /></View>
@@ -100,7 +101,7 @@ export function CompleteTransactionSheet({ transactionId, session, categories, c
   };
 
   const facts: [string, string][] = tx ? [
-    ['Amount', formatPaise(tx.amount_paise)], ['Merchant', tx.counterparty], ['Date', new Date(tx.transaction_date).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })],
+    ['Amount', formatPaise(tx.amount_paise)], ['Merchant', toTitleCase(tx.counterparty)], ['Date', new Date(tx.transaction_date).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })],
     ['Type', tx.direction === 'income' ? 'Money in' : 'Money out'], ['Category', tx.category], ['Account', account], ['Source', sourceLabel(tx)], ['Status', VERIFICATION_LABELS[tx.verification_status ?? 'verified']],
   ] : [];
   const typeCats = categories.filter((c) => c.type === direction);
@@ -115,7 +116,7 @@ export function CompleteTransactionSheet({ transactionId, session, categories, c
     </View>)}
     {tx && !open ? <View style={{ marginTop: 12 }}><Text style={{ color: colors.muted, marginBottom: 10 }}>Nothing is missing here.</Text><Button title="Edit transaction" kind="ghost" onPress={() => { onClose(); onEdit(tx); }} /></View> : null}
     {open ? <Text style={{ color: colors.text, fontWeight: '700', marginTop: 14, marginBottom: 10 }}>{details?.missing.length ? `Needs: ${details.missing.map((m) => REVIEW_FIELD_LABELS[m].toLowerCase()).join(', ')}` : 'Please check the details above.'}</Text> : null}
-    {needs('duplicate') && details?.duplicateOf ? <Labeled label="POSSIBLE DUPLICATE" colors={colors} hint={`May be the same payment as ${details.duplicateOf.counterparty} on ${when(details.duplicateOf.transaction_date)}. Not counted in totals until you choose.`}>
+    {needs('duplicate') && details?.duplicateOf ? <Labeled label="POSSIBLE DUPLICATE" colors={colors} hint={`May be the same payment as ${toTitleCase(details.duplicateOf.counterparty)} on ${when(details.duplicateOf.transaction_date)}. Not counted in totals until you choose.`}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
         <Chip label="Same payment" active={duplicate === 'merge'} onPress={() => setDuplicate('merge')} colors={colors} />
         <Chip label="Two payments" active={duplicate === 'keep'} onPress={() => setDuplicate('keep')} colors={colors} />

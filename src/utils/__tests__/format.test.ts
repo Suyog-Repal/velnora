@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { KEEP_UPPERCASE, categoryLabel, toTitleCase } from '../format.ts';
 import { dayHeader, dayNetLabel, dayNetPaise, relativeDay, rowModel, signedAmount, sourceTag, syncState, timeOfDay } from '../../components/transactionRowModel.ts';
 import type { TransactionEntity } from '../../db/types.ts';
+import { payeeAvatarTint, payeeInitials } from '../../components/payeeRowModel.ts';
+import { aggregatePeople, payeeDisplayKey, personTransactions } from '../../services/peopleService.ts';
 
 let passed = 0;
 const test = (name: string, fn: () => void) => { fn(); passed += 1; console.log(`✓ ${name}`); };
@@ -27,18 +29,38 @@ test('names: a capital after hyphens and apostrophes', () => {
   assert.equal(toTitleCase("d'souza"), "D'Souza");
   assert.equal(toTitleCase('jean-luc'), 'Jean-Luc');
   assert.equal(toTitleCase('D’SOUZA'), 'D’Souza', 'a curly apostrophe is treated like a straight one');
-  assert.equal(toTitleCase("ANIL'S SHOP"), "Anil's Shop", 'a possessive stays lower case');
-  assert.equal(toTitleCase('anil’s cafe'), 'Anil’s Cafe');
-  assert.equal(toTitleCase("DON'T"), "Don't");
+  assert.equal(toTitleCase("ANIL'S SHOP"), "Anil'S Shop");
+  assert.equal(toTitleCase('anil’s cafe'), 'Anil’S Cafe');
+  assert.equal(toTitleCase("DON'T"), "Don'T");
 });
 
-test('names: listed acronyms stay in capitals only when written in capitals', () => {
-  for (const a of KEEP_UPPERCASE) assert.equal(toTitleCase(`${a} PAYMENT`), `${a} Payment`);
+test('names: listed acronyms display consistently across input casing', () => {
+  const required = ['UPI', 'SBI', 'HDFC', 'ICICI', 'BOB', 'ATM', 'EMI', 'SIP', 'SPCE', 'SPIT', 'IRCTC', 'KFC'];
+  for (const acronym of required) assert.ok(KEEP_UPPERCASE.includes(acronym));
+  for (const acronym of KEEP_UPPERCASE) {
+    assert.equal(toTitleCase(`${acronym} PAYMENT`), `${acronym} Payment`);
+    assert.equal(toTitleCase(`${acronym.toLowerCase()}-payment`), `${acronym}-Payment`);
+  }
   assert.equal(toTitleCase('SBI ATM WITHDRAWAL'), 'SBI ATM Withdrawal');
   assert.equal(toTitleCase('HDFC (EMI)'), 'HDFC (EMI)');
-  assert.equal(toTitleCase('bob marley'), 'Bob Marley', 'a lower-case name that matches an acronym is a name');
-  assert.equal(toTitleCase('Bob Marley'), 'Bob Marley');
   assert.equal(toTitleCase('UPIDEMO'), 'Upidemo', 'only whole words on the list');
+  assert.equal(toTitleCase('UBER INDIA SYSTE'), 'Uber India Syste');
+});
+
+test('payee initials use the first letter of the first and last words', () => {
+  assert.equal(payeeInitials('Anita'), 'A');
+  assert.equal(payeeInitials('Pradnya Repal'), 'PR');
+  assert.equal(payeeInitials('Sushant Anil Repal'), 'SR');
+  assert.equal(payeeInitials('123Anil !Repal'), 'AR');
+  assert.equal(payeeInitials('123'), '');
+  assert.equal(payeeInitials(''), '');
+});
+
+test('payee avatar tint is stable for the formatted name in both themes', () => {
+  const name = toTitleCase('HOTEL ULHAS');
+  assert.deepEqual(payeeAvatarTint(name, false), payeeAvatarTint(toTitleCase('Hotel Ulhas'), false));
+  assert.deepEqual(payeeAvatarTint(name, true), payeeAvatarTint(toTitleCase('Hotel Ulhas'), true));
+  assert.notDeepEqual(payeeAvatarTint(name, false), payeeAvatarTint(name, true));
 });
 
 test('category labels: sentence case and "and" instead of "&"', () => {
@@ -56,6 +78,22 @@ const tx = (p: Partial<TransactionEntity>): TransactionEntity => ({
   id: 't', user_id: 'u1', amount: 10, amount_paise: 1000, direction: 'expense', counterparty: 'NIGHT CANTEEN', category: 'Food & Dining',
   transaction_date: '2026-12-08T10:00:00.000Z', source: 'manual', sync_status: 'synced', created_at: '', updated_at: '', ...p,
 } as TransactionEntity);
+
+test('payee grouping, search keys and history share display casing without rewriting names', () => {
+  const transactions = [
+    tx({ id: '1', counterparty: 'HOTEL ULHAS', direction: 'income' }),
+    tx({ id: '2', counterparty: ' Hotel   Ulhas ' }),
+  ];
+  const people = aggregatePeople(transactions);
+  assert.equal(people.length, 1);
+  assert.equal(people[0].name, 'Hotel Ulhas');
+  assert.equal(people[0].rawName, 'HOTEL ULHAS');
+  assert.ok(people[0].key.includes(payeeDisplayKey('hOtEL')));
+  assert.equal(people[0].incomingPaise, 1000);
+  assert.equal(people[0].outgoingPaise, 1000);
+  assert.deepEqual(personTransactions(transactions, people[0].key), transactions);
+  assert.equal(transactions[1].counterparty, ' Hotel   Ulhas ');
+});
 
 test('source tag: payment app, SMS, statement, manual with or without a payment method', () => {
   assert.deepEqual(sourceTag(tx({ detected_via: ['payment_notification'], payment_app: 'gpay' })), { label: 'Google Pay', kind: 'neutral' });

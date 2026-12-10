@@ -1,3 +1,4 @@
+import { toTitleCase } from '../utils/format';
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { palette } from '../../theme';
@@ -210,8 +211,8 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
       if (session && (merchantChanged || categoryChanged)) {
         Alert.alert(
           'Remember this merchant?',
-          merchantChanged ? `Future transactions from "${before.counterparty}" will be named "${merchant.trim()}"${categoryChanged ? ` in ${category}` : ''}. Existing transactions are not changed.`
-            : `Future transactions from "${before.counterparty}" will use ${category}. Existing transactions are not changed.`,
+          merchantChanged ? `Future transactions from "${toTitleCase(before.counterparty)}" will be named "${toTitleCase(merchant.trim())}"${categoryChanged ? ` in ${category}` : ''}. Existing transactions are not changed.`
+            : `Future transactions from "${toTitleCase(before.counterparty)}" will use ${category}. Existing transactions are not changed.`,
           [{ text: 'Not now', style: 'cancel' },
             { text: 'Remember', onPress: () => { void rememberAlias(getServiceDb(), session.user.id, before.counterparty, merchant.trim(), categoryChanged ? category : undefined).catch(() => undefined); } }],
         );
@@ -268,7 +269,7 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
     </>}
   </View>;
   const splitSheets = <>
-    <SplitSheet visible={splitMode !== null} onClose={() => setSplitMode(null)} scope={splitScope} title={t.counterparty} totalPaise={t.amount_paise} existing={splitMode === 'edit' ? sp : null} colors={colors}
+    <SplitSheet visible={splitMode !== null} onClose={() => setSplitMode(null)} scope={splitScope} title={toTitleCase(t.counterparty)} totalPaise={t.amount_paise} existing={splitMode === 'edit' ? sp : null} colors={colors}
       onRemove={removeSplit}
       onSubmit={async (input) => {
         const db = getServiceDb();
@@ -277,7 +278,7 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
         setSplitMode(null); await loadSplit(t); onChanged();
         showToast('Split saved. Your share counts in your spending.', 'success', 'split-saved');
       }} />
-    <SplitSheet visible={!!reentry} onClose={() => setReentry(null)} scope={splitScope} title={merchant.trim() || t.counterparty} totalPaise={reentry?.newTotalPaise ?? t.amount_paise} existing={reentry?.split ?? null} startFresh colors={colors}
+    <SplitSheet visible={!!reentry} onClose={() => setReentry(null)} scope={splitScope} title={toTitleCase(merchant.trim() || t.counterparty)} totalPaise={reentry?.newTotalPaise ?? t.amount_paise} existing={reentry?.split ?? null} startFresh colors={colors}
       reentryNote="The amount changed. Enter each person's exact amount again."
       onSubmit={async (input) => {
         if (!reentry) return;
@@ -307,7 +308,7 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
       style={({ pressed }) => [{ width: 40, height: 40, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center', borderColor: colors.border, backgroundColor: colors.card, opacity: pressed ? 0.7 : 1 }]}>
       <Pencil color={palette.accentText} size={18} />
     </Pressable>;
-    return <><Sheet visible onClose={onClose} title={t.counterparty} colors={colors} headerAction={edit}>
+    return <><Sheet visible onClose={onClose} title={toTitleCase(t.counterparty)} colors={colors} headerAction={edit}>
       {amountHeader(t.direction)}
       <View style={{ borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, paddingHorizontal: 14 }}>
         {rows.filter(([, v]) => v && String(v).trim()).map(([label, value], i, all) => <View key={label} style={{ flexDirection: 'row', paddingVertical: 12, borderBottomWidth: i === all.length - 1 ? 0 : 1, borderBottomColor: colors.border, gap: 12 }}>

@@ -1,3 +1,4 @@
+import { toTitleCase } from '../utils/format';
 import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { palette, radius } from '../../theme';
@@ -31,13 +32,13 @@ export function YoullPayCard({ card, colors, onSeeAll, onOpen }: { card: Payable
       <Text style={{ color: colors.text, fontWeight: '700', fontSize: 16 }}>You'll pay</Text>
       <Text style={{ color: palette.accentText, fontWeight: '700' }}>{card.action}</Text>
     </Pressable>
-    {card.rows.map((r) => <Pressable key={r.id} onPress={() => onOpen(r.id)} accessibilityRole="button" accessibilityLabel={`You'll pay ${r.person} ${formatPaise(r.amountPaise)}. ${r.status}`}
+    {card.rows.map((r) => <Pressable key={r.id} onPress={() => onOpen(r.id)} accessibilityRole="button" accessibilityLabel={`You'll pay ${toTitleCase(r.person)} ${formatPaise(r.amountPaise)}. ${r.status}`}
       style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingVertical: 4, opacity: pressed ? 0.7 : 1 })}>
-      <Initial label={r.person} color={palette.emerald} size={30} />
+      <Initial label={toTitleCase(r.person)} color={palette.emerald} size={30} />
       <View style={{ flex: 1, minWidth: 0, marginLeft: 10 }}>
         {/* The name gives way when it is long; the amount is always shown whole. */}
         <View style={{ flexDirection: 'row' }}>
-          <Text numberOfLines={1} style={{ color: colors.text, flexShrink: 1 }}>You'll pay {r.person}</Text>
+          <Text numberOfLines={1} style={{ color: colors.text, flexShrink: 1 }}>You'll pay {toTitleCase(r.person)}</Text>
           <Text style={{ color: palette.expenseText, fontWeight: '700', marginLeft: 4, fontVariant: ['tabular-nums'] }}>{formatPaise(r.amountPaise)}</Text>
         </View>
         <Text style={{ color: r.overdue ? palette.expenseText : colors.muted, fontSize: 12, marginTop: 1 }}>{r.status}</Text>

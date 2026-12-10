@@ -1,3 +1,4 @@
+import { toTitleCase } from '../utils/format';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { palette } from '../../theme';
@@ -76,7 +77,7 @@ export function MerchantNamesManager({ visible, userId, colors, onClose }: { vis
     {!userId ? <EmptyBlock title="Sign in to use this" text="Merchant names are remembered per account. Create an account to teach Velnora your corrections." colors={colors} />
       : rows.length === 0 ? <EmptyBlock title="Nothing remembered yet" text="When you rename a merchant or change its category, you can choose to remember it for future transactions." colors={colors} />
       : rows.map((r) => <View key={r.id} style={{ paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.border }}>
-        <Text style={{ color: colors.text, fontWeight: '700' }}>{r.original_text} → {r.display_name}</Text>
+        <Text style={{ color: colors.text, fontWeight: '700' }}>{toTitleCase(r.original_text)} → {toTitleCase(r.display_name)}</Text>
         <Text style={{ color: colors.muted, fontSize: 12 }}>{r.category ? `Category: ${r.category}` : 'No category saved'}</Text>
         <Text onPress={() => { void removeAlias(getServiceDb(), userId, r.id).then(load); }} style={{ color: palette.expenseText, fontWeight: '700', marginTop: 4 }}>Remove</Text>
       </View>)}

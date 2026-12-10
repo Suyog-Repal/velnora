@@ -1,3 +1,4 @@
+import { toTitleCase } from '../utils/format';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { palette, space } from '../../theme';
@@ -66,7 +67,7 @@ export function useExpectedReminder(item: ExpectedPayment | null, scope: string 
 
   const sheet = <Sheet visible={more} onClose={() => { setError(''); setMore(false); }} title="Remind" colors={colors} footerGap={space.xxl + space.sm}
     footer={<>{errorText}<Button title="Send on WhatsApp" onPress={send} /></>}>
-    <ReminderOptions colors={colors} name={item.person} getText={getText} phoneNote={note} signature={signature} onSignature={setSignature}
+    <ReminderOptions colors={colors} name={toTitleCase(item.person)} getText={getText} phoneNote={note} signature={signature} onSignature={setSignature}
       details={details} amountPaise={left} upiLink={upiLink} onError={setError}
       detailsHint="Add your UPI ID or QR in Profile → Payment details to include your UPI ID and show a QR. The reminder works without them."
       preview={<View>

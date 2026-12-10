@@ -111,9 +111,9 @@ export function SectionLabel({ children, colors, style }: { children: string; co
 }
 
 /** Search input with a visible focus state. */
-export function SearchField({ colors, value, onChangeText, placeholder, accessibilityLabel }: { colors: Colors; value: string; onChangeText: (t: string) => void; placeholder: string; accessibilityLabel?: string }) {
+export function SearchField({ colors, value, onChangeText, placeholder, accessibilityLabel, pill = false }: { colors: Colors; value: string; onChangeText: (t: string) => void; placeholder: string; accessibilityLabel?: string; pill?: boolean }) {
   const [focused, setFocused] = useState(false);
-  return <View style={[ui.search, { backgroundColor: colors.input ?? colors.card, borderColor: focused ? palette.emerald : colors.border, borderWidth: focused ? 1.5 : 1 }]}>
+  return <View style={[ui.search, pill && { borderRadius: radius.pill }, { backgroundColor: colors.input ?? colors.card, borderColor: focused ? palette.emerald : colors.border, borderWidth: focused ? 1.5 : 1 }]}>
     <Search size={18} color={focused ? palette.emerald : colors.muted} strokeWidth={2} />
     <TextInput value={value} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor={colors.muted} accessibilityLabel={accessibilityLabel ?? placeholder}
       onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} returnKeyType="search" style={[ui.searchInput, { color: colors.text }]} />

@@ -1,3 +1,4 @@
+import { toTitleCase } from '../utils/format';
 import { useEffect, useState } from 'react';
 import { Image, ScrollView, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
@@ -109,7 +110,7 @@ export function ReceiptScan({ visible, session, categories, colors, current, exc
         const sameRef = ref ? await new TransactionRepository(db).findByReferenceId(ref, scope) : null;
         if (sameRef && sameRef.id !== excludeId) { setDupe(`reference ${ref}`); return; }
         const d = await findPossibleDuplicate(db, scope, { amountPaise: Math.round(value * 100), isoDate: iso, merchant });
-        if (d && d.id !== excludeId) { setDupe(`"${d.counterparty}" for the same amount on this day`); return; }
+        if (d && d.id !== excludeId) { setDupe(`"${toTitleCase(d.counterparty)}" for the same amount on this day`); return; }
       }
       const result: ReceiptReviewResult = {
         direction, merchant: merchant.trim(), amount, date, time, category,
@@ -155,8 +156,8 @@ export function ReceiptScan({ visible, session, categories, colors, current, exc
       </Labeled>
       <Labeled label={direction === 'income' ? 'RECEIVED FROM' : 'PAID TO'} colors={colors} hint={differs('merchant') ?? (sugg?.merchant ? 'Read from the image. Please verify.' : sugg ? 'No name found on the image; what you entered is kept.' : undefined)}>
         <Input colors={colors} value={merchant} onChangeText={setMerchant} placeholder={direction === 'income' ? 'Who paid you' : 'Who you paid'} />
-        {sugg && sugg.merchantCandidates.length > 1 ? <ScrollView horizontal style={{ marginTop: 8 }}>{sugg.merchantCandidates.map((m) => <Chip key={m} label={m} active={merchant === m} onPress={() => setMerchant(m)} colors={colors} />)}</ScrollView> : null}
-        {keep('merchant', merchant, `"${conflict('merchant')?.entered ?? ''}"`, setMerchant)}
+        {sugg && sugg.merchantCandidates.length > 1 ? <ScrollView horizontal style={{ marginTop: 8 }}>{sugg.merchantCandidates.map((m) => <Chip key={m} label={toTitleCase(m)} active={merchant === m} onPress={() => setMerchant(m)} colors={colors} />)}</ScrollView> : null}
+        {keep('merchant', merchant, `"${toTitleCase(conflict('merchant')?.entered)}"`, setMerchant)}
       </Labeled>
       <Labeled label={`AMOUNT (${currencySymbol()})`} colors={colors} hint={differs('amount') ?? (sugg?.amountPaise == null && sugg ? 'No amount found. Pick one of the amounts seen, or type it.' : sugg?.ambiguousTotal ? 'Several totals were found; the largest is shown. Please verify.' : undefined)}>
         <Input colors={colors} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="0.00" />
