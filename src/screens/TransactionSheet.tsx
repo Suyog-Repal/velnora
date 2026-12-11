@@ -1,8 +1,11 @@
-import { toTitleCase } from '../utils/format';
+import { BadgeCheck, CalendarClock, CloudCheck, CloudOff, NotebookPen, Tag, ArrowLeftRight } from 'lucide-react-native';
+import { AmountText, DetailsCard, IconTile, PillButton, SheetEditButton, SheetHero, StatusChip } from '../ui/display';
+import { sourceTag, timeOfDay } from '../components/transactionRowModel';
+import { categoryLabel, toTitleCase } from '../utils/format';
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { palette } from '../../theme';
-import { Pencil, Phone } from '../../icons';
+import { CATEGORY_ICON_MAP, Phone } from '../../icons';
 import { Button, Chip, Input, Labeled, Sheet, TypeToggle, currencySymbol, formatPaise, type Colors } from '../ui/common';
 import { LocationPicker } from './LocationPicker';
 import { DateField } from '../ui/CalendarDatePicker';
@@ -39,8 +42,8 @@ export type TransactionSheetMode = 'view' | 'edit';
  * Saving updates the same transaction id and returns to Details; cancelling (Cancel, close, Android back) discards the
  * unsaved changes and returns to Details. New transactions never come here (they use the Add form).
  */
-export function TransactionSheet({ tx, initialMode = 'view', session, categories, colors, onClose, onChanged }: {
-  tx: TransactionEntity | null; initialMode?: TransactionSheetMode; session: Session | null; categories: CategoryView[]; colors: Colors; onClose: () => void; onChanged: () => void;
+export function TransactionSheet({ tx, initialMode = 'view', session, categories, colors, onClose, onChanged, onRetry }: {
+  tx: TransactionEntity | null; initialMode?: TransactionSheetMode; session: Session | null; categories: CategoryView[]; colors: Colors; onClose: () => void; onChanged: () => void; onRetry: (tx: TransactionEntity) => Promise<void>;
 }) {
   const [current, setCurrent] = useState<TransactionEntity | null>(tx);
   const [mode, setMode] = useState<TransactionSheetMode>(initialMode);
@@ -239,14 +242,14 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
   const hasLoc = t.location_lat != null && t.location_lng != null;
   const statusLine = `${sourceLabel(t)} · ${VERIFICATION_LABELS[t.verification_status ?? 'verified']} · ${t.user_id ? (t.sync_status === 'synced' ? 'Synced' : 'Waiting to sync') : 'Stored on this device only'}`;
   const amountHeader = (d: Direction) => <>
-    <Text style={{ fontSize: 30, fontWeight: '700', color: d === 'income' ? palette.accentText : palette.expenseText, marginBottom: 4, fontVariant: ['tabular-nums'] }}>{d === 'income' ? '+' : '-'}{formatPaise(t.amount_paise)}</Text>
+    <AmountText paise={d === 'income' ? t.amount_paise : -t.amount_paise} colors={colors} style={{ fontSize: 30, marginBottom: 4 }} />
     <Text style={{ color: colors.muted, marginBottom: 16 }}>{statusLine}</Text>
   </>;
 
   // ---------------------------------------------------------------- Split (local only)
   const splitScope = t.user_id;
   const sp = splitInfo.split;
-  const nameOf = (party: string) => splitInfo.names.get(party) ?? 'Removed person';
+  const nameOf = (party: string) => toTitleCase(splitInfo.names.get(party)) || 'Removed person';
   const myShare = sp ? (sp.rows.find((r) => r.party === SELF)?.sharePaise ?? 0) : 0;
   const splitHeader = { title: t.counterparty, category: t.category, expenseDate: t.transaction_date, totalPaise: t.amount_paise };
   const removeSplit = () => Alert.alert('Remove split?', 'The split with friends is removed and this counts in full in your spending again. Payments you recorded stay.', [
@@ -254,19 +257,13 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
     { text: 'Remove', style: 'destructive', onPress: () => { if (!sp) return; void deleteSplitExpense(getServiceDb(), splitScope, sp.id).then(async () => { setSplitMode(null); await loadSplit(t); onChanged(); }); } },
   ]);
   const canSplit = t.direction === 'expense' && (t.txn_kind ?? 'payment') !== 'transfer' && !investLinked;
-  const splitCard = !canSplit && !sp ? null : <View style={{ marginTop: 14, borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, padding: 14 }}>
-    {sp ? <>
+  const splitCard = !sp ? null : <View style={{ marginTop: 14, borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, padding: 14 }}>
       <Text style={{ color: colors.text, fontWeight: '700' }}>Split with {sp.rows.filter((r) => r.party !== SELF).map((r) => nameOf(r.party)).join(', ') || 'friends'}</Text>
-      <Text style={{ color: colors.muted, marginTop: 4 }}>Your share <Text style={{ color: palette.accentText, fontWeight: '700' }}>{formatPaise(myShare)}</Text> counts in your spending. The payment above stays at the full amount.</Text>
+      <Text style={{ color: colors.muted, marginTop: 4 }}>Your share <Text style={{ color: palette.report, fontWeight: '700' }}>{formatPaise(myShare)}</Text> counts in your spending. The payment above stays at the full amount.</Text>
       <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
-        <View style={{ flex: 1 }}><Button title="Edit split" kind="ghost" onPress={() => setSplitMode('edit')} /></View>
-        <View style={{ flex: 1 }}><Button title="Remove split" kind="ghost" onPress={removeSplit} /></View>
+        <View style={{ flex: 1 }}><Button purple title="Edit split" kind="ghost" onPress={() => setSplitMode('edit')} /></View>
+        <PillButton grow kind="quiet" label="Remove split" onPress={removeSplit} colors={colors} />
       </View>
-    </> : <>
-      <Text style={{ color: colors.text, fontWeight: '700' }}>Shared this expense?</Text>
-      <Text style={{ color: colors.muted, marginTop: 4, marginBottom: 10 }}>Split it with friends. The payment stays as it is; only your share counts in your spending.</Text>
-      <Button title="Split this" onPress={() => setSplitMode('create')} />
-    </>}
   </View>;
   const splitSheets = <>
     <SplitSheet visible={splitMode !== null} onClose={() => setSplitMode(null)} scope={splitScope} title={toTitleCase(t.counterparty)} totalPaise={t.amount_paise} existing={splitMode === 'edit' ? sp : null} colors={colors}
@@ -290,36 +287,43 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
   // ---------------------------------------------------------------- Transaction Details (read-only)
   if (mode === 'view') {
     const when = new Date(t.transaction_date);
-    const rows: [string, string | null | undefined][] = [
-      ['Type', t.direction === 'income' ? 'Income' : 'Expense'],
-      ['Category', t.category],
-      ['Date', when.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })],
-      ['Time', when.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })],
-      ['Payment method', t.payment_method],
-      ['Counts as', (t.txn_kind ?? 'payment') !== 'payment' ? KIND_LABELS[t.txn_kind!] : null],
-      ['Bank', t.bank_name ? `${t.bank_name}${t.account_last4 ? ` ··${t.account_last4}` : ''}` : t.account_last4 ? `Account ··${t.account_last4}` : null],
-      ['Seen in', t.payment_app],
-      ['Merchant mobile', t.merchant_phone],
-      ['Location', hasLoc ? [t.location_name || 'Pinned location', t.location_address].filter(Boolean).join('\n') : null],
-      ['Note', t.description],
-      ['Reference', t.reference_id],
-    ];
-    const edit = <Pressable onPress={startEdit} hitSlop={12} accessibilityRole="button" accessibilityLabel="Edit transaction"
-      style={({ pressed }) => [{ width: 40, height: 40, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center', borderColor: colors.border, backgroundColor: colors.card, opacity: pressed ? 0.7 : 1 }]}>
-      <Pencil color={palette.accentText} size={18} />
-    </Pressable>;
-    return <><Sheet visible onClose={onClose} title={toTitleCase(t.counterparty)} colors={colors} headerAction={edit}>
-      {amountHeader(t.direction)}
-      <View style={{ borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, paddingHorizontal: 14 }}>
-        {rows.filter(([, v]) => v && String(v).trim()).map(([label, value], i, all) => <View key={label} style={{ flexDirection: 'row', paddingVertical: 12, borderBottomWidth: i === all.length - 1 ? 0 : 1, borderBottomColor: colors.border, gap: 12 }}>
-          <Text style={{ color: colors.muted, width: 118, fontSize: 13 }}>{label}</Text>
-          <Text style={{ color: colors.text, flex: 1, fontSize: 14, fontWeight: '600' }} selectable>{value}</Text>
-        </View>)}
-      </View>
+    const date = when.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+    const cat = categories.find((entry) => entry.name.toLowerCase() === t.category.toLowerCase());
+    const iconName = cat?.icon?.split(/[-_\s]+/).map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1)).join('') ?? '';
+    const Icon = CATEGORY_ICON_MAP[iconName] ?? CATEGORY_ICON_MAP.Tag;
+    const tint = cat?.color ?? palette.report;
+    const title = toTitleCase(t.counterparty);
+    const rows = [
+      { label: 'Type', value: t.direction === 'income' ? 'Income' : 'Expense', icon: <ArrowLeftRight size={16} color={colors.muted} /> },
+      { label: 'Category', value: categoryLabel(t.category), icon: <Tag size={16} color={colors.muted} /> },
+      { label: 'Date and time', value: date + ' · ' + timeOfDay(t.transaction_date), icon: <CalendarClock size={16} color={colors.muted} /> },
+      { label: 'Note', value: t.description || '—', icon: <NotebookPen size={16} color={colors.muted} /> },
+      { label: 'Payment method', value: t.payment_method },
+      { label: 'Counts as', value: (t.txn_kind ?? 'payment') !== 'payment' ? KIND_LABELS[t.txn_kind!] : null },
+      { label: 'Bank', value: t.bank_name ? t.bank_name + (t.account_last4 ? ' ··' + t.account_last4 : '') : t.account_last4 ? 'Account ··' + t.account_last4 : null },
+      { label: 'Seen in', value: t.payment_app },
+      { label: 'Merchant mobile', value: t.merchant_phone },
+      { label: 'Location', value: hasLoc ? [t.location_name || 'Pinned location', t.location_address].filter(Boolean).join('\n') : null },
+      { label: 'Reference', value: t.reference_id },
+    ].filter((row) => !!row.value);
+    const edit = <SheetEditButton label="Edit transaction" onPress={startEdit} />;
+    const chips = <>
+      <StatusChip colors={colors} label={sourceTag(t).label} />
+      {(t.verification_status ?? 'verified') === 'verified' && <StatusChip colors={colors} tone="success" label="Verified" icon={<BadgeCheck size={14} color={palette.incomeText} />} />}
+      {!t.user_id ? <StatusChip colors={colors} label="On this device" /> : t.sync_status === 'synced'
+        ? <StatusChip colors={colors} tone="success" label="Synced" icon={<CloudCheck size={14} color={palette.incomeText} />} />
+        : t.sync_status === 'failed'
+          ? <StatusChip colors={colors} tone="danger" label="Retry" icon={<CloudOff size={14} color={palette.expenseText} />} onPress={() => { void onRetry(t).then(() => refresh()).catch(() => undefined); }} />
+          : <StatusChip colors={colors} tone="warning" label="Pending sync" icon={<CloudOff size={14} color={palette.amber} />} />}
+    </>;
+    return <><Sheet visible onClose={onClose} title={title} colors={colors} handlesOnly headerAction={edit}>
+      <SheetHero colors={colors} title={title} titleSize={17} art={<IconTile size={56} color={tint}><Icon size={23} color={tint} /></IconTile>}
+        amount={<AmountText paise={t.direction === 'income' ? t.amount_paise : -t.amount_paise} colors={colors} style={{ fontSize: 32 }} />} chips={chips} />
+      <DetailsCard rows={rows} colors={colors} />
       {splitCard}
-      <LedgerClassifyCard tx={t} split={!!sp} session={session} colors={colors} onChanged={() => { void refresh(); onChanged(); void linkedTransactionIds(getServiceDb(), t.user_id ?? null).then((ids) => setInvestLinked(ids.has(t.id))).catch(() => undefined); }} />
-      <AttachmentSection draft={attachDraft} onChange={setAttachDraft} colors={colors} signedIn={!!session} loading={attachLoading} readOnly />
-      <Text style={{ color: colors.muted, fontSize: 12, marginTop: 18 }}>Created {new Date(t.created_at).toLocaleString('en-IN')}</Text>
+      <LedgerClassifyCard tx={t} split={!!sp} session={session} colors={colors} onSplit={canSplit && !sp ? () => setSplitMode('create') : undefined} onChanged={() => { void refresh(); onChanged(); void linkedTransactionIds(getServiceDb(), t.user_id ?? null).then((ids) => setInvestLinked(ids.has(t.id))).catch(() => undefined); }} />
+      <AttachmentSection purple draft={attachDraft} onChange={setAttachDraft} colors={colors} signedIn={!!session} loading={attachLoading} readOnly />
+      <Text style={{ color: colors.muted, fontSize: 12, marginTop: 18 }}>Created {new Date(t.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}, {timeOfDay(t.created_at)}</Text>
     </Sheet>{splitSheets}</>;
   }
 
@@ -330,64 +334,64 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
   const footer = <>
     {error ? <Text style={{ color: palette.expenseText, marginBottom: 8 }}>{error}</Text> : null}
     <View style={{ flexDirection: 'row', gap: 10 }}>
-      <View style={{ flex: 1 }}><Button title="Cancel" kind="ghost" onPress={cancelEdit} disabled={busy} /></View>
-      <View style={{ flex: 2 }}><Button title="Save changes" onPress={() => void save()} busy={busy} /></View>
+      <View style={{ flex: 1 }}><Button purple title="Cancel" kind="ghost" onPress={cancelEdit} disabled={busy} /></View>
+      <View style={{ flex: 2 }}><Button purple title="Save changes" onPress={() => void save()} busy={busy} /></View>
     </View>
   </>;
   return <><Sheet visible onClose={cancelEdit} title="Edit transaction" colors={colors} footer={footer}>
     {amountHeader(direction)}
 
-    <Labeled label="TYPE" colors={colors} hint={direction !== t.direction ? `Will be saved as ${direction === 'income' ? 'income' : 'an expense'}.${sp && direction === 'income' ? ' Its split with friends will be removed.' : ''}` : undefined}><TypeToggle value={direction} onChange={chooseDirection} colors={colors} /></Labeled>
-    <Labeled label="MERCHANT" colors={colors}><Input colors={colors} value={merchant} onChangeText={setMerchant} accessibilityLabel="Merchant" /></Labeled>
-    <Labeled label={`AMOUNT (${currencySymbol()})`} colors={colors} hint={sp && Math.round(Number(amount) * 100) !== t.amount_paise ? (sp.mode === 'exact' ? 'This expense is split with exact amounts. You will enter them again when you save.' : 'Its split will follow the new amount.') : undefined}><Input colors={colors} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" accessibilityLabel="Amount" /></Labeled>
+    <Labeled sentence label="Type" colors={colors} hint={direction !== t.direction ? `Will be saved as ${direction === 'income' ? 'income' : 'an expense'}.${sp && direction === 'income' ? ' Its split with friends will be removed.' : ''}` : undefined}><TypeToggle purple value={direction} onChange={chooseDirection} colors={colors} /></Labeled>
+    <Labeled sentence label="Merchant" colors={colors}><Input purple colors={colors} value={merchant} onChangeText={setMerchant} accessibilityLabel="Merchant" /></Labeled>
+    <Labeled sentence label={`AMOUNT (${currencySymbol()})`} colors={colors} hint={sp && Math.round(Number(amount) * 100) !== t.amount_paise ? (sp.mode === 'exact' ? 'This expense is split with exact amounts. You will enter them again when you save.' : 'Its split will follow the new amount.') : undefined}><Input purple colors={colors} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" accessibilityLabel="Amount" /></Labeled>
     <View style={{ flexDirection: 'row', gap: 10 }}>
-      <View style={{ flex: 1 }}><Labeled label="DATE" colors={colors}><DateField value={date} colors={colors} title="Transaction date" accessibilityLabel="Transaction date" onChange={(v) => { setDate(v); setError(''); }} /></Labeled></View>
-      <View style={{ flex: 1 }}><Labeled label="TIME" colors={colors}><TimeField value={time} colors={colors} title="Transaction time" accessibilityLabel="Transaction time" onChange={setTime} /></Labeled></View>
+      <View style={{ flex: 1 }}><Labeled sentence label="Date" colors={colors}><DateField purple value={date} colors={colors} title="Transaction date" accessibilityLabel="Transaction date" onChange={(v) => { setDate(v); setError(''); }} /></Labeled></View>
+      <View style={{ flex: 1 }}><Labeled sentence label="Time" colors={colors}><TimeField value={time} colors={colors} title="Transaction time" accessibilityLabel="Transaction time" onChange={setTime} /></Labeled></View>
     </View>
 
-    <Labeled label="CATEGORY" colors={colors}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>{typeCats.map((c) => <Chip key={c.id} label={c.name} active={category.toLowerCase() === c.name.toLowerCase()} color={c.color} onPress={() => setCategory(c.name)} colors={colors} />)}</ScrollView>
+    <Labeled sentence label="Category" colors={colors}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false}>{typeCats.map((c) => <Chip key={c.id} label={categoryLabel(c.name)} active={category.toLowerCase() === c.name.toLowerCase()} color={palette.purpleFill} onPress={() => setCategory(c.name)} colors={colors} />)}</ScrollView>
     </Labeled>
     {(t.verification_status === 'needs_review' || t.verification_status === 'detected') && !t.possible_duplicate_of ? <View style={{ marginBottom: 14 }}>
-      <Button title={markReviewed ? 'Will be marked as reviewed' : 'Mark as reviewed'} kind="ghost" onPress={() => setMarkReviewed((v) => !v)} />
-      {markReviewed ? <Text style={{ color: palette.accentText, fontSize: 12, marginTop: 4 }}>Applied with "Save changes". Tap again to undo.</Text> : null}
+      <Button purple title={markReviewed ? 'Will be marked as reviewed' : 'Mark as reviewed'} kind="ghost" onPress={() => setMarkReviewed((v) => !v)} />
+      {markReviewed ? <Text style={{ color: palette.report, fontSize: 12, marginTop: 4 }}>Applied with "Save changes". Tap again to undo.</Text> : null}
     </View> : null}
-    <Labeled label="COUNTS AS" colors={colors} hint={kind === 'transfer' ? 'Left out of income and expenses.' : kind === 'refund' || kind === 'reversal' ? 'Money back: not counted as income.' : undefined}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>{(Object.keys(KIND_LABELS) as TransactionKind[]).map((k) => <Chip key={k} label={KIND_LABELS[k]} active={kind === k} onPress={() => setKind(k)} colors={colors} />)}</ScrollView>
+    <Labeled sentence label="Counts as" colors={colors} hint={kind === 'transfer' ? 'Left out of income and expenses.' : kind === 'refund' || kind === 'reversal' ? 'Money back: not counted as income.' : undefined}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false}>{(Object.keys(KIND_LABELS) as TransactionKind[]).map((k) => <Chip color={palette.purpleFill} key={k} label={KIND_LABELS[k]} active={kind === k} onPress={() => setKind(k)} colors={colors} />)}</ScrollView>
     </Labeled>
-    <Labeled label={direction === 'income' ? 'RECEIVED IN' : 'PAID FROM'} colors={colors} hint="The account's estimated balance follows this payment.">
+    <Labeled sentence label={direction === 'income' ? 'RECEIVED IN' : 'PAID FROM'} colors={colors} hint="The account's estimated balance follows this payment.">
       <AccountPicker scope={t.user_id ?? null} value={{ bank_name: bank.trim() || null, account_last4: last4.trim() || null }} noneLabel="Cash / other" colors={colors}
         onChange={(v) => { setBank(v?.bank_name ?? ''); setLast4(v?.account_last4 ?? ''); }} />
     </Labeled>
     {t.payment_app ? <Text style={{ color: colors.muted, marginBottom: 14 }}>Seen in {t.payment_app}. The app does not show which bank paid.</Text> : null}
-    <Labeled label="PAYMENT METHOD (OPTIONAL)" colors={colors}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>{PAYMENT_METHODS.map((m) => <Chip key={m} label={m} active={payment === m} onPress={() => setPayment(payment === m ? null : m)} colors={colors} />)}</ScrollView>
+    <Labeled sentence label="Payment method (optional)" colors={colors}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false}>{PAYMENT_METHODS.map((m) => <Chip color={palette.purpleFill} key={m} label={m} active={payment === m} onPress={() => setPayment(payment === m ? null : m)} colors={colors} />)}</ScrollView>
     </Labeled>
 
-    <Labeled label="MERCHANT MOBILE NUMBER" colors={colors} hint="Optional. Stored only with this transaction; never used to call or message anyone.">
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>{DIAL_CODES.map((c) => <Chip key={c} label={c} active={dial === c} onPress={() => setDial(c)} colors={colors} />)}</ScrollView>
+    <Labeled sentence label="Merchant mobile number" colors={colors} hint="Optional. Stored only with this transaction; never used to call or message anyone.">
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>{DIAL_CODES.map((c) => <Chip color={palette.purpleFill} key={c} label={c} active={dial === c} onPress={() => setDial(c)} colors={colors} />)}</ScrollView>
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
         <View style={{ marginRight: 10 }}><Phone size={18} color={colors.muted} /></View>
-        <View style={{ flex: 1 }}><Input colors={colors} value={phone} onChangeText={setPhone} placeholder="Enter merchant mobile number (optional)" keyboardType="phone-pad" accessibilityLabel="Merchant mobile number" /></View>
+        <View style={{ flex: 1 }}><Input purple colors={colors} value={phone} onChangeText={setPhone} placeholder="Enter merchant mobile number (optional)" keyboardType="phone-pad" accessibilityLabel="Merchant mobile number" /></View>
       </View>
       {phone && !phoneCheck.ok ? <Text style={{ color: palette.expenseText, marginTop: 6, fontSize: 12 }}>{phoneCheck.error}</Text> : null}
-      {phone ? <Text onPress={() => setPhone('')} style={{ color: palette.accentText, fontWeight: '700', marginTop: 6 }}>Clear number</Text> : null}
+      {phone ? <Text onPress={() => setPhone('')} style={{ color: palette.report, fontWeight: '700', marginTop: 6 }}>Clear number</Text> : null}
     </Labeled>
 
-    <Labeled label="LOCATION (OPTIONAL)" colors={colors} hint={locDraft !== undefined ? 'Location change is saved with "Save changes".' : undefined}>
+    <Labeled sentence label="Location (optional)" colors={colors} hint={locDraft !== undefined ? 'Location change is saved with "Save changes".' : undefined}>
       {editLoc ? <View style={{ marginBottom: 8 }}><Text style={{ color: colors.text, fontWeight: '700' }}>{editLoc.name || 'Pinned location'}</Text>{editLoc.address ? <Text style={{ color: colors.muted, fontSize: 12 }}>{editLoc.address}</Text> : null}</View> : <Text style={{ color: colors.muted, marginBottom: 8 }}>No location. Velnora never assumes where a payment happened.</Text>}
       <View style={{ flexDirection: 'row', gap: 10 }}>
-        <View style={{ flex: 1 }}><Button title={editLoc ? 'Edit location' : 'Add location'} kind="ghost" onPress={() => setShowMap(true)} /></View>
-        {editLoc ? <View style={{ flex: 1 }}><Button title="Remove" kind="ghost" onPress={() => setLocDraft(null)} /></View> : null}
+        <View style={{ flex: 1 }}><Button purple title={editLoc ? 'Edit location' : 'Add location'} kind="ghost" onPress={() => setShowMap(true)} /></View>
+        {editLoc ? <View style={{ flex: 1 }}><Button purple title="Remove" kind="ghost" onPress={() => setLocDraft(null)} /></View> : null}
       </View>
     </Labeled>
 
-    <Labeled label="NOTE (OPTIONAL)" colors={colors}>
-      <Input colors={colors} value={note} onChangeText={setNote} placeholder="What was this for?" maxLength={500} accessibilityLabel="Note" />
+    <Labeled sentence label="Note (optional)" colors={colors}>
+      <Input purple colors={colors} value={note} onChangeText={setNote} placeholder="What was this for?" maxLength={500} accessibilityLabel="Note" />
     </Labeled>
 
     <View style={{ marginTop: -18, marginBottom: 14 }}>
-      <AttachmentSection draft={attachDraft} onChange={setAttachDraft} colors={colors} signedIn={!!session} loading={attachLoading} receipt={{
+      <AttachmentSection purple draft={attachDraft} onChange={setAttachDraft} colors={colors} signedIn={!!session} loading={attachLoading} receipt={{
         session, categories, excludeId: t.id,
         current: { direction, merchant, amount, date, time, category },
         // Reviewed and confirmed in the receipt sheet; they become the form's values (still editable, saved only with "Save changes").
@@ -397,14 +401,14 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
           if (r.note) setNote(r.note); // a note typed in the review; an empty one never clears the existing note
         },
       }} />
-      {draftIsDirty(attachDraft) ? <Text style={{ color: palette.accentText, fontSize: 12, marginTop: 6 }}>Attachment changes are saved with "Save changes".</Text> : null}
+      {draftIsDirty(attachDraft) ? <Text style={{ color: palette.report, fontSize: 12, marginTop: 6 }}>Attachment changes are saved with "Save changes".</Text> : null}
     </View>
 
-    <Labeled label="DETAILS" colors={colors}>
-      <Text style={{ color: colors.muted, fontSize: 12 }}>Created {new Date(t.created_at).toLocaleString('en-IN')}{t.reference_id ? `\nReference ${t.reference_id}` : ''}</Text>
+    <Labeled sentence label="Details" colors={colors}>
+      <Text style={{ color: colors.muted, fontSize: 12 }}>Created {new Date(t.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}, {timeOfDay(t.created_at)}{t.reference_id ? `\nReference ${t.reference_id}` : ''}</Text>
     </Labeled>
 
-    <Button title="Delete transaction" kind="danger" onPress={confirmDelete} />
+    <Button purple title="Delete transaction" kind="danger" onPress={confirmDelete} />
 
     <LocationPicker visible={showMap} colors={colors} initial={editLoc}
       onCancel={() => setShowMap(false)} onConfirm={(loc) => { setShowMap(false); setLocDraft(loc); }} />

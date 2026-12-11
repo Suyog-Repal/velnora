@@ -1,8 +1,11 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { Image, Switch, Text, View } from 'react-native';
+import { Copy, PhoneOff, QrCode, Share2 } from 'lucide-react-native';
+import { QuickActionTile, SectionLabel, PillButton } from '../ui/display';
+import { SwitchRow } from '../ui/rows';
+import { Image, Text, View } from 'react-native';
 import type Svg from 'react-native-svg';
 import { palette, radius } from '../../theme';
-import { Button, type Colors } from '../ui/common';
+import { type Colors } from '../ui/common';
 import { hapticSuccess } from '../ui/haptics';
 import { showToast } from '../ui/Toast';
 import { UpiQr, qrToPngBase64 } from './UpiQr';
@@ -15,8 +18,13 @@ import { copyText, openLink, shareImageFile, shareQrPng, shareText } from '../se
  * it only hands the text or the QR picture to the app the person chooses.
  */
 
-export const Caption = ({ children, colors }: { children: string; colors: Colors }) =>
-  <Text style={{ color: colors.muted, fontSize: 11, fontWeight: '700', letterSpacing: 0.6, marginTop: 16, marginBottom: 8 }}>{children}</Text>;
+export const Caption = SectionLabel;
+export function PhoneNote({ note, colors }: { note: string; colors: Colors }) {
+  return <View style={{ flexDirection: 'row', gap: 7, alignItems: 'flex-start', marginTop: 7 }}>
+    <PhoneOff size={14} color={colors.muted} />
+    <Text style={{ color: colors.muted, flex: 1, fontSize: 12 }}>{note.replace(': WhatsApp', ', so WhatsApp')}</Text>
+  </View>;
+}
 
 /** WhatsApp with the text ready: the app, then wa.me, then the share sheet. */
 export async function sendReminderOnWhatsApp(text: string, phone: string | null | undefined, onError: (message: string) => void): Promise<void> {
@@ -61,20 +69,17 @@ export function ReminderOptions({ colors, preview, getText, phoneNote, detailsHi
   };
 
   return <>
-    <Caption colors={colors}>REMINDER</Caption>
+    <SectionLabel colors={colors}>Message</SectionLabel>
     {preview}
-    {!details.upiId && !details.qrPath ? <Text style={{ color: colors.muted, fontSize: 12, marginTop: 8 }}>{detailsHint}</Text> : null}
-    {phoneNote ? <Text style={{ color: colors.muted, fontSize: 12, marginTop: 6 }}>{phoneNote}</Text> : null}
-    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10 }}>
-      <Text style={{ color: colors.text }}>Add "Sent from Velnora"</Text>
-      <Switch value={signature} onValueChange={onSignature} trackColor={{ true: palette.emerald, false: colors.border }} thumbColor="#FFFFFF" accessibilityLabel="Add Sent from Velnora" />
+    {!details.upiId && !details.qrPath && <Text style={{ color: colors.muted, fontSize: 12, marginTop: 8 }}>{detailsHint}</Text>}
+    {phoneNote && <PhoneNote note={phoneNote} colors={colors} />}
+    <SwitchRow purple last colors={colors} title={'Add "Sent from Velnora"'} value={signature} onValueChange={onSignature} />
+    <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+      <QuickActionTile colors={colors} label={showQr ? 'Hide UPI QR' : 'Show UPI QR'} icon={<QrCode size={19} color={palette.report} />} onPress={() => setShowQr((value) => !value)} />
+      <QuickActionTile colors={colors} label="Copy" icon={<Copy size={19} color={palette.report} />} onPress={() => void copy()} />
+      <QuickActionTile colors={colors} label="Share" icon={<Share2 size={19} color={palette.report} />} onPress={() => void (showQr && (choice === 'saved' || (choice === 'generated' && upiLink)) ? shareQr() : shareOther())} />
     </View>
-
-    <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
-      <View style={{ flex: 1 }}><Button title={showQr ? 'Hide UPI QR' : 'Show UPI QR'} kind="ghost" onPress={() => setShowQr((v) => !v)} /></View>
-      <View style={{ flex: 1 }}><Button title="Copy message" kind="ghost" onPress={() => void copy()} /></View>
-    </View>
-    <View style={{ marginTop: 8 }}><Button title="Share via other apps" kind="ghost" onPress={() => void shareOther()} /></View>
+    <Text style={{ color: colors.muted, fontSize: 12, marginTop: 10 }}>WhatsApp opens with the text ready but can't attach the QR picture. Use Share to send that as well.</Text>
 
     {showQr ? <View style={{ marginTop: 14, alignItems: 'center', borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, padding: 14 }}>
       {choice === 'generated' && upiLink ? <>
@@ -84,16 +89,12 @@ export function ReminderOptions({ colors, preview, getText, phoneNote, detailsHi
       </> : null}
       {choice === 'generated' && !upiLink ? <Text style={{ color: colors.muted, textAlign: 'center' }}>Enter an amount to draw a QR that includes it.</Text> : null}
       {choice === 'saved' && details.qrPath ? <>
-        <Image source={{ uri: details.qrPath }} style={{ width: 220, height: 220, backgroundColor: '#FFFFFF' }} resizeMode="contain" accessibilityLabel="Your saved payment QR" />
+        <Image source={{ uri: details.qrPath }} style={{ width: 220, height: 220, backgroundColor: palette.onNavy }} resizeMode="contain" accessibilityLabel="Your saved payment QR" />
         <Text style={{ color: palette.amber, fontSize: 12, marginTop: 8, textAlign: 'center' }}>This is your own saved QR. It has no amount, so {greetingName(name)} has to enter {formatRupees(amountPaise ?? 0)} themselves.</Text>
       </> : null}
       {choice === 'none' ? <Text style={{ color: colors.muted, textAlign: 'center' }}>No payment details yet. Add your UPI ID or your QR in Profile → Payment details to show one here.</Text> : null}
-      {details.upiId && details.qrPath ? <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', alignSelf: 'stretch', marginTop: 12 }}>
-        <Text style={{ color: colors.text }}>Use my saved QR</Text>
-        <Switch value={useSaved} onValueChange={setUseSaved} trackColor={{ true: palette.emerald, false: colors.border }} thumbColor="#FFFFFF" accessibilityLabel="Use my saved QR" />
-      </View> : null}
-      {choice !== 'none' && (choice === 'saved' || upiLink) ? <View style={{ alignSelf: 'stretch', marginTop: 12 }}><Button title="Share QR image" kind="ghost" onPress={() => void shareQr()} /></View> : null}
+      {details.upiId && details.qrPath && <View style={{ alignSelf: 'stretch' }}><SwitchRow purple last colors={colors} title="Use my saved QR" value={useSaved} onValueChange={setUseSaved} /></View>}
+      {choice !== 'none' && (choice === 'saved' || upiLink) && <PillButton colors={colors} label="Share QR image" onPress={() => void shareQr()} />}
     </View> : null}
-    <Text style={{ color: colors.muted, fontSize: 12, marginTop: 10 }}>WhatsApp opens with the text ready. It cannot attach the QR picture, so use "Share QR image" to send that as well.</Text>
   </>;
 }

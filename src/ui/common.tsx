@@ -59,8 +59,9 @@ export function readableOn(bg: string): string {
 
 export function Chip({ label, active, onPress, colors, color }: { label: string; active: boolean; onPress: () => void; colors: Colors; color?: string }) {
   const tint = color ?? palette.emerald;
-  return <Pressable accessibilityRole="button" accessibilityState={{ selected: active }} onPress={onPress} style={({ pressed }) => [ui.chip, { borderColor: active ? tint : colors.border, backgroundColor: active ? tint : colors.card, opacity: pressed ? 0.75 : 1 }]}>
-    <Text style={{ color: active ? readableOn(tint) : colors.text, ...type.chip, ...(active ? { fontWeight: '700' as const } : null) }}>{label}</Text>
+  const purple = color === palette.purpleFill;
+  return <Pressable accessibilityRole="button" accessibilityState={{ selected: active }} onPress={onPress} style={({ pressed }) => [ui.chip, purple && { minHeight: 44, borderWidth: StyleSheet.hairlineWidth }, { borderColor: active ? tint : colors.border, backgroundColor: active ? tint : colors.card, opacity: pressed ? 0.75 : 1 }]}>
+    <Text style={{ color: active ? (purple ? palette.onNavy : readableOn(tint)) : colors.text, ...type.chip, ...(active ? { fontWeight: '700' as const } : null) }}>{label}</Text>
   </Pressable>;
 }
 
@@ -69,25 +70,25 @@ export function Chip({ label, active, onPress, colors, color }: { label: string;
  * the other side is an outline with muted content, so the choice is clear in light and dark themes.
  * It only reports the choice: the caller's `value` is the single source of truth for the saved type.
  */
-export function TypeToggle({ value, onChange, colors, expenseLabel = 'Expense', incomeLabel = 'Income' }: { value: Direction; onChange: (d: Direction) => void; colors: Colors; expenseLabel?: string; incomeLabel?: string }) {
+export function TypeToggle({ value, onChange, colors, expenseLabel = 'Expense', incomeLabel = 'Income', purple = false }: { value: Direction; onChange: (d: Direction) => void; colors: Colors; expenseLabel?: string; incomeLabel?: string; purple?: boolean }) {
   const option = (d: Direction, label: string, Icon: typeof ArrowUpRight) => {
     const active = value === d;
-    const fill = d === 'expense' ? palette.dangerDeep : palette.emerald;
-    const fg = active ? readableOn(fill) : colors.muted;
+    const fill = purple ? palette.purpleFill : d === 'expense' ? palette.dangerDeep : palette.emerald;
+    const fg = active ? (purple ? palette.onNavy : readableOn(fill)) : colors.muted;
     return <Pressable key={d} onPress={() => onChange(d)} accessibilityRole="radio" accessibilityState={{ selected: active, checked: active }} accessibilityLabel={label}
       style={({ pressed }) => [ui.typeOption, { backgroundColor: active ? fill : colors.card, borderColor: active ? fill : colors.border, opacity: pressed ? 0.85 : 1 }]}>
-      <View style={[ui.typeIcon, { backgroundColor: active ? (fg === '#FFFFFF' ? 'rgba(255,255,255,0.18)' : 'rgba(16,18,17,0.12)') : 'transparent' }]}><Icon color={active ? fg : (d === 'expense' ? palette.danger : palette.emerald)} size={16} strokeWidth={2} /></View>
+      <View style={[ui.typeIcon, { backgroundColor: active ? (fg === '#FFFFFF' ? 'rgba(255,255,255,0.18)' : 'rgba(16,18,17,0.12)') : 'transparent' }]}><Icon color={active ? fg : (purple ? palette.report : d === 'expense' ? palette.danger : palette.emerald)} size={16} strokeWidth={2} /></View>
       <Text style={{ color: active ? fg : colors.text, ...type.link }}>{label}</Text>
     </Pressable>;
   };
   return <View accessibilityRole="radiogroup" style={ui.typeRow}>{option('expense', expenseLabel, ArrowUpRight)}{option('income', incomeLabel, ArrowDownLeft)}</View>;
 }
 
-export function Button({ title, onPress, kind = 'primary', disabled, busy, icon: Icon }: { title: string; onPress: () => void; kind?: 'primary' | 'danger' | 'ghost'; disabled?: boolean; busy?: boolean; icon?: ComponentType<{ size: number; color: string }> }) {
+export function Button({ title, onPress, kind = 'primary', disabled, busy, icon: Icon, purple = false }: { title: string; onPress: () => void; kind?: 'primary' | 'danger' | 'ghost'; disabled?: boolean; busy?: boolean; purple?: boolean; icon?: ComponentType<{ size: number; color: string }> }) {
   const { fontScale } = useWindowDimensions(); // the icon grows with the label at larger text sizes
-  const bg = kind === 'primary' ? palette.emerald : kind === 'danger' ? tint(palette.danger, 0.14) : 'transparent';
-  const border = kind === 'ghost' ? { borderWidth: 1.5, borderColor: palette.emerald } : null;
-  const fg = kind === 'primary' ? readableOn(palette.emerald) : kind === 'danger' ? palette.expenseText : palette.accentText;
+  const bg = kind === 'primary' ? (purple ? palette.purpleFill : palette.emerald) : kind === 'danger' && !purple ? tint(palette.danger, 0.14) : kind === 'ghost' && purple ? tint(palette.report, 0.14) : 'transparent';
+  const border = kind === 'ghost' && !purple ? { borderWidth: 1.5, borderColor: palette.emerald } : null;
+  const fg = kind === 'primary' ? (purple ? palette.onNavy : readableOn(palette.emerald)) : kind === 'danger' ? palette.expenseText : purple ? palette.report : palette.accentText;
   const off = disabled || busy;
   return <Pressable accessibilityRole="button" accessibilityState={{ disabled: !!off, busy: !!busy }} disabled={off} onPress={onPress}
     style={({ pressed }) => [ui.button, border, Icon ? { flexDirection: 'row' as const, gap: space.sm } : null, { backgroundColor: bg, opacity: off ? 0.5 : pressed ? 0.85 : 1, transform: [{ scale: pressed && !off ? 0.985 : 1 }] }]}>
@@ -111,13 +112,13 @@ export function SectionLabel({ children, colors, style }: { children: string; co
 }
 
 /** Search input with a visible focus state. */
-export function SearchField({ colors, value, onChangeText, placeholder, accessibilityLabel, pill = false }: { colors: Colors; value: string; onChangeText: (t: string) => void; placeholder: string; accessibilityLabel?: string; pill?: boolean }) {
+export function SearchField({ colors, value, onChangeText, placeholder, accessibilityLabel, pill = false, purple = false }: { colors: Colors; value: string; onChangeText: (t: string) => void; placeholder: string; accessibilityLabel?: string; pill?: boolean; purple?: boolean }) {
   const [focused, setFocused] = useState(false);
-  return <View style={[ui.search, pill && { borderRadius: radius.pill }, { backgroundColor: colors.input ?? colors.card, borderColor: focused ? palette.emerald : colors.border, borderWidth: focused ? 1.5 : 1 }]}>
-    <Search size={18} color={focused ? palette.emerald : colors.muted} strokeWidth={2} />
+  return <View style={[ui.search, pill && { borderRadius: radius.pill }, { backgroundColor: colors.input ?? colors.card, borderColor: focused ? (purple ? palette.report : palette.emerald) : colors.border, borderWidth: focused ? 1.5 : 1 }]}>
+    <Search size={18} color={focused ? (purple ? palette.report : palette.emerald) : colors.muted} strokeWidth={2} />
     <TextInput value={value} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor={colors.muted} accessibilityLabel={accessibilityLabel ?? placeholder}
       onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} returnKeyType="search" style={[ui.searchInput, { color: colors.text }]} />
-    {value ? <Pressable onPress={() => onChangeText('')} hitSlop={10} accessibilityRole="button" accessibilityLabel="Clear search"><X size={16} color={colors.muted} strokeWidth={2} /></Pressable> : null}
+    {value ? <Pressable onPress={() => onChangeText('')} hitSlop={14} accessibilityRole="button" accessibilityLabel="Clear search"><X size={16} color={colors.muted} strokeWidth={2} /></Pressable> : null}
   </View>;
 }
 
@@ -127,15 +128,15 @@ export function IconButton({ children, onPress, colors, label, size = 40 }: { ch
     style={({ pressed }) => ({ width: size, height: size, borderRadius: size / 2, borderWidth: 1, borderColor: colors.border, backgroundColor: pressed ? tint(palette.emerald, 0.12) : colors.card, alignItems: 'center', justifyContent: 'center' })}>{children}</Pressable>;
 }
 
-export function Labeled({ label, colors, children, hint }: { label: string; colors: Colors; children: ReactNode; hint?: string }) {
-  return <View style={{ marginBottom: 14 }}><Text style={[ui.label, { color: colors.muted }]}>{label}</Text>{children}{hint ? <Text style={[ui.hint, { color: colors.muted }]}>{hint}</Text> : null}</View>;
+export function Labeled({ label, colors, children, hint, sentence = false }: { label: string; colors: Colors; children: ReactNode; hint?: string; sentence?: boolean }) {
+  return <View style={{ marginBottom: 14 }}><Text style={[ui.label, { color: colors.muted }, sentence && { fontSize: 13, fontWeight: '500', letterSpacing: 0 }]}>{label}</Text>{children}{hint ? <Text style={[ui.hint, { color: colors.muted }]}>{hint}</Text> : null}</View>;
 }
 
-export function Input({ colors, ...props }: TextInputProps & { colors: Colors }) {
+export function Input({ colors, purple = false, ...props }: TextInputProps & { colors: Colors; purple?: boolean }) {
   const [focused, setFocused] = useState(false);
   return <TextInput placeholderTextColor={colors.muted} {...props}
     onFocus={(e) => { setFocused(true); props.onFocus?.(e); }} onBlur={(e) => { setFocused(false); props.onBlur?.(e); }}
-    style={[ui.input, { borderColor: focused ? palette.emerald : colors.border, borderWidth: focused ? 1.5 : 1, backgroundColor: colors.input ?? colors.card, color: colors.text }, props.style]} />;
+    style={[ui.input, { borderColor: focused ? (purple ? palette.report : palette.emerald) : colors.border, borderWidth: focused ? 1.5 : 1, backgroundColor: colors.input ?? colors.card, color: colors.text }, props.style]} />;
 }
 
 /** True while the software keyboard is on screen. */
@@ -253,7 +254,8 @@ export function Sheet({ visible, onClose, title, colors, children, footer, heade
         {/* Swipe-down target: grabber pill + header row only — never conflicts with scroll */}
         <View {...panResponder.panHandlers}>
           <View style={[ui.grabber, { backgroundColor: colors.border }]} />
-          {handlesOnly ? <View style={{ alignItems: 'flex-end', paddingHorizontal: 14 }}>
+          {handlesOnly ? <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4, paddingHorizontal: 14 }}>
+            {headerAction}
             <Pressable onPress={animatedClose} accessibilityRole="button" accessibilityLabel="Close" style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
               <View style={[ui.closeButton, { width: 38, height: 38, borderRadius: 19, backgroundColor: colors.card, borderColor: colors.border }]}><X color={colors.muted} size={18} /></View>
             </Pressable>
@@ -298,14 +300,14 @@ export const ui = StyleSheet.create({
 });
 
 /**
- * Pill-shaped segmented control: one option selected, each option a 40dp-tall tab with an accessible selected state.
+ * Pill-shaped segmented control: one option selected, each option a 44dp-tall tab with an accessible selected state.
  *
  * Segments share the width equally by default. With `fitContent` each is as wide as its label needs (spare width is shared
  * out) and the row scrolls sideways when they do not all fit, so a label is never cut off at any width or font size.
  * `badges` puts a dot beside a label; its text is only spoken ("Expected, 1 pending").
  */
-export function Segmented<T extends string>({ options, value, onChange, colors, fitContent, badges }: {
-  options: readonly (readonly [T, string])[]; value: T; onChange: (v: T) => void; colors: Colors; fitContent?: boolean; badges?: Partial<Record<T, string>>;
+export function Segmented<T extends string>({ options, value, onChange, colors, fitContent, badges, purple = false }: {
+  options: readonly (readonly [T, string])[]; value: T; onChange: (v: T) => void; colors: Colors; fitContent?: boolean; purple?: boolean; badges?: Partial<Record<T, string>>;
 }) {
   // The highlight is ONE view that slides between the segments (transform only, native driver); with reduce-motion it jumps.
   const reduce = useReduceMotion();
@@ -328,15 +330,15 @@ export function Segmented<T extends string>({ options, value, onChange, colors, 
   // Keep the chosen tab on screen when the row scrolls (large fonts, or opened straight onto the last tab).
   useEffect(() => { if (box) scroller.current?.scrollTo({ x: Math.max(0, box.x - 24), animated: !reduce }); }, [box?.x, reduce]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const track = { backgroundColor: tint(palette.emerald, 0.1), borderRadius: radius.pill } as const;
+  const track = { backgroundColor: tint(purple ? palette.report : palette.emerald, 0.1), borderRadius: radius.pill } as const;
   const highlight = size > 0 ? <Animated.View pointerEvents="none" style={{ position: 'absolute', top: 3, bottom: 3, left: fitContent ? 0 : 3, width: size, borderRadius: radius.pill, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, transform: [{ translateX: x }] }} /> : null;
   const segments = options.map(([k, label]) => {
     const on = value === k; const badge = badges?.[k];
     return <Pressable key={k} onPress={() => onChange(k)} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={badge ? `${label}, ${badge}` : label}
       onLayout={fitContent ? (e) => { const { x: left, width: w } = e.nativeEvent.layout; setBoxes((b) => (b[k]?.x === left && b[k]?.width === w ? b : { ...b, [k]: { x: left, width: w } })); } : undefined}
-      style={[{ minHeight: 40, borderRadius: radius.pill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6, backgroundColor: size > 0 ? 'transparent' : on ? colors.card : 'transparent', borderWidth: size > 0 ? 0 : on ? 1 : 0, borderColor: colors.border }, fitContent ? { flexGrow: 1, flexShrink: 0 } : { flex: 1 }]}>
-      <Text style={{ ...type.chip, color: on ? palette.accentText : colors.muted }} numberOfLines={1}>{label}</Text>
-      {badge ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: palette.emerald, marginLeft: space.xs }} /> : null}
+      style={[{ minHeight: 44, borderRadius: radius.pill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6, backgroundColor: size > 0 ? 'transparent' : on ? colors.card : 'transparent', borderWidth: size > 0 ? 0 : on ? 1 : 0, borderColor: colors.border }, fitContent ? { flexGrow: 1, flexShrink: 0 } : { flex: 1 }]}>
+      <Text style={{ ...type.chip, color: on ? (purple ? palette.report : palette.accentText) : colors.muted }} numberOfLines={1}>{label}</Text>
+      {badge ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: purple ? palette.report : palette.emerald, marginLeft: space.xs }} /> : null}
     </Pressable>;
   });
   if (fitContent) return <View accessibilityRole="tablist" style={[track, { overflow: 'hidden' }]}>

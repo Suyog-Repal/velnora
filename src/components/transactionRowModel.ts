@@ -3,6 +3,7 @@
  * Display only: nothing here changes stored data.
  */
 import type { TransactionEntity } from '../db/types.ts';
+import { amountDisplay } from '../ui/displayModel.ts';
 import { formatMinor } from '../ui/currency.ts';
 import { categoryLabel, toTitleCase } from '../utils/format.ts';
 
@@ -45,7 +46,7 @@ export function syncState(t: Pick<TransactionEntity, 'sync_status' | 'user_id'>)
 
 /** "−₹1,285" for money out (true minus sign), "+₹12,660" for money in. */
 export function signedAmount(direction: RowDirection, paise: number): string {
-  return `${direction === 'income' ? '+' : '−'}${formatMinor(Math.abs(paise))}`;
+  return amountDisplay(direction === 'income' ? Math.abs(paise) : -Math.abs(paise)).text;
 }
 
 const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();

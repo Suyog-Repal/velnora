@@ -86,6 +86,7 @@ export interface ExpectedReminderInput {
   reason?: string | null;
   /** The due date (YYYY-MM-DD), only when it has passed. */
   overdueSince?: string | null;
+  timingSentence?: string;
   /** The owner's UPI ID, when saved. */
   upiId?: string | null;
   signature?: boolean;
@@ -95,7 +96,8 @@ export interface ExpectedReminderInput {
 export function buildExpectedReminderMessage(i: ExpectedReminderInput): string {
   const reason = (i.reason ?? '').replace(/\s+/g, ' ').trim().replace(/^for\s+/i, '').replace(/[.\s]+$/, '');
   const lines = [`Hey ${greetingName(i.name)}, a friendly reminder that ${formatRupees(i.amountPaise)} is still pending${reason ? ` for ${reason}` : ''}.`];
-  if (i.overdueSince) lines.push(`It has been overdue since ${formatDay(i.overdueSince)}.`);
+  if (i.timingSentence) lines.push(i.timingSentence);
+  else if (i.overdueSince) lines.push(`It has been overdue since ${formatDay(i.overdueSince)}.`);
   lines.push(...paymentLines(i.upiId));
   return withSignature(lines.join('\n'), i.signature);
 }

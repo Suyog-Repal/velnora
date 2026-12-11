@@ -1,6 +1,8 @@
 /** 'system' follows the device's light/dark setting. */
 export type ThemeMode = 'light' | 'dark' | 'system';
 
+const purpleFill = '#7650C9';
+
 export const palette = {
   navy: '#13241F',
   navyDeep: '#0C1512',
@@ -32,7 +34,8 @@ export const palette = {
   emeraldDeep: '#087653',
   // Supporting accents (Quick Access tiles, expected payments, reports). Re-derived per scheme by applyScheme.
   info: '#2F6FB5',
-  report: '#7650C9',
+  report: purpleFill,
+  purpleFill,
   amber: '#A86B12',
   // Text/icons drawn on the navy hero surfaces (balance card, profile header, splash).
   onNavy: '#FFFFFF',
@@ -103,7 +106,7 @@ export function applyScheme(dark: boolean): void {
     palette.heroEnd = dark ? '#0B241C' : palette.emeraldDeep;
   }
   palette.info = dark ? '#63B7F5' : '#2F6FB5';
-  palette.report = dark ? '#B58AFF' : '#7650C9';
+  palette.report = dark ? '#B58AFF' : purpleFill;
   palette.amber = dark ? '#E8B95F' : '#A86B12';
   // Text colours must read on every surface of the scheme, so they are checked against the least contrasting one
   // (light: the secondary background; dark: the elevated surface), which covers cards, page and inputs too.

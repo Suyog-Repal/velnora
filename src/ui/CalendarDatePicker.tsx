@@ -10,8 +10,8 @@ import { useEntrance } from './motion';
  * The one calendar used everywhere (add/edit transaction, Transactions date filter, Analytics custom range).
  * Values are local 'YYYY-MM-DD' strings, so nothing here can shift by a timezone.
  */
-export function CalendarDatePicker({ value, onChange, min, max, colors }: {
-  value: Ymd | null; onChange: (ymd: Ymd) => void; min?: Ymd | null; max?: Ymd | null; colors: Colors;
+export function CalendarDatePicker({ value, onChange, min, max, colors, purple = false }: {
+  value: Ymd | null; onChange: (ymd: Ymd) => void; min?: Ymd | null; max?: Ymd | null; colors: Colors; purple?: boolean;
 }) {
   const today = localYmd();
   const seed = parseYmd(value) ?? parseYmd(today)!;
@@ -25,7 +25,7 @@ export function CalendarDatePicker({ value, onChange, min, max, colors }: {
   const canPrev = !min || first > min;
   const canNext = !max || last < max;
   const go = (delta: number) => setView((v) => shiftMonth(v.year, v.month0, delta));
-  const accent = palette.emerald;
+  const accent = purple ? palette.purpleFill : palette.emerald;
 
   return <View accessibilityLabel={`Calendar, ${MONTH_NAMES[view.month0]} ${view.year}`}>
     <View style={s.header}>
@@ -45,7 +45,7 @@ export function CalendarDatePicker({ value, onChange, min, max, colors }: {
           <Pressable disabled={!enabled} onPress={() => onChange(ymd)} accessibilityRole="button" accessibilityState={{ selected, disabled: !enabled }}
             accessibilityLabel={`${formatDisplayDate(ymd)}${isToday ? ', today' : ''}`}
             style={[s.day, selected && { backgroundColor: accent }, !selected && isToday && { borderWidth: 1.5, borderColor: accent }]}>
-            <Text style={{ color: selected ? readableOn(accent) : enabled ? colors.text : colors.muted, opacity: enabled ? 1 : 0.35, fontWeight: selected || isToday ? '800' : '500', fontSize: 14 }}>{day}</Text>
+            <Text style={{ color: selected ? (purple ? palette.onNavy : readableOn(accent)) : enabled ? colors.text : colors.muted, opacity: enabled ? 1 : 0.35, fontWeight: selected || isToday ? '800' : '500', fontSize: 14 }}>{day}</Text>
           </Pressable>
         </View>;
       })}
@@ -54,8 +54,8 @@ export function CalendarDatePicker({ value, onChange, min, max, colors }: {
 }
 
 /** Centered dialog hosting the calendar with Cancel / OK. Nothing changes until OK is pressed. */
-export function DatePickerModal({ visible, title = 'Select date', value, min, max, colors, onCancel, onConfirm }: {
-  visible: boolean; title?: string; value: Ymd | null; min?: Ymd | null; max?: Ymd | null; colors: Colors; onCancel: () => void; onConfirm: (ymd: Ymd) => void;
+export function DatePickerModal({ visible, title = 'Select date', value, min, max, colors, onCancel, onConfirm, purple = false }: {
+  visible: boolean; title?: string; value: Ymd | null; min?: Ymd | null; max?: Ymd | null; colors: Colors; purple?: boolean; onCancel: () => void; onConfirm: (ymd: Ymd) => void;
 }) {
   const [draft, setDraft] = useState<Ymd | null>(value);
   useEffect(() => { if (visible) setDraft(value ?? (isWithin(localYmd(), min, max) ? localYmd() : min ?? max ?? localYmd())); }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -64,14 +64,14 @@ export function DatePickerModal({ visible, title = 'Select date', value, min, ma
     <View style={s.backdrop}>
       <Pressable style={StyleSheet.absoluteFill} onPress={onCancel} accessibilityLabel="Close date picker" />
       <Animated.View style={[s.dialog, { backgroundColor: colors.canvas, borderColor: colors.border }, entrance]}>
-        <Text style={[s.dialogTitle, { color: colors.muted }]}>{title.toUpperCase()}</Text>
+        <Text style={[s.dialogTitle, { color: colors.muted }, purple && { fontSize: 13, letterSpacing: 0, fontWeight: '500' }]}>{purple ? title : title.toUpperCase()}</Text>
         <Text style={[s.dialogValue, { color: colors.text }]}>{draft ? formatDisplayDate(draft) : 'Select a date'}</Text>
-        <CalendarDatePicker value={draft} onChange={setDraft} min={min} max={max} colors={colors} />
+        <CalendarDatePicker value={draft} onChange={setDraft} min={min} max={max} colors={colors} purple={purple} />
         <View style={s.actions}>
-          <Pressable onPress={() => setDraft(isWithin(localYmd(), min, max) ? localYmd() : draft)} accessibilityRole="button" style={s.textBtn}><Text style={{ color: palette.accentText, fontWeight: '700' }}>Today</Text></Pressable>
+          <Pressable onPress={() => setDraft(isWithin(localYmd(), min, max) ? localYmd() : draft)} accessibilityRole="button" style={s.textBtn}><Text style={{ color: purple ? palette.report : palette.accentText, fontWeight: '700' }}>Today</Text></Pressable>
           <View style={{ flex: 1 }} />
           <Pressable onPress={onCancel} accessibilityRole="button" style={s.textBtn}><Text style={{ color: colors.muted, fontWeight: '700' }}>Cancel</Text></Pressable>
-          <Pressable disabled={!draft} onPress={() => draft && onConfirm(draft)} accessibilityRole="button" style={[s.textBtn, { opacity: draft ? 1 : 0.4 }]}><Text style={{ color: palette.accentText, fontWeight: '700' }}>OK</Text></Pressable>
+          <Pressable disabled={!draft} onPress={() => draft && onConfirm(draft)} accessibilityRole="button" style={[s.textBtn, { opacity: draft ? 1 : 0.4 }]}><Text style={{ color: purple ? palette.report : palette.accentText, fontWeight: '700' }}>OK</Text></Pressable>
         </View>
       </Animated.View>
     </View>
@@ -79,17 +79,17 @@ export function DatePickerModal({ visible, title = 'Select date', value, min, ma
 }
 
 /** Tappable form field showing a date (or placeholder) that opens the calendar dialog. */
-export function DateField({ value, onChange, min, max, colors, title, placeholder = 'Select date', accessibilityLabel }: {
-  value: Ymd | null; onChange: (ymd: Ymd) => void; min?: Ymd | null; max?: Ymd | null; colors: Colors; title?: string; placeholder?: string; accessibilityLabel?: string;
+export function DateField({ value, onChange, min, max, colors, title, placeholder = 'Select date', accessibilityLabel, purple = false }: {
+  value: Ymd | null; onChange: (ymd: Ymd) => void; min?: Ymd | null; max?: Ymd | null; colors: Colors; purple?: boolean; title?: string; placeholder?: string; accessibilityLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   return <>
     <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel={`${accessibilityLabel ?? title ?? 'Date'}: ${value ? formatDisplayDate(value) : placeholder}`}
-      style={({ pressed }) => [s.field, { backgroundColor: colors.card, borderColor: pressed || open ? palette.emerald : colors.border, borderWidth: pressed || open ? 1.5 : 1 }]}>
-      <CalendarDays size={18} color={open ? palette.emerald : colors.muted} strokeWidth={2} />
+      style={({ pressed }) => [s.field, { backgroundColor: colors.card, borderColor: pressed || open ? (purple ? palette.report : palette.emerald) : colors.border, borderWidth: pressed || open ? 1.5 : 1 }]}>
+      <CalendarDays size={18} color={open ? (purple ? palette.report : palette.emerald) : colors.muted} strokeWidth={2} />
       <Text numberOfLines={1} style={{ flex: 1, marginLeft: 10, color: value ? colors.text : colors.muted, fontSize: 16 }}>{value ? formatDisplayDate(value) : placeholder}</Text>
     </Pressable>
-    <DatePickerModal visible={open} title={title} value={value} min={min} max={max} colors={colors} onCancel={() => setOpen(false)} onConfirm={(v) => { setOpen(false); onChange(v); }} />
+    <DatePickerModal visible={open} title={title} value={value} min={min} max={max} colors={colors} purple={purple} onCancel={() => setOpen(false)} onConfirm={(v) => { setOpen(false); onChange(v); }} />
   </>;
 }
 

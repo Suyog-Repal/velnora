@@ -1,4 +1,4 @@
-import { useCallback, useRef, type ReactNode } from 'react';
+import { memo, useCallback, useRef, type ReactNode } from 'react';
 import { Animated, LayoutAnimation, Platform, Pressable, Switch, Text, UIManager, View } from 'react-native';
 import { palette, radius, tint } from '../../theme';
 import { typo } from '../../typography';
@@ -70,8 +70,8 @@ export function NavRow({ icon, title, subtitle, badge, onPress, last, colors }: 
   </Tap>;
 }
 
-export function SwitchRow({ icon, title, subtitle, value, onValueChange, disabled, last, colors }: {
-  icon?: ReactNode; title: string; subtitle?: string; value: boolean; onValueChange: (next: boolean) => void; disabled?: boolean; last?: boolean; colors: Colors;
+export const SwitchRow = memo(function SwitchRow({ icon, title, subtitle, value, onValueChange, disabled, last, colors, purple = false }: {
+  purple?: boolean; icon?: ReactNode; title: string; subtitle?: string; value: boolean; onValueChange: (next: boolean) => void; disabled?: boolean; last?: boolean; colors: Colors;
 }) {
   return <Pressable onPress={() => onValueChange(!value)} disabled={disabled} accessibilityRole="switch" accessibilityLabel={title} accessibilityHint={subtitle}
     accessibilityState={{ checked: value, disabled: !!disabled }} style={[rowBox(colors, last), disabled && { opacity: 0.5 }]}>
@@ -79,10 +79,10 @@ export function SwitchRow({ icon, title, subtitle, value, onValueChange, disable
     <RowText title={title} subtitle={subtitle} colors={colors} />
     {/* The row is the control; the switch only draws the state, so there is one touch target and one accessibility node. */}
     <View pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-      <Switch value={value} disabled={disabled} trackColor={{ false: colors.border, true: palette.emerald }} thumbColor="#FFFFFF" ios_backgroundColor={colors.border} />
+      <Switch value={value} disabled={disabled} trackColor={{ false: colors.border, true: purple ? palette.report : palette.emerald }} thumbColor={palette.onNavy} ios_backgroundColor={colors.border} />
     </View>
   </Pressable>;
-}
+});
 
 export function ValueRow({ icon, title, value, onPress, last, colors }: { icon?: ReactNode; title: string; value: string; /** Set when the row opens a picker: shows a chevron. */ onPress?: () => void; last?: boolean; colors: Colors }) {
   const body = <>

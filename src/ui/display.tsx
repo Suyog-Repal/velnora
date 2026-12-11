@@ -1,0 +1,80 @@
+import { memo, type ReactNode } from 'react';
+import { Pressable, StyleSheet, Text, View, type TextStyle } from 'react-native';
+import { Pencil } from '../../icons';
+import { palette, radius, tint } from '../../theme';
+import { amountDisplay } from './displayModel';
+import type { Colors } from './common';
+
+export const AmountText = memo(function AmountText({ paise, colors, sign, muted, style }: {
+  paise: number; colors: Colors; sign?: 'signed' | 'plain'; muted?: boolean; style?: TextStyle;
+}) {
+  const value = amountDisplay(paise, sign);
+  return <Text style={[{ fontWeight: '500', fontVariant: ['tabular-nums'], color: muted ? colors.muted : value.tone === 'success' ? palette.incomeText : colors.text }, style]}>{value.text}</Text>;
+});
+
+export const SectionLabel = memo(function SectionLabel({ children, colors }: { children: ReactNode; colors: Colors }) {
+  return <Text accessibilityRole="header" style={{ color: colors.muted, fontSize: 13, fontWeight: '500', marginTop: 16, marginBottom: 8 }}>{children}</Text>;
+});
+
+export const StatusChip = memo(function StatusChip({ label, tone = 'neutral', icon, colors, onPress, emphasized }: {
+  label: string; tone?: 'neutral' | 'success' | 'warning' | 'accent' | 'danger'; icon?: ReactNode; colors: Colors; onPress?: () => void; emphasized?: boolean;
+}) {
+  const color = { neutral: emphasized ? colors.text : colors.muted, success: palette.incomeText, warning: palette.amber, accent: palette.report, danger: palette.expenseText }[tone];
+  const chip = <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '100%', backgroundColor: tint(color, 0.14), borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 5 }}>{icon}<Text style={{ color, flexShrink: 1, fontWeight: '500', fontSize: 12 }}>{label}</Text></View>;
+  return onPress ? <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={{ minHeight: 44, minWidth: 44, justifyContent: 'center' }}>{chip}</Pressable> : chip;
+});
+
+export function cardSurface(colors: Colors) {
+  return { backgroundColor: colors.card, borderColor: colors.border, borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.lg };
+}
+
+export const DetailsCard = memo(function DetailsCard({ rows, colors, footer }: { rows: readonly { label: string; value: ReactNode; icon?: ReactNode; id?: string }[]; colors: Colors; footer?: ReactNode }) {
+  return <View style={[cardSurface(colors), { paddingHorizontal: 12 }]}>
+    {rows.map(({ label, value, icon, id }, index) => <View key={id ?? label} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingVertical: 8, borderTopWidth: index ? StyleSheet.hairlineWidth : 0, borderColor: colors.border }}>
+      {icon}<Text style={{ color: colors.muted, flex: 1, fontSize: 13 }}>{label}</Text>
+      <Text selectable style={{ color: colors.text, flex: 1.55, textAlign: 'right', fontSize: 13 }}>{value}</Text>
+    </View>)}
+    {footer}
+  </View>;
+});
+
+export const SheetHero = memo(function SheetHero({ title, art, amount, caption, chips, colors, titleSize = 19 }: {
+  title: string; art?: ReactNode; amount?: ReactNode; caption?: string; chips?: ReactNode; colors: Colors; titleSize?: number;
+}) {
+  return <View style={{ alignItems: 'center', gap: 6, marginBottom: 16 }}>
+    {art}<Text accessibilityRole="header" style={{ color: colors.text, fontSize: titleSize, fontWeight: '500', textAlign: 'center' }}>{title}</Text>
+    {amount}{caption && <Text style={{ color: colors.muted, fontSize: 13, textAlign: 'center' }}>{caption}</Text>}
+    {chips && <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 6 }}>{chips}</View>}
+  </View>;
+});
+
+export const QuickActionTile = memo(function QuickActionTile({ label, icon, onPress, colors, highlighted }: {
+  label: string; icon: ReactNode; onPress: () => void; colors: Colors; highlighted?: boolean;
+}) {
+  return <Pressable accessibilityRole="button" onPress={onPress} style={[cardSurface(colors), { flex: 1, minWidth: 44, minHeight: 62, padding: 5, justifyContent: 'center', alignItems: 'center', gap: 5 }, highlighted && { backgroundColor: tint(palette.report, 0.14) }]}>
+    {icon}<Text style={{ color: highlighted ? palette.report : colors.text, fontSize: 12, fontWeight: '500', textAlign: 'center' }}>{label}</Text>
+  </Pressable>;
+});
+
+export const PillButton = memo(function PillButton({ label, onPress, colors, kind = 'tonal', icon, disabled, grow, height = 44 }: {
+  label: string; onPress: () => void; colors: Colors; kind?: 'filled' | 'tonal' | 'quiet' | 'green' | 'whatsapp';
+  icon?: ReactNode; disabled?: boolean; grow?: boolean; height?: number;
+}) {
+  const color = kind === 'filled' || kind === 'whatsapp' ? palette.onNavy : kind === 'quiet' ? palette.expenseText : kind === 'green' ? palette.incomeText : palette.report;
+  const backgroundColor = disabled ? colors.canvas2 ?? colors.canvas : kind === 'filled' ? palette.purpleFill : kind === 'whatsapp' ? palette.emeraldDeep : kind === 'green' ? tint(palette.income, 0.13) : kind === 'tonal' ? tint(palette.report, 0.15) : undefined;
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} onPress={onPress} disabled={disabled}
+    style={({ pressed }) => ({ flex: grow ? 1 : undefined, minHeight: height, minWidth: 44, borderRadius: radius.pill, paddingHorizontal: 10, backgroundColor, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, opacity: disabled ? 0.5 : pressed ? 0.75 : 1 })}>
+    {icon}<Text style={{ color: disabled ? colors.muted : color, fontSize: 13, fontWeight: '500', flexShrink: 1, textAlign: 'center' }}>{label}</Text>
+  </Pressable>;
+});
+
+export const IconTile = memo(function IconTile({ children, color, size = 42, circle }: { children: ReactNode; color: string; size?: number; circle?: boolean }) {
+  return <View style={{ width: size, height: size, borderRadius: circle ? size / 2 : radius.md, alignItems: 'center', justifyContent: 'center', backgroundColor: tint(color, 0.15) }}>{children}</View>;
+});
+
+export const SheetEditButton = memo(function SheetEditButton({ label, onPress }: { label: string; onPress: () => void }) {
+  return <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label}
+    style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+    <IconTile size={38} color={palette.report} circle><Pencil size={17} color={palette.report} /></IconTile>
+  </Pressable>;
+});

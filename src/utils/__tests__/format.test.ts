@@ -1,3 +1,7 @@
+import { buildExpectedReminderMessage } from '../../services/upiLinks.ts';
+import { amountDisplay, dueDisplay, reminderTone } from '../../ui/displayModel.ts';
+import { friendExpenseEffect } from '../../ui/splitDisplay.ts';
+import { SELF } from '../../services/splitMath.ts';
 import assert from 'node:assert/strict';
 import { KEEP_UPPERCASE, categoryLabel, toTitleCase } from '../format.ts';
 import { dayHeader, dayNetLabel, dayNetPaise, relativeDay, rowModel, signedAmount, sourceTag, syncState, timeOfDay } from '../../components/transactionRowModel.ts';
@@ -176,6 +180,48 @@ test('summary captions describe the balance and pluralise the transaction count'
   assert.equal(transactionCount(0), '0 transactions');
   assert.equal(transactionCount(1), '1 transaction');
   assert.equal(transactionCount(2), '2 transactions');
+});
+
+test('display amounts use exact paise, true minus and neutral zero', () => {
+  assert.deepEqual(amountDisplay(12345678), { text: '+₹1,23,456.78', tone: 'success' });
+  assert.deepEqual(amountDisplay(-21544), { text: '−₹215.44', tone: 'neutral' });
+  assert.deepEqual(amountDisplay(0), { text: '₹0', tone: 'neutral' });
+  assert.deepEqual(amountDisplay(3500, 'plain'), { text: '₹35', tone: 'neutral' });
+});
+
+test('due labels and reminder tone use local calendar days across month boundaries', () => {
+  const today = new Date(2026, 11, 31, 17, 30);
+  assert.deepEqual(dueDisplay('2026-12-31', today), { label: 'Due today', tone: 'warning' });
+  assert.equal(dueDisplay('2027-01-01', today).label, 'Due tomorrow');
+  assert.equal(dueDisplay('2027-01-03', today).label, 'Due 3 Jan');
+  assert.deepEqual(dueDisplay('2026-12-29', today), { label: 'Overdue 2 days', tone: 'danger' });
+  assert.equal(dueDisplay('2026-12-30', today).label, 'Overdue 1 day');
+  assert.equal(dueDisplay(null, today).label, 'No due date');
+  assert.equal(reminderTone('2027-01-01', today), 'upcoming');
+  assert.equal(reminderTone('2026-12-31', today), 'today');
+  assert.equal(reminderTone('2026-12-30', today), 'overdue');
+  assert.equal(reminderTone(null, today), 'upcoming');
+});
+
+test('a friend expense shows only the existing debt between that friend and the owner', () => {
+  const rows = [
+    { party: SELF, paidPaise: 15200, sharePaise: 2000 },
+    { party: 'friend', paidPaise: 0, sharePaise: 11200 },
+    { party: 'other', paidPaise: 0, sharePaise: 2000 },
+  ];
+  assert.equal(friendExpenseEffect(rows, 'friend'), 11200);
+  assert.equal(friendExpenseEffect(rows, 'missing'), 0);
+  assert.equal(friendExpenseEffect(rows.map((row) => ({ ...row, paidPaise: row.party === 'friend' ? 15200 : 0 })), 'friend'), -2000);
+});
+
+test('reminder wording retains the amount, reason and UPI line for every tone', () => {
+  for (const timingSentence of ['It is coming up.', 'The payment is due today.', 'The payment is overdue.']) {
+    const message = buildExpectedReminderMessage({ name: 'Asha Patel', amountPaise: 10500, reason: 'Mess', upiId: 'asha@upi', timingSentence });
+    assert.ok(message.includes('105'));
+    assert.ok(message.includes('Mess'));
+    assert.ok(message.includes('asha@upi'));
+    assert.ok(message.includes(timingSentence));
+  }
 });
 
 console.log(`\n${passed} format tests passed`);

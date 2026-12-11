@@ -1,3 +1,4 @@
+import { AmountText, SectionLabel, SheetHero } from '../ui/display';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { CalendarClock, CircleCheck } from 'lucide-react-native';
@@ -13,7 +14,7 @@ import type { CategoryView } from '../services/categoryService';
 import { isOverdue, outstandingPaise, type ExpectedPayment } from '../services/expectedPaymentService';
 import { normalizeMerchantKey } from '../services/merchantAliasService';
 import { personTransactions, totalsOf, type PersonAggregate } from '../services/peopleService';
-import { EmptyBlock, Sheet, formatPaise, readableOn, type Colors } from '../ui/common';
+import { EmptyBlock, Sheet, formatPaise, type Colors } from '../ui/common';
 import { useAnimateNext } from '../ui/rows';
 import { toTitleCase } from '../utils/format';
 import { useExpectedReminder } from './ExpectedReminder';
@@ -52,13 +53,8 @@ export const PayeeDetailSheet = memo(function PayeeDetailSheet({
   const addExpected = useCallback(() => onAddExpected(payee.rawName), [onAddExpected, payee.rawName]);
 
   return <Sheet visible onClose={onClose} title={name} handlesOnly colors={colors}>
-    <View style={styles.identity}>
-      <PayeeAvatar name={name} size={60} dark={colors.canvas === palette.darkCanvas} />
-      <Text accessibilityRole="header" style={[styles.name, { color: colors.text }]}>{name}</Text>
-      <Text style={{ color: colors.muted, fontSize: 12, textAlign: 'center' }}>
-        {transactionCount(payee.count)}{Number.isNaN(since.getTime()) ? '' : ` · Since ${dateFormat.format(since)}`}
-      </Text>
-    </View>
+    <SheetHero colors={colors} title={name} art={<PayeeAvatar name={name} size={60} dark={colors.canvas === palette.darkCanvas} />}
+      caption={transactionCount(payee.count) + (Number.isNaN(since.getTime()) ? '' : ' · Since ' + dateFormat.format(since))} />
     <View accessibilityRole="tablist" style={[styles.periodTrack, { backgroundColor: tint(palette.report, 0.15) }]}>
       {periods.map(([value, label]) => <Pressable key={value} onPress={() => setPeriod(value)} accessibilityRole="tab" accessibilityState={{ selected: period === value }}
         style={[styles.period, period === value && { backgroundColor: colors.card }]}>
@@ -67,16 +63,16 @@ export const PayeeDetailSheet = memo(function PayeeDetailSheet({
     </View>
     <SummaryCard totals={totals} caption={netCaption(totals.netPaise)} colors={colors} />
 
-    <Text accessibilityRole="header" style={[styles.section, { color: colors.muted }]}>Expected payments</Text>
+    <SectionLabel colors={colors}>Expected payments</SectionLabel>
     <ExpectedPayments items={items} scope={scope} colors={colors} onOpen={onOpenExpected} onAdd={addExpected} />
 
-    <Text accessibilityRole="header" style={[styles.section, { color: colors.muted }]}>History</Text>
+    <SectionLabel colors={colors}>History</SectionLabel>
     <View style={styles.filters}>
       {directions.map(([value, label]) => {
         const active = direction === value;
         return <Pressable key={value} onPress={() => setDirection(value)} accessibilityRole="button" accessibilityState={{ selected: active }}
-          style={[styles.chip, { backgroundColor: active ? palette.report : colors.card, borderColor: active ? palette.report : colors.border }]}>
-          <Text style={{ color: active ? readableOn(palette.report) : colors.text, fontSize: 13, fontWeight: '500' }}>{label}</Text>
+          style={[styles.chip, { backgroundColor: active ? palette.purpleFill : colors.card, borderColor: active ? palette.purpleFill : colors.border }]}>
+          <Text style={{ color: active ? palette.onNavy : colors.text, fontSize: 13, fontWeight: '500' }}>{label}</Text>
         </Pressable>;
       })}
     </View>
@@ -144,7 +140,7 @@ const ExpectedPayments = memo(function ExpectedPayments({ items, scope, colors, 
           <Text style={{ color: colors.text, fontSize: 13, fontWeight: '500' }}>{toTitleCase(item.note || item.person)}</Text>
           <Text style={{ color: colors.muted, fontSize: 12 }}>Settled</Text>
         </View>
-        <Text style={{ color: colors.muted, fontSize: 13 }}>{formatPaise(item.amount_paise)}</Text>
+        <AmountText paise={item.direction === 'receive' ? item.amount_paise : -item.amount_paise} colors={colors} muted style={{ fontSize: 13 }} />
       </Pressable>)}
     </>}
   </View>;
@@ -162,7 +158,7 @@ const PendingPayment = memo(function PendingPayment({ item, scope, colors, onOpe
         <Text style={{ color: colors.text, fontSize: 14, fontWeight: '500' }}>{toTitleCase(item.note || item.person)}</Text>
         <Text style={{ color: colors.muted, fontSize: 12 }}>{due}</Text>
       </View>
-      <Text style={{ color: item.direction === 'receive' ? palette.incomeText : colors.text, fontSize: 14, fontWeight: '500' }}>{formatPaise(outstandingPaise(item))}</Text>
+      <AmountText paise={(item.direction === 'receive' ? 1 : -1) * outstandingPaise(item)} colors={colors} />
     </Pressable>
     {reminder.actions && <View style={{ paddingHorizontal: 58 }}>{reminder.actions}</View>}
   </View>;
@@ -178,9 +174,6 @@ function ExpectedIcon({ settled = false, large = false }: { settled?: boolean; l
 }
 
 const styles = StyleSheet.create({
-  identity: { alignItems: 'center', paddingHorizontal: 12, gap: 6, marginBottom: 16 },
-  name: { fontSize: 19, fontWeight: '500', textAlign: 'center' },
-  section: { fontSize: 13, fontWeight: '500', marginTop: 18, marginBottom: 8 },
   periodTrack: { flexDirection: 'row', padding: 3, gap: 3, borderRadius: radius.pill, marginBottom: 12 },
   period: { flex: 1, minHeight: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 },

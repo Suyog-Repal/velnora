@@ -50,11 +50,12 @@ export interface ReceiptHookup {
 let seq = 0;
 const newKey = () => `new-${Date.now()}-${seq++}`;
 
-export function AttachmentSection({ draft, onChange, colors, signedIn, loading, receipt, readOnly }: {
+export function AttachmentSection({ draft, onChange, colors, signedIn, loading, receipt, readOnly, purple = false }: {
   draft: AttachmentDraft; onChange: (next: AttachmentDraft) => void; colors: Colors; signedIn: boolean; loading?: boolean;
   receipt?: ReceiptHookup;
   /** Transaction Details: thumbnails and viewer only, no adding or removing. */
   readOnly?: boolean;
+  purple?: boolean;
 }) {
   const [note, setNote] = useState('');
   const [reading, setReading] = useState(false);
@@ -132,19 +133,19 @@ export function AttachmentSection({ draft, onChange, colors, signedIn, loading, 
 
   return <View style={{ marginTop: 18 }}>
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 }}>
-      <Text style={[styles.label, { color: colors.muted }]}>{readOnly ? 'ATTACHMENTS' : 'ATTACHMENTS (OPTIONAL)'}</Text>
+      <Text style={[styles.label, { color: colors.muted }, purple && { fontSize: 13, fontWeight: '500', letterSpacing: 0 }]}>{purple ? (readOnly ? 'Attachments' : 'Attachments (optional)') : (readOnly ? 'ATTACHMENTS' : 'ATTACHMENTS (OPTIONAL)')}</Text>
       {items.length ? <Text style={{ color: colors.muted, fontSize: 12, fontVariant: ['tabular-nums'] }}>{readOnly ? items.length : `${items.length} / ${MAX_ATTACHMENTS}`}</Text> : null}
     </View>
 
     {!readOnly ? <View style={{ flexDirection: 'row', gap: 10 }}>
       <Pressable onPress={addPhoto} accessibilityRole="button" accessibilityLabel="Add photo" accessibilityHint="Take a photo or choose photos from the gallery"
         style={({ pressed }) => [styles.option, { borderColor: colors.border, backgroundColor: colors.card, opacity: pressed ? 0.75 : 1 }]}>
-        <Camera color={palette.emerald} size={20} />
+        <Camera color={purple ? palette.report : palette.emerald} size={20} />
         <View style={{ flex: 1 }}><Text style={[styles.optionTitle, { color: colors.text }]}>Add photo</Text><Text style={[styles.optionHint, { color: colors.muted }]}>Camera or gallery</Text></View>
       </Pressable>
       {receipt ? <Pressable onPress={fillFromReceipt} accessibilityRole="button" accessibilityLabel="Fill in from receipt" accessibilityHint="Reads a receipt image, lets you review the details, fills the form and attaches the image"
         style={({ pressed }) => [styles.option, { borderColor: colors.border, backgroundColor: colors.card, opacity: pressed ? 0.75 : 1 }]}>
-        <ScanText color={palette.emerald} size={20} />
+        <ScanText color={purple ? palette.report : palette.emerald} size={20} />
         <View style={{ flex: 1 }}><Text style={[styles.optionTitle, { color: colors.text }]}>Fill in from receipt</Text><Text style={[styles.optionHint, { color: colors.muted }]}>Reads and attaches it</Text></View>
       </Pressable> : null}
     </View> : null}
@@ -158,8 +159,8 @@ export function AttachmentSection({ draft, onChange, colors, signedIn, loading, 
             style={[styles.thumb, { borderColor: colors.border, backgroundColor: colors.card }]}>
             {item.uri ? <Image source={{ uri: item.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" resizeMethod="resize" />
               : <Text style={{ color: colors.muted, fontSize: 10, textAlign: 'center', padding: 4 }}>Loading…</Text>}
-            <View style={[styles.kind, { backgroundColor: item.type === 'scan' ? palette.emerald : 'rgba(0,0,0,0.6)' }]}>
-              <Text style={styles.kindText}>{kindLabel(item.type).toUpperCase()}</Text>
+            <View style={[styles.kind, { backgroundColor: item.type === 'scan' ? (purple ? palette.purpleFill : palette.emerald) : 'rgba(0,0,0,0.6)' }]}>
+              <Text style={[styles.kindText, purple && { letterSpacing: 0 }]}>{purple ? kindLabel(item.type) : kindLabel(item.type).toUpperCase()}</Text>
             </View>
             {item.source === 'saved' && item.uploadStatus && signedIn ? <View style={[styles.dot, { backgroundColor: item.uploadStatus === 'synced' ? '#4ADE80' : item.uploadStatus === 'failed' ? '#F87171' : '#F5C451' }]} /> : null}
           </Pressable>

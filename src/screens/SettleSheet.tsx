@@ -1,3 +1,6 @@
+import { toTitleCase } from '../utils/format';
+import { PayeeAvatar } from '../components/PayeeAvatar';
+import { PillButton, SheetHero, SectionLabel } from '../ui/display';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { palette, radius, space } from '../../theme';
@@ -17,7 +20,7 @@ import { buildReminderMessage, buildUpiLink, noPhoneNote } from '../services/upi
 import { openLink } from '../services/paymentExpo';
 
 export interface SettleTarget {
-  id: string; label: string;
+  id: string; label: string; intent?: 'payment' | 'remind';
   /** The plain name (no disambiguation suffix), used in messages. */
   name?: string;
   /** Signed: > 0 they owe the owner, < 0 the owner owes them, 0 settled (the owner picks the direction). */
@@ -61,9 +64,9 @@ export function SettleSheet({ visible, onClose, scope, target, colors, onDone }:
   const outstanding = target && target.balancePaise * sign > 0 ? owed : 0;
   const over = paise !== null && paise > outstanding;
   const settled = !!target && target.balancePaise === 0;
-  const remind = direction === 'they_pay';
+  const remind = direction === 'they_pay' && target?.intent !== 'payment';
   const forWhat = target?.context ?? 'our shared expenses';
-  const firstName = target?.name ?? target?.label ?? '';
+  const firstName = toTitleCase(target?.name ?? target?.label);
 
   const myLink = useMemo(() => (details.upiId && paise ? buildUpiLink({ pa: details.upiId, pn: details.displayName, amountPaise: paise, note: forWhat }) : null), [details.upiId, details.displayName, paise, forWhat]);
   const message = useMemo(() => (remind && paise ? buildReminderMessage({ name: firstName, forWhat, amountPaise: paise, upiId: details.upiId, upiLink: myLink, signature }) : ''), [remind, paise, firstName, forWhat, details.upiId, myLink, signature]);
@@ -102,28 +105,23 @@ export function SettleSheet({ visible, onClose, scope, target, colors, onDone }:
 
   const full = paise !== null && paise === outstanding && outstanding > 0;
   const recordLabel = full ? 'Mark as settled' : 'Record this payment';
-  const title = direction === 'they_pay' ? (settled || target.balancePaise > 0 ? 'Settle up' : 'Payment received') : 'Pay back';
+  const title = target.intent === 'remind' ? 'Remind ' + firstName.split(' ')[0] : direction === 'they_pay' ? (settled || target.balancePaise > 0 ? 'Settle up' : 'Payment received') : 'Pay back';
 
-  return <Sheet visible={visible} onClose={onClose} title={title} colors={colors} footerGap={space.xxl + space.sm} footer={<>
+  return <Sheet visible={visible} onClose={onClose} title={title} handlesOnly colors={colors} footerGap={space.xxl + space.sm} footer={<>
     {error ? <Text style={{ color: palette.expenseText, marginBottom: 8 }} accessibilityLiveRegion="polite">{error}</Text> : null}
     {remind && target.balancePaise > 0 ? <>
-      <PopView popKey={pop}><Button title="Send on WhatsApp" icon={WhatsAppIcon} onPress={() => void sendWhatsApp()} /></PopView>
+      <PopView popKey={pop}><PillButton colors={colors} kind="whatsapp" height={48} label="Send on WhatsApp" icon={<WhatsAppIcon size={18} color={palette.onNavy} />} onPress={() => void sendWhatsApp()} /></PopView>
       <Pressable onPress={() => void record()} disabled={busy} accessibilityRole="button" hitSlop={8} style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center', marginTop: 4 }}>
-        <Text style={{ color: palette.accentText, fontWeight: '700' }}>{busy ? 'Saving…' : recordLabel}</Text>
+        <Text style={{ color: palette.report, fontWeight: '700' }}>{busy ? 'Saving…' : recordLabel}</Text>
       </Pressable>
-    </> : <PopView popKey={pop}><Button title={recordLabel} onPress={() => void record()} busy={busy} /></PopView>}
+    </> : <PopView popKey={pop}><Button purple title={recordLabel} onPress={() => void record()} busy={busy} /></PopView>}
   </>}>
-    <View style={{ alignItems: 'center', marginBottom: 14 }}>
-      <Initial label={target.label} color={palette.emerald} size={56} />
-      <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700', marginTop: 8 }} numberOfLines={1}>{target.label}</Text>
-      <Text style={{ color: colors.muted, marginTop: 2 }}>
-        {settled ? 'You are settled up' : target.balancePaise > 0 ? `Owes you ${formatPaise(owed)}` : `You owe ${formatPaise(owed)}`}{target.groupId ? ' in this group' : ''}
-      </Text>
-    </View>
-    {settled ? <View style={{ marginBottom: 14 }}><Segmented colors={colors} value={direction} onChange={setDirection} options={[['they_pay', `${firstName.split(' ')[0]} paid me`], ['i_pay', 'I paid them']] as const} /></View> : null}
+    <SheetHero title={target.intent === 'remind' ? title : toTitleCase(target.label)} colors={colors} art={<PayeeAvatar name={toTitleCase(target.label)} size={56} dark={colors.canvas === palette.darkCanvas} />}
+      caption={(settled ? 'You are settled up' : target.balancePaise > 0 ? 'Owes you ' + formatPaise(owed) : 'You owe ' + formatPaise(owed)) + (target.groupId ? ' in this group' : '')} />
+    {settled ? <View style={{ marginBottom: 14 }}><Segmented purple colors={colors} value={direction} onChange={setDirection} options={[['they_pay', `${firstName.split(' ')[0]} paid me`], ['i_pay', 'I paid them']] as const} /></View> : null}
 
-    <Text style={{ color: colors.muted, fontSize: 11, fontWeight: '700', letterSpacing: 0.6, marginBottom: 6 }}>AMOUNT</Text>
-    <Input colors={colors} value={amount} onChangeText={(t) => { setAmount(t); setError(''); }} keyboardType="decimal-pad" placeholder={`${currencySymbol()} 0`} maxLength={14} accessibilityLabel="Amount" />
+    <SectionLabel colors={colors}>Amount</SectionLabel>
+    <Input purple colors={colors} value={amount} onChangeText={(t) => { setAmount(t); setError(''); }} keyboardType="decimal-pad" placeholder={`${currencySymbol()} 0`} maxLength={14} accessibilityLabel="Amount" />
     {paise !== null && paise > 0 && !over && outstanding > paise ? <Text style={{ color: colors.muted, marginTop: 6, fontSize: 12 }}>Partial payment: {formatPaise(outstanding - paise)} will still be owed.</Text> : null}
     {over && outstanding > 0 ? <Text style={{ color: palette.amber, marginTop: 6, fontSize: 12 }}>That is more than {formatPaise(outstanding)}. The balance will flip to the other direction.</Text> : null}
     {over && outstanding === 0 && !settled ? <Text style={{ color: palette.amber, marginTop: 6, fontSize: 12 }}>This goes the other way from what is owed, so it increases the balance.</Text> : null}
@@ -134,13 +132,13 @@ export function SettleSheet({ visible, onClose, scope, target, colors, onDone }:
       preview={<View style={{ borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, padding: 12 }}>
         {message ? <Text selectable style={{ color: colors.text, lineHeight: 20 }}>{message}</Text> : <Text style={{ color: colors.muted }}>Enter an amount to see the message.</Text>}
       </View>} />
-    : <>
+    : direction === 'i_pay' ? <>
       {target.upiId ? <>
-        <Caption colors={colors}>{`PAY ${firstName.split(' ')[0].toUpperCase()}`}</Caption>
-        <Button title="Open in UPI app" kind="ghost" onPress={() => void openUpiApp()} />
+        <Caption colors={colors}>{`Pay ${firstName.split(' ')[0]}`}</Caption>
+        <Button purple title="Open in UPI app" kind="ghost" onPress={() => void openUpiApp()} />
         <Text style={{ color: colors.muted, fontSize: 12, marginTop: 6 }}>Opens your UPI app with {target.upiId} and the amount filled in. Come back and record it here once you have paid.</Text>
       </> : <Text style={{ color: colors.muted, fontSize: 12, marginTop: 12 }}>Add {firstName.split(' ')[0]}'s UPI ID on their friend page to pay them from here.</Text>}
-    </>}
+    </> : null}
     <Text style={{ color: colors.muted, fontSize: 12, marginTop: 14 }}>Recording a payment only updates your balances in Velnora. It is not counted as income or expense, and nothing is sent to anyone unless you choose to.</Text>
   </Sheet>;
 }
