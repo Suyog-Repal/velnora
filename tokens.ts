@@ -37,6 +37,8 @@ export const palette = {
   report: purpleFill,
   purpleFill,
   investmentText: '#3B4FC4',
+  purpleFormCanvas: '#F5F3F9',
+  purpleFormBorder: '#E1DDED',
   purpleHeroStart: '#42247F',
   amber: '#A86B12',
   // Text/icons drawn on the navy hero surfaces (balance card, profile header, splash).

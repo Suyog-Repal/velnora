@@ -3,6 +3,8 @@
  * transaction, and nothing leaves the device until the person sends the message themselves.
  */
 import { isOverdue, outstandingPaise, type ExpectedPayment } from './expectedPaymentService.ts';
+import { localYmd } from './dateUtils.ts';
+import { toTitleCase } from '../utils/format.ts';
 import type { Contact } from './splitService.ts';
 import { buildExpectedReminderMessage, greetingName, noPhoneNote, whatsAppNumber } from './upiLinks.ts';
 
@@ -13,6 +15,13 @@ export const canRemind = (e: ExpectedPayment): boolean => e.direction === 'recei
 export function expectedReminderBody(e: ExpectedPayment, upiId: string | null, now: Date = new Date()): string {
   return buildExpectedReminderMessage({
     name: e.person, amountPaise: outstandingPaise(e), reason: e.note, overdueSince: isOverdue(e, now) ? e.due_date : null, upiId,
+  });
+}
+
+export function friendlyExpectedReminderBody(e: ExpectedPayment, upiId: string | null, now = new Date()): string {
+  return buildExpectedReminderMessage({
+    name: toTitleCase(e.person), amountPaise: outstandingPaise(e), reason: e.note, upiId,
+    friendlyDue: { date: e.due_date, today: localYmd(now) },
   });
 }
 

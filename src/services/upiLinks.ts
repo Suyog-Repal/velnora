@@ -87,6 +87,7 @@ export interface ExpectedReminderInput {
   /** The due date (YYYY-MM-DD), only when it has passed. */
   overdueSince?: string | null;
   timingSentence?: string;
+  friendlyDue?: { date: string | null; today: string };
   /** The owner's UPI ID, when saved. */
   upiId?: string | null;
   signature?: boolean;
@@ -95,6 +96,15 @@ export interface ExpectedReminderInput {
 /** A reminder for money someone is expected to pay: "Hey Asha, a friendly reminder that Rs 450 is still pending for Dinner." */
 export function buildExpectedReminderMessage(i: ExpectedReminderInput): string {
   const reason = (i.reason ?? '').replace(/\s+/g, ' ').trim().replace(/^for\s+/i, '').replace(/[.\s]+$/, '');
+  if (i.friendlyDue) {
+    const { date, today } = i.friendlyDue;
+    const day = date && (date.slice(0, 4) === today.slice(0, 4) ? formatDay(date).slice(0, -5) : formatDay(date));
+    const timing = !date ? 'is still pending' : date === today ? 'is due today (' + day + ')' : date < today ? 'was due on ' + day : 'is due on ' + day;
+    const amount = formatRupees(i.amountPaise).replace('Rs ', '₹');
+    const message = 'Hi ' + greetingName(i.name) + '! Just a quick reminder that ' + amount +
+      (reason ? ' for ' + reason : '') + ' ' + timing + '. Please let me know once you’ve paid it. Thanks! 😊';
+    return withSignature([message, ...paymentLines(i.upiId)].join('\n'), i.signature);
+  }
   const lines = [`Hey ${greetingName(i.name)}, a friendly reminder that ${formatRupees(i.amountPaise)} is still pending${reason ? ` for ${reason}` : ''}.`];
   if (i.timingSentence) lines.push(i.timingSentence);
   else if (i.overdueSince) lines.push(`It has been overdue since ${formatDay(i.overdueSince)}.`);

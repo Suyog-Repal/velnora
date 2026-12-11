@@ -10,7 +10,7 @@ import { WhatsAppIcon } from '../ui/WhatsAppIcon';
 import { PhoneNote, ReminderOptions, sendReminderOnWhatsApp } from './Reminder';
 import { getServiceDb } from '../services/transactionService';
 import { outstandingPaise, type ExpectedPayment } from '../services/expectedPaymentService';
-import { canRemind, expectedReminderBody, reminderPhone } from '../services/expectedReminder';
+import { canRemind, expectedReminderBody, friendlyExpectedReminderBody, reminderPhone } from '../services/expectedReminder';
 import { getPaymentDetails, type PaymentDetails } from '../services/paymentDetails';
 import { listContacts, type Contact } from '../services/splitService';
 import { buildExpectedReminderMessage, buildUpiLink, greetingName, withSignature } from '../services/upiLinks';
@@ -27,7 +27,7 @@ export function useExpectedReminder(item: ExpectedPayment | null, scope: string 
   const [signature, setSignature] = useState(false);
   // An edit belongs to the item as it was: once the amount, date, name or reason changes, the standard message returns.
   const [draft, setDraft] = useState<{ version: string; text: string } | null>(null);
-  const [picked, setPicked] = useState<{ version: string; tone: ReminderTone } | null>(null);
+  const [picked, setPicked] = useState<{ version: string; tone: ReminderTone | 'friendly' } | null>(null);
   const [more, setMore] = useState(false);
   const [error, setError] = useState('');
   const id = item && canRemind(item) ? item.id : null;
@@ -49,14 +49,14 @@ export function useExpectedReminder(item: ExpectedPayment | null, scope: string 
   const left = outstandingPaise(item);
   const tone = picked?.version === version ? picked.tone : reminderTone(item.due_date);
   const due = dueDisplay(item.due_date);
-  const defaultBody = tone === 'overdue' && reminderTone(item.due_date) === 'overdue'
+  const defaultBody = tone === 'friendly' ? friendlyExpectedReminderBody(item, details.upiId) : tone === 'overdue' && reminderTone(item.due_date) === 'overdue'
     ? expectedReminderBody(item, details.upiId)
     : buildExpectedReminderMessage({
       name: item.person, amountPaise: left, reason: item.note, upiId: details.upiId,
       timingSentence: tone === 'today' ? 'The payment is due today.' : tone === 'overdue' ? 'The payment is overdue.' : item.due_date ? 'A quick heads-up before the payment is due.' : undefined,
     });
   const body = edited ?? defaultBody;
-  const changeTone = (next: ReminderTone) => {
+  const changeTone = (next: ReminderTone | 'friendly') => {
     if (next === tone) return;
     const apply = () => { setDraft(null); setPicked({ version, tone: next }); setError(''); };
     if (edited !== null && edited !== defaultBody) Alert.alert('Replace your edits?', 'Changing the tone creates a new message.', [
@@ -101,10 +101,10 @@ export function useExpectedReminder(item: ExpectedPayment | null, scope: string 
     footer={<>{errorText}<PillButton kind="whatsapp" height={48} colors={colors} label="Send on WhatsApp" icon={<WhatsAppIcon size={18} color={palette.onNavy} />} onPress={send} /></>}>
     <SheetHero title={title} titleSize={20} caption={caption} colors={colors} />
     <SectionLabel colors={colors}>Tone</SectionLabel>
-    <View style={{ flexDirection: 'row', gap: 6 }}>
-      {([['upcoming', 'Upcoming'], ['today', 'Due today'], ['overdue', 'Overdue']] as const).map(([value, label]) =>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+      {([['upcoming', 'Upcoming'], ['today', 'Due today'], ['overdue', 'Overdue'], ['friendly', 'Friendly']] as const).map(([value, label]) =>
         <Pressable key={value} onPress={() => changeTone(value)} accessibilityRole="radio" accessibilityState={{ checked: value === tone }}
-          style={{ flex: 1, minHeight: 44, borderRadius: 99, borderWidth: StyleSheet.hairlineWidth, borderColor: value === tone ? palette.purpleFill : colors.border, backgroundColor: value === tone ? palette.purpleFill : colors.card, justifyContent: 'center', alignItems: 'center' }}>
+          style={{ flexGrow: 1, minWidth: 70, paddingHorizontal: 8, minHeight: 44, borderRadius: 99, borderWidth: StyleSheet.hairlineWidth, borderColor: value === tone ? palette.purpleFill : colors.border, backgroundColor: value === tone ? palette.purpleFill : colors.card, justifyContent: 'center', alignItems: 'center' }}>
           <Text style={{ color: value === tone ? palette.onNavy : colors.text, fontSize: 13 }}>{label}</Text>
         </Pressable>)}
     </View>

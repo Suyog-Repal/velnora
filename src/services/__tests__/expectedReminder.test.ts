@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { NodeSqliteAdapter } from '../../db/__tests__/testAdapter.ts';
 import { runMigrations } from '../../db/migrations.ts';
 import type { IDatabase } from '../../db/types.ts';
-import { canRemind, expectedReminderBody, reminderPhone } from '../expectedReminder.ts';
+import { canRemind, expectedReminderBody, friendlyExpectedReminderBody, reminderPhone } from '../expectedReminder.ts';
 import { createExpected, expectedBadge, getExpected, markSettled, recordPayment, recordPaymentWithTransaction, summarizeExpected, type ExpectedPayment } from '../expectedPaymentService.ts';
 import { createContact, deleteContact, listContacts } from '../splitService.ts';
 import { buildExpectedReminderMessage, formatDay, noPhoneNote, sendOnWhatsApp, withSignature } from '../upiLinks.ts';
@@ -26,6 +26,15 @@ await test('the message: friendly, first name, amount still owed and the reason;
   assert.equal(expectedReminderBody(item({ note: null }), null, NOW), 'Hey Asha, a friendly reminder that Rs 1,000 is still pending.');
   assert.equal(expectedReminderBody(item({ note: '  for   the  trip.  ' }), null, NOW), 'Hey Asha, a friendly reminder that Rs 1,000 is still pending for the trip.', 'no "for for", no double full stop');
   assert.equal(expectedReminderBody(item({ note: '   ' }), null, NOW), 'Hey Asha, a friendly reminder that Rs 1,000 is still pending.');
+});
+
+await test('friendly tone uses the recipient and real due date, outstanding amount and saved UPI ID', () => {
+  const payment = item({ person: 'PRIYA SHAH', amount_paise: 11000, paid_paise: 500, note: 'Mess', due_date: '2026-11-20' });
+  assert.equal(friendlyExpectedReminderBody(payment, 'me@upi', NOW),
+    'Hi Priya! Just a quick reminder that ₹105 for Mess is due today (20 Nov). Please let me know once you’ve paid it. Thanks! 😊\nYou can pay on UPI: me@upi');
+  assert.match(friendlyExpectedReminderBody({ ...payment, due_date: '2026-11-21' }, null, NOW), /is due on 21 Nov/);
+  assert.match(friendlyExpectedReminderBody({ ...payment, due_date: '2026-11-19' }, null, NOW), /was due on 19 Nov/);
+  assert.match(friendlyExpectedReminderBody({ ...payment, due_date: null, note: null }, null, NOW), /₹105 is still pending/);
 });
 
 await test('partial payments: only what is still owed is asked for', () => {

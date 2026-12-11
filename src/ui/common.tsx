@@ -165,7 +165,7 @@ export function useKeyboardVisible(): boolean {
  * swipe never conflict. All enter/exit animations (including backdrop) are driven by `rise`
  * and `dragY` so the Modal uses animationType="none".
  */
-export function Sheet({ visible, onClose, title, colors, children, footer, headerAction, footerGap = space.md, handlesOnly = false }: { visible: boolean; onClose: () => void; title: string; colors: Colors; children: ReactNode; footer?: ReactNode; /** Optional button shown left of the close button (e.g. edit). */ headerAction?: ReactNode; /** Space left under the last item when there is a footer: give a long form more, so its end clears the footer. */ footerGap?: number; /** The title is supplied in the scrolling content. */ handlesOnly?: boolean }) {
+export function Sheet({ visible, onClose, title, colors, children, footer, headerAction, footerGap = space.md, handlesOnly = false, compactHeader = false }: { visible: boolean; onClose: () => void; title: string; colors: Colors; children: ReactNode; footer?: ReactNode; /** Optional button shown left of the close button (e.g. edit). */ headerAction?: ReactNode; /** Space left under the last item when there is a footer: give a long form more, so its end clears the footer. */ footerGap?: number; /** The title is supplied in the scrolling content. */ handlesOnly?: boolean; compactHeader?: boolean }) {
   const keyboard = useKeyboardVisible();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const contentRef = useRef<ComponentRef<typeof View>>(null);
@@ -254,7 +254,8 @@ export function Sheet({ visible, onClose, title, colors, children, footer, heade
         {/* Swipe-down target: grabber pill + header row only — never conflicts with scroll */}
         <View {...panResponder.panHandlers}>
           <View style={[ui.grabber, { backgroundColor: colors.border }]} />
-          {handlesOnly ? <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4, paddingHorizontal: 14 }}>
+          {handlesOnly || compactHeader ? <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4, paddingHorizontal: compactHeader ? 20 : 14 }}>
+            {compactHeader && <Text accessibilityRole="header" style={{ flex: 1, color: colors.text, fontSize: 20, fontWeight: '500' }}>{title}</Text>}
             {headerAction}
             <Pressable onPress={animatedClose} accessibilityRole="button" accessibilityLabel="Close" style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
               <View style={[ui.closeButton, { width: 38, height: 38, borderRadius: 19, backgroundColor: colors.card, borderColor: colors.border }]}><X color={colors.muted} size={18} /></View>
