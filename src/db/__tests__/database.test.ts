@@ -14,10 +14,10 @@ async function runAllDatabaseTests() {
     console.log('Test 1: Running schema migrations...');
     const adapter = new NodeSqliteAdapter();
     const appliedCount = await runMigrations(adapter);
-    assert.equal(appliedCount, 14, 'Initial migration should apply 14 versions');
+    assert.equal(appliedCount, 15, 'Initial migration should apply 15 versions');
 
     const version = await getCurrentSchemaVersion(adapter);
-    assert.equal(version, 14, 'Current schema version should be 14');
+    assert.equal(version, 15, 'Current schema version should be 15');
 
     // Run again, should be idempotent
     const rerunCount = await runMigrations(adapter);
@@ -367,7 +367,7 @@ async function runAllDatabaseTests() {
 
     // Run migration 2
     const newlyApplied = await runMigrations(adapter);
-    assert.equal(newlyApplied, 13, 'Migrations 2-14 should be applied');
+    assert.equal(newlyApplied, 14, 'Migrations 2-15 should be applied');
 
     // Verify amount_paise was populated correctly by backfill
     const row = await adapter.getFirstAsync<{ amount: number; amount_paise: number }>(

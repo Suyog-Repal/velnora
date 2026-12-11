@@ -1,3 +1,4 @@
+import { AmountText } from '../ui/display';
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { Text, View } from 'react-native';
 import { SkeletonDashboard } from '../ui/motion';
@@ -23,6 +24,7 @@ export function AnalyticsView({ scope, colors, refreshKey, onDrill, initialSecti
   const [customRange, setCustomRange] = useState<{ start: string; end: string; label: string } | null>(null);
   const [error, setError] = useState('');
   const [data, setData] = useState<CategoryBreakdown | null>(null);
+  const [invested, setInvested] = useState<number | null>(null);
   const [icons, setIcons] = useState<Map<string, string | null>>(new Map());
   const [loading, setLoading] = useState(true);
   const loadedRange = useRef('');
@@ -33,14 +35,22 @@ export function AnalyticsView({ scope, colors, refreshKey, onDrill, initialSecti
     const cm = currentMonth();
     const range = period === 'this' ? monthRange(cm) : period === 'prev' ? monthRange(previousMonth(cm)) : customRange;
     setSelected(null); setLoadError('');
-    if (!range) { setData(null); setLoading(false); return; }
+    if (!range) { setInvested(null); setData(null); setLoading(false); return; }
     const rangeKey = `${range.start}|${range.end}|${scope ?? ''}`;
-    if (loadedRange.current !== rangeKey) setData(null); // new period: placeholder, never the previous period's figures
+    if (loadedRange.current !== rangeKey) { setInvested(null); setData(null); } // new period: placeholder, never the previous period's figures
     loadedRange.current = rangeKey;
     setLoading(true);
     try {
       const db = getServiceDb();
-      setData(await categoryBreakdown(db, scope, range));
+      const [breakdown, investment] = await Promise.all([
+        categoryBreakdown(db, scope, range),
+        db.getFirstAsync<{ paise: number }>(`SELECT COALESCE(SUM(amount_paise), 0) AS paise
+          FROM v_transaction_presentation WHERE user_id IS ? AND classification = 'investment'
+          AND direction = 'expense' AND possible_duplicate_of IS NULL AND transaction_date >= ? AND transaction_date < ?`, scope, range.start, range.end),
+      ]);
+      if (loadedRange.current !== rangeKey) return;
+      setInvested(investment?.paise ?? 0);
+      setData(breakdown);
       setIcons(new Map((await listCategories(db, scope)).map((c) => [c.name.toLowerCase(), c.icon])));
     } catch { setData(null); setLoadError('Your spending could not be loaded. Please try again.'); }
     finally { setLoading(false); }
@@ -72,6 +82,9 @@ export function AnalyticsView({ scope, colors, refreshKey, onDrill, initialSecti
       <Button title="Apply" onPress={applyCustom} disabled={!from || !to || (from > to)} />
     </Card> : null}
 
+    {invested !== null && <Card colors={colors} style={{ marginTop: 12, flexDirection: 'row', justifyContent: 'space-between' }}>
+      <Text style={{ color: colors.muted }}>Invested</Text><AmountText paise={invested} colors={colors} sign="plain" />
+    </Card>}
     {loading && !data ? <SkeletonDashboard cardColor={colors.card} borderColor={colors.border} />
       : loadError ? <View style={{ marginTop: 14 }}><EmptyBlock title="Couldn't load analytics" text={loadError} colors={colors} /><Button title="Try again" kind="ghost" onPress={() => void load()} /></View>
       : !data || data.isEmpty

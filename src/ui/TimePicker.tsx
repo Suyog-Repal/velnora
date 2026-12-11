@@ -25,8 +25,8 @@ function touchAngle(e: GestureResponderEvent): number {
  * Built from plain views so it needs no native module; the dial reads the touch position directly, so any minute
  * can be chosen by dragging.
  */
-export function TimePickerModal({ visible, value, colors, onCancel, onConfirm, title = 'Select time' }: {
-  visible: boolean; value: string | null; colors: Colors; onCancel: () => void; onConfirm: (hm: string) => void; title?: string;
+export function TimePickerModal({ visible, value, colors, onCancel, onConfirm, title = 'Select time', purple = false }: {
+  visible: boolean; value: string | null; colors: Colors; onCancel: () => void; onConfirm: (hm: string) => void; title?: string; purple?: boolean;
 }) {
   const [hour12, setHour12] = useState(12);
   const [minute, setMinute] = useState(0);
@@ -48,8 +48,8 @@ export function TimePickerModal({ visible, value, colors, onCancel, onConfirm, t
   const rad = (handAngle * Math.PI) / 180;
   const knobX = C + R * Math.sin(rad);
   const knobY = C - R * Math.cos(rad);
-  const accent = palette.emerald;
-  const onAccent = readableOn(accent);
+  const accent = purple ? palette.purpleFill : palette.emerald;
+  const onAccent = purple ? palette.onNavy : readableOn(accent);
   const labels = mode === 'hour' ? Array.from({ length: 12 }, (_, i) => ({ text: String(i + 1), angle: (i + 1) * 30, selected: (i + 1) === hour12 }))
     : Array.from({ length: 12 }, (_, i) => ({ text: pad(i * 5), angle: i * 30, selected: i * 5 === minute }));
   const knobLabel = mode === 'hour' ? String(hour12) : minute % 5 === 0 ? pad(minute) : '';
@@ -62,11 +62,11 @@ export function TimePickerModal({ visible, value, colors, onCancel, onConfirm, t
     <View style={s.backdrop}>
       <Pressable style={StyleSheet.absoluteFill} onPress={onCancel} accessibilityLabel="Close time picker" />
       <Animated.View style={[s.dialog, { backgroundColor: colors.canvas, borderColor: colors.border }, entrance]}>
-        <Text style={[s.dialogTitle, { color: colors.muted }]}>{title.toUpperCase()}</Text>
+        <Text style={[s.dialogTitle, { color: colors.muted }, purple && { letterSpacing: 0 }]}>{purple ? title : title.toUpperCase()}</Text>
         <View style={s.readout}>
-          <Pressable onPress={() => setMode('hour')} accessibilityRole="button" accessibilityLabel={`Hour ${hour12}`} style={[s.digits, { backgroundColor: mode === 'hour' ? `${accent}26` : colors.card }]}><Text style={[s.digitText, { color: mode === 'hour' ? accent : colors.text }]}>{pad(hour12)}</Text></Pressable>
+          <Pressable onPress={() => setMode('hour')} accessibilityRole="button" accessibilityLabel={`Hour ${hour12}`} style={[s.digits, { backgroundColor: mode === 'hour' ? `${accent}26` : colors.card }]}><Text style={[s.digitText, { color: mode === 'hour' ? (purple ? palette.report : accent) : colors.text }]}>{pad(hour12)}</Text></Pressable>
           <Text style={[s.digitText, { color: colors.text, marginHorizontal: 4 }]}>:</Text>
-          <Pressable onPress={() => setMode('minute')} accessibilityRole="button" accessibilityLabel={`Minute ${minute}`} style={[s.digits, { backgroundColor: mode === 'minute' ? `${accent}26` : colors.card }]}><Text style={[s.digitText, { color: mode === 'minute' ? accent : colors.text }]}>{pad(minute)}</Text></Pressable>
+          <Pressable onPress={() => setMode('minute')} accessibilityRole="button" accessibilityLabel={`Minute ${minute}`} style={[s.digits, { backgroundColor: mode === 'minute' ? `${accent}26` : colors.card }]}><Text style={[s.digitText, { color: mode === 'minute' ? (purple ? palette.report : accent) : colors.text }]}>{pad(minute)}</Text></Pressable>
           <View style={{ marginLeft: 12, gap: 6 }}>{seg('AM', !pm, () => setPm(false), 'AM')}{seg('PM', pm, () => setPm(true), 'PM')}</View>
         </View>
 
@@ -101,15 +101,15 @@ export function TimePickerModal({ visible, value, colors, onCancel, onConfirm, t
 }
 
 /** Tappable form field showing a time that opens the clock dialog. */
-export function TimeField({ value, onChange, colors, title, accessibilityLabel }: { value: string; onChange: (hm: string) => void; colors: Colors; title?: string; accessibilityLabel?: string }) {
+export function TimeField({ value, onChange, colors, title, accessibilityLabel, purple = false }: { value: string; onChange: (hm: string) => void; colors: Colors; title?: string; accessibilityLabel?: string; purple?: boolean }) {
   const [open, setOpen] = useState(false);
   return <>
     <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel={`${accessibilityLabel ?? 'Time'}: ${formatDisplayTime(value)}`}
-      style={({ pressed }) => [s.field, { backgroundColor: colors.card, borderColor: pressed || open ? palette.emerald : colors.border, borderWidth: pressed || open ? 1.5 : 1 }]}>
-      <Clock size={18} color={open ? palette.emerald : colors.muted} strokeWidth={2} />
-      <Text numberOfLines={1} style={{ flex: 1, marginLeft: 10, color: colors.text, fontSize: 16 }}>{formatDisplayTime(value) || 'Select time'}</Text>
+      style={({ pressed }) => [s.field, purple && { borderRadius: 99 }, { backgroundColor: colors.card, borderColor: pressed || open ? (purple ? palette.report : palette.emerald) : colors.border, borderWidth: pressed || open ? 1.5 : 1 }]}>
+      <Clock size={18} color={open ? (purple ? palette.report : palette.emerald) : colors.muted} strokeWidth={2} />
+      <Text numberOfLines={1} style={{ flex: 1, marginLeft: 10, color: colors.text, fontSize: purple ? 13 : 16 }}>{formatDisplayTime(value) || 'Select time'}</Text>
     </Pressable>
-    <TimePickerModal visible={open} value={value} title={title} colors={colors} onCancel={() => setOpen(false)} onConfirm={(v) => { setOpen(false); onChange(v); }} />
+    <TimePickerModal visible={open} value={value} title={title} colors={colors} purple={purple} onCancel={() => setOpen(false)} onConfirm={(v) => { setOpen(false); onChange(v); }} />
   </>;
 }
 

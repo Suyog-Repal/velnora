@@ -1,3 +1,7 @@
+import { isNonSpending } from '../../services/ledgerRules.ts';
+import { recordDateLabel } from '../../ui/recordDate.ts';
+import { resolveBankLogo } from '../../ui/bankLogoModel.ts';
+import { splitResultLines } from '../../ui/splitDisplay.ts';
 import { buildExpectedReminderMessage } from '../../services/upiLinks.ts';
 import { amountDisplay, dueDisplay, reminderTone } from '../../ui/displayModel.ts';
 import { friendExpenseEffect } from '../../ui/splitDisplay.ts';
@@ -222,6 +226,39 @@ test('reminder wording retains the amount, reason and UPI line for every tone', 
     assert.ok(message.includes('asha@upi'));
     assert.ok(message.includes(timingSentence));
   }
+});
+
+test('non-spending classifier preserves linked investments and transfers', () => {
+  assert.equal(isNonSpending({ txn_kind: 'payment', investment_linked: true }), true);
+  assert.equal(isNonSpending({ txn_kind: 'transfer' }), true);
+  assert.equal(isNonSpending({ txn_kind: 'payment' }), false);
+});
+
+test('manual date label uses local today and yesterday', () => {
+  const now = new Date(2026, 11, 11, 23, 45);
+  assert.equal(recordDateLabel('2026-12-11', now), 'Today, 11 Dec');
+  assert.equal(recordDateLabel('2026-12-10', now), 'Yesterday, 10 Dec');
+  assert.equal(recordDateLabel('2026-11-20', now), '20 Nov 2026');
+});
+
+test('bank logos resolve known aliases, a custom monogram and cash', () => {
+  const logos = { bob: 10, sbi: 11 };
+  assert.equal(resolveBankLogo(logos, null, 'Bank of Baroda').asset, 10);
+  assert.equal(resolveBankLogo(logos, 'sbi').kind, 'logo');
+  assert.equal(resolveBankLogo(logos, null, 'Custom Bank').kind, 'fallback');
+  assert.equal(resolveBankLogo(logos, null, 'Custom Bank').bank.monogram, 'C');
+  assert.equal(resolveBankLogo(logos, null, null, true).kind, 'cash');
+});
+
+test('split result describes amounts from the existing evaluation', () => {
+  const shares = [
+    { party: SELF, sharePaise: 1000 }, { party: 'Asha', sharePaise: 1000 },
+    { party: 'Ravi', sharePaise: 1000 }, { party: 'Nina', sharePaise: 1000 },
+  ];
+  const money = (paise: number) => '₹' + paise / 100;
+  assert.deepEqual(splitResultLines(SELF, shares.slice(0, 2), String, money), [{ label: 'Asha owes you ₹10', received: true }]);
+  assert.deepEqual(splitResultLines('Asha', shares, String, money), [{ label: 'You owe Asha ₹10', received: false }]);
+  assert.deepEqual(splitResultLines(SELF, shares, String, money), [{ label: '3 people owe you ₹30', received: true }]);
 });
 
 console.log(`\n${passed} format tests passed`);

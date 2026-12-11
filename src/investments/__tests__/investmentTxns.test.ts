@@ -1,3 +1,6 @@
+import { TRANSACTION_PRESENTATION_SQL } from '../../db/transactionPresentation.ts';
+import { restorableCategory } from '../../ui/transactionPresentation.ts';
+import { recordBalance } from '../../services/accountBalanceService.ts';
 /**
  * Investment transactions (local only): the v14 tables, validation, recording by hand and from a bank payment, the
  * accounting rule that a linked payment is neither spending nor income anywhere (while the recorded balance still
@@ -69,9 +72,9 @@ const queued = async (db: IDatabase) => (await db.getFirstAsync<{ n: number }>('
 
 // ───────────────────────── migration and constraints ─────────────────────────
 
-await test('a fresh database is at v14 with the investment transaction tables, none syncable', async () => {
+await test('a fresh database is at v15 with the investment transaction tables, none syncable', async () => {
   const db = await fresh();
-  assert.equal(await getCurrentSchemaVersion(db), 14);
+  assert.equal(await getCurrentSchemaVersion(db), 15);
   for (const table of ['investment_transactions', 'investment_txn_links', 'transaction_marks']) {
     const cols = (await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${table})`)).map((c) => c.name);
     assert.ok(cols.length > 0, table);
@@ -378,6 +381,57 @@ await test('no investment transaction or link ever reaches the sync queue', asyn
   assert.equal(await queued(db), before);
   const payloads = await db.getAllAsync<{ payload: string }>('SELECT payload FROM sync_queue');
   for (const p of payloads) assert.doesNotMatch(p.payload, /invest/i);
+});
+
+await test('presentation migration dry run, balance invariance and idempotency', async () => {
+  const { db, scope, bank, plan, sbi } = await setup();
+  await db.execAsync(`DROP VIEW v_transaction_presentation;
+    DROP TRIGGER remember_investment_category; DROP TRIGGER forget_investment_category;
+    DROP TRIGGER remember_card_bill_category; DROP TRIGGER forget_card_bill_category;
+    DROP TRIGGER move_investment_category; DROP TRIGGER move_card_bill_category;
+    DROP TABLE transaction_category_history; DELETE FROM schema_migrations WHERE version = 15;`);
+  await recordBalance(db, scope, sbi, 200000, { source: 'manual', capturedAt: at(1).toISOString(), now: at(1) });
+  await bank('expense', 10000, 3, { category: 'Food & Dining' });
+  const investment = await bank('expense', 20000, 4, { category: 'Groceries' });
+  const card = await bank('expense', 30000, 5, { category: 'Bills & Utilities' });
+  await recordFromLedger(db, scope, investment.id, { planId: plan.id });
+  await markCardBillPayment(db, scope, card.id);
+  const investments = (await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM investment_txn_links'))!.n;
+  const cardBills = (await db.getFirstAsync<{ n: number }>("SELECT COUNT(*) AS n FROM transaction_marks WHERE mark = 'card_bill_payment'"))!.n;
+  console.log('Presentation fixture dry run: ' + investments + ' investment, ' + cardBills + ' card bill');
+  assert.deepEqual([investments, cardBills], [1, 1]);
+  const snapshot = async () => {
+    const account = (await listAccounts(db, scope, NOW)).find((entry) => entry.id === sbi)!;
+    return {
+      spending: (await getCashFlowSummary(db, scope, NOW)).monthExpensePaise,
+      spentThisMonth: account.monthSpentPaise,
+      budget: await spentPaise(db, scope, MONTH, 'Food & Dining'),
+      bankBalance: account.balance?.amount_paise,
+      originalLedger: await db.getAllAsync('SELECT id, amount_paise, transaction_date, category, category_id FROM transactions ORDER BY id'),
+    };
+  };
+  const before = await snapshot();
+  console.log('Before migration (paise):', JSON.stringify([before.spending, before.spentThisMonth, before.budget, before.bankBalance]));
+  assert.equal(await runMigrations(db), 1);
+  await db.execAsync(TRANSACTION_PRESENTATION_SQL);
+  assert.equal(await runMigrations(db), 0);
+  const after = await snapshot();
+  console.log('After migration (paise):', JSON.stringify([after.spending, after.spentThisMonth, after.budget, after.bankBalance]));
+  assert.deepEqual(after, before);
+  assert.deepEqual([after.spending, after.spentThisMonth, after.budget, after.bankBalance], [10000, 10000, 10000, 140000]);
+  const projected = await db.getAllAsync<{ category: string }>('SELECT category FROM v_transaction_presentation ORDER BY category');
+  assert.deepEqual(projected.map((entry) => entry.category), ['Credit card payment', 'Investment']);
+  const canonical = 'canonical-investment';
+  await new TransactionRepository(db).adoptCanonicalId(investment.id, canonical);
+  const migratedInvestment = { ...investment, id: canonical };
+  const original = await restorableCategory(db, migratedInvestment);
+  assert.deepEqual(original, { category: 'Groceries', category_id: 'cat-groceries' });
+  await db.runAsync("DELETE FROM categories WHERE id = 'cat-groceries'");
+  assert.deepEqual(await restorableCategory(db, migratedInvestment), { category: 'Other Expenses', category_id: 'cat-other-exp' });
+  await unlinkLedger(db, scope, canonical);
+  assert.equal(await db.getFirstAsync('SELECT id FROM v_transaction_presentation WHERE id = ?', canonical), null);
+  await unmarkCardBillPayment(db, scope, card.id);
+  assert.equal(await db.getFirstAsync('SELECT id FROM v_transaction_presentation WHERE id = ?', card.id), null);
 });
 
 console.log(`\n${passed} investment transaction tests passed`);

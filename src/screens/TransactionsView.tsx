@@ -1,3 +1,4 @@
+import { displayCategory } from '../ui/transactionPresentation';
 import { toTitleCase } from '../utils/format';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -32,9 +33,9 @@ export function filterTransactions(items: TransactionEntity[], f: { type: 'all' 
   return items.filter((t) =>
     !t.deleted_at &&
     (f.type === 'all' || t.direction === f.type) &&
-    (!f.category || t.category.toLowerCase() === f.category.toLowerCase()) &&
+    (!f.category || displayCategory(t).toLowerCase() === f.category.toLowerCase()) &&
     inDateRange(t.transaction_date, f.from, f.to) &&
-    (!q || toTitleCase(t.counterparty).toLowerCase().includes(q) || (t.description ?? '').toLowerCase().includes(q) || t.category.toLowerCase().includes(q)));
+    (!q || toTitleCase(t.counterparty).toLowerCase().includes(q) || (t.description ?? '').toLowerCase().includes(q) || displayCategory(t).toLowerCase().includes(q)));
 }
 
 
@@ -107,7 +108,7 @@ export function TransactionsView({ transactions, scope = null, categories, color
   const unsynced = useMemo(() => transactions.reduce((n, t) => n + (!t.deleted_at && t.user_id && t.sync_status !== 'synced' ? 1 : 0), 0), [transactions]);
   // First rows paint immediately; the rest follow in small chunks (restarts on every new filter / search).
   const limit = useProgressiveCount(shown.length, `${type}|${category ?? ''}|${query}|${range?.from ?? ''}|${range?.to ?? ''}|${transactions.length}`);
-  const usedCategories = useMemo(() => [...new Set(transactions.filter((t) => !t.deleted_at).map((t) => t.category))].sort(), [transactions]);
+  const usedCategories = useMemo(() => [...new Set(transactions.filter((t) => !t.deleted_at).map(displayCategory))].sort(), [transactions]);
 
   const filtersActive = type !== 'all' || !!category || !!range || !!query.trim();
   const clearAll = () => { setType('all'); setCategory(null); setRange(null); setQuery(''); };

@@ -1,3 +1,4 @@
+import { Paperclip } from 'lucide-react-native';
 /**
  * The attachment area of the Add Transaction and Edit Transaction forms (the same component in both), and the read-only
  * attachment strip of Transaction Details.
@@ -50,12 +51,13 @@ export interface ReceiptHookup {
 let seq = 0;
 const newKey = () => `new-${Date.now()}-${seq++}`;
 
-export function AttachmentSection({ draft, onChange, colors, signedIn, loading, receipt, readOnly, purple = false }: {
+export function AttachmentSection({ draft, onChange, colors, signedIn, loading, receipt, readOnly, purple = false, addFromDetails = false }: {
   draft: AttachmentDraft; onChange: (next: AttachmentDraft) => void; colors: Colors; signedIn: boolean; loading?: boolean;
   receipt?: ReceiptHookup;
   /** Transaction Details: thumbnails and viewer only, no adding or removing. */
   readOnly?: boolean;
   purple?: boolean;
+  addFromDetails?: boolean;
 }) {
   const [note, setNote] = useState('');
   const [reading, setReading] = useState(false);
@@ -129,11 +131,11 @@ export function AttachmentSection({ draft, onChange, colors, signedIn, loading, 
 
   const viewerItems = useMemo(() => items.map((i) => ({ key: i.key, uri: i.uri, type: i.type, width: i.width, height: i.height })), [items]);
 
-  if (readOnly && !items.length && !loading) return null;
+  if (readOnly && !addFromDetails && !items.length && !loading) return null;
 
   return <View style={{ marginTop: 18 }}>
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 }}>
-      <Text style={[styles.label, { color: colors.muted }, purple && { fontSize: 13, fontWeight: '500', letterSpacing: 0 }]}>{purple ? (readOnly ? 'Attachments' : 'Attachments (optional)') : (readOnly ? 'ATTACHMENTS' : 'ATTACHMENTS (OPTIONAL)')}</Text>
+      <Text style={[styles.label, { color: colors.muted }, purple && { fontSize: 13, fontWeight: '500', letterSpacing: 0 }]}>{purple ? (readOnly ? 'Attachments' : 'Attachments · optional') : (readOnly ? 'ATTACHMENTS' : 'ATTACHMENTS (OPTIONAL)')}</Text>
       {items.length ? <Text style={{ color: colors.muted, fontSize: 12, fontVariant: ['tabular-nums'] }}>{readOnly ? items.length : `${items.length} / ${MAX_ATTACHMENTS}`}</Text> : null}
     </View>
 
@@ -146,10 +148,14 @@ export function AttachmentSection({ draft, onChange, colors, signedIn, loading, 
       {receipt ? <Pressable onPress={fillFromReceipt} accessibilityRole="button" accessibilityLabel="Fill in from receipt" accessibilityHint="Reads a receipt image, lets you review the details, fills the form and attaches the image"
         style={({ pressed }) => [styles.option, { borderColor: colors.border, backgroundColor: colors.card, opacity: pressed ? 0.75 : 1 }]}>
         <ScanText color={purple ? palette.report : palette.emerald} size={20} />
-        <View style={{ flex: 1 }}><Text style={[styles.optionTitle, { color: colors.text }]}>Fill in from receipt</Text><Text style={[styles.optionHint, { color: colors.muted }]}>Reads and attaches it</Text></View>
+        <View style={{ flex: 1 }}><Text style={[styles.optionTitle, { color: colors.text }]}>{purple ? 'Scan receipt' : 'Fill in from receipt'}</Text><Text style={[styles.optionHint, { color: colors.muted }]}>{purple ? 'Fills in details' : 'Reads and attaches it'}</Text></View>
       </Pressable> : null}
     </View> : null}
 
+    {readOnly && addFromDetails && <Pressable onPress={addPhoto} accessibilityRole="button" accessibilityLabel="Add attachment"
+      style={{ minHeight: 72, alignItems: 'center', justifyContent: 'center', gap: 4, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.border, borderRadius: 14, marginBottom: 8 }}>
+      <Paperclip size={19} color={palette.report} /><Text style={{ color: palette.report, fontSize: 12 }}>Add attachment</Text>
+    </Pressable>}
     {items.length || loading ? <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingTop: readOnly ? 0 : 12, paddingRight: 8, gap: 10 }}>
       {items.map((item, i) => {
         const status = item.source === 'saved' ? uploadStatusLabel(item.uploadStatus, signedIn) : null;

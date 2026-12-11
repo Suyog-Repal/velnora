@@ -90,13 +90,25 @@ await test('a full investments journey adds nothing to the sync queue except ord
 
 await test('every local-only table stays out of sync: no sync column, no queue trigger, no sync entity type (backend scan: plans.test.ts)', async () => {
   const { db } = await setup();
-  const local = ['investment_plans', 'investment_plan_events', 'investment_plan_pauses', 'investment_transactions', 'investment_txn_links', 'transaction_marks', 'account_balance_snapshots'];
+  const local = ['investment_plans', 'investment_plan_events', 'investment_plan_pauses', 'investment_transactions', 'investment_txn_links', 'transaction_marks', 'account_balance_snapshots', 'transaction_category_history'];
   for (const table of local) {
     const cols = (await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${table})`)).map((c) => c.name);
     assert.ok(cols.length, table); assert.ok(!cols.some((c) => /sync|server_version|remote/i.test(c)), `${table} has no sync column`);
   }
-  const triggers = await db.getAllAsync<{ sql: string }>("SELECT sql FROM sqlite_master WHERE type = 'trigger'");
-  for (const t of triggers) for (const table of local) assert.ok(!t.sql.includes(table), `no trigger on ${table}`);
+  const presentationTriggers = new Set([
+    'remember_investment_category', 'forget_investment_category', 'remember_card_bill_category', 'forget_card_bill_category',
+    'move_investment_category', 'move_card_bill_category',
+  ]);
+  const triggers = await db.getAllAsync<{ name: string; sql: string }>("SELECT name, sql FROM sqlite_master WHERE type = 'trigger'");
+  for (const trigger of triggers) {
+    if (presentationTriggers.has(trigger.name)) {
+      const body = trigger.sql.split(/\bBEGIN\b/i)[1];
+      assert.match(body, /^\s*(INSERT OR IGNORE INTO|DELETE FROM) transaction_category_history\b/);
+      assert.doesNotMatch(body, /sync_queue|INSERT.*INTO transactions|UPDATE transactions|DELETE FROM transactions/i);
+    } else {
+      for (const table of local) assert.ok(!trigger.sql.includes(table), `no unexpected trigger on ${table}`);
+    }
+  }
   const types = readFileSync(new URL('../../db/types.ts', import.meta.url), 'utf8');
   assert.doesNotMatch(/export type SyncEntityType = ([^;]+);/.exec(types)![1], /invest|plan|balance|mark/i);
   for (const name of ['syncEngine.ts', 'syncApi.ts']) {

@@ -1,3 +1,6 @@
+import { CreditCard } from 'lucide-react-native';
+import { loadClassifications, reservedCategories, type Classification } from '../ui/transactionPresentation';
+import { BankLogo } from '../ui/BankLogo';
 import { BadgeCheck, CalendarClock, CloudCheck, CloudOff, NotebookPen, Tag, ArrowLeftRight } from 'lucide-react-native';
 import { AmountText, DetailsCard, IconTile, PillButton, SheetEditButton, SheetHero, StatusChip } from '../ui/display';
 import { sourceTag, timeOfDay } from '../components/transactionRowModel';
@@ -45,6 +48,7 @@ export type TransactionSheetMode = 'view' | 'edit';
 export function TransactionSheet({ tx, initialMode = 'view', session, categories, colors, onClose, onChanged, onRetry }: {
   tx: TransactionEntity | null; initialMode?: TransactionSheetMode; session: Session | null; categories: CategoryView[]; colors: Colors; onClose: () => void; onChanged: () => void; onRetry: (tx: TransactionEntity) => Promise<void>;
 }) {
+  const [classification, setClassification] = useState<Classification | undefined>(tx?.presentation_kind);
   const [current, setCurrent] = useState<TransactionEntity | null>(tx);
   const [mode, setMode] = useState<TransactionSheetMode>(initialMode);
   const [merchant, setMerchant] = useState('');
@@ -147,6 +151,14 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
   };
 
   /** Re-reads the saved transaction (after a save or an immediately-applied change) so Details shows what is stored. */
+  const refreshClassification = async (entry: TransactionEntity) => {
+    const kinds = await loadClassifications(getServiceDb(), entry.user_id);
+    setClassification(kinds.get(entry.id));
+  };
+  useEffect(() => {
+    if (tx) void refreshClassification(tx).catch(() => undefined);
+  }, [tx?.id]);
+
   const refresh = async (): Promise<TransactionEntity | null> => {
     if (!current) return null;
     const fresh = await new TransactionRepository(getServiceDb()).getById(current.id).catch(() => null);
@@ -239,6 +251,7 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
     ]);
   };
 
+  const reserved = classification ? reservedCategories[classification] : null;
   const hasLoc = t.location_lat != null && t.location_lng != null;
   const statusLine = `${sourceLabel(t)} · ${VERIFICATION_LABELS[t.verification_status ?? 'verified']} · ${t.user_id ? (t.sync_status === 'synced' ? 'Synced' : 'Waiting to sync') : 'Stored on this device only'}`;
   const amountHeader = (d: Direction) => <>
@@ -289,18 +302,18 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
     const when = new Date(t.transaction_date);
     const date = when.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
     const cat = categories.find((entry) => entry.name.toLowerCase() === t.category.toLowerCase());
-    const iconName = cat?.icon?.split(/[-_\s]+/).map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1)).join('') ?? '';
-    const Icon = CATEGORY_ICON_MAP[iconName] ?? CATEGORY_ICON_MAP.Tag;
-    const tint = cat?.color ?? palette.report;
+    const iconName = reserved?.icon ?? (cat?.icon?.split(/[-_\s]+/).map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1)).join('') ?? '');
+    const Icon = iconName === 'CreditCard' ? CreditCard : CATEGORY_ICON_MAP[iconName] ?? CATEGORY_ICON_MAP.Tag;
+    const tint = reserved?.color ?? cat?.color ?? palette.report;
     const title = toTitleCase(t.counterparty);
     const rows = [
-      { label: 'Type', value: t.direction === 'income' ? 'Income' : 'Expense', icon: <ArrowLeftRight size={16} color={colors.muted} /> },
-      { label: 'Category', value: categoryLabel(t.category), icon: <Tag size={16} color={colors.muted} /> },
+      { label: 'Type', value: reserved?.name ?? (t.direction === 'income' ? 'Income' : 'Expense'), icon: <ArrowLeftRight size={16} color={colors.muted} /> },
+      { label: 'Category', value: reserved?.name ?? categoryLabel(t.category), icon: <Tag size={16} color={colors.muted} /> },
       { label: 'Date and time', value: date + ' · ' + timeOfDay(t.transaction_date), icon: <CalendarClock size={16} color={colors.muted} /> },
       { label: 'Note', value: t.description || '—', icon: <NotebookPen size={16} color={colors.muted} /> },
       { label: 'Payment method', value: t.payment_method },
       { label: 'Counts as', value: (t.txn_kind ?? 'payment') !== 'payment' ? KIND_LABELS[t.txn_kind!] : null },
-      { label: 'Bank', value: t.bank_name ? t.bank_name + (t.account_last4 ? ' ··' + t.account_last4 : '') : t.account_last4 ? 'Account ··' + t.account_last4 : null },
+      { label: 'Bank', icon: <BankLogo name={t.bank_name} size={24} colors={colors} />, value: t.bank_name ? t.bank_name + (t.account_last4 ? ' ··' + t.account_last4 : '') : t.account_last4 ? 'Account ··' + t.account_last4 : null },
       { label: 'Seen in', value: t.payment_app },
       { label: 'Merchant mobile', value: t.merchant_phone },
       { label: 'Location', value: hasLoc ? [t.location_name || 'Pinned location', t.location_address].filter(Boolean).join('\n') : null },
@@ -308,6 +321,7 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
     ].filter((row) => !!row.value);
     const edit = <SheetEditButton label="Edit transaction" onPress={startEdit} />;
     const chips = <>
+      {reserved && <StatusChip label={reserved.chip} tone={classification === 'investment' ? 'accent' : 'neutral'} colors={colors} icon={<Icon size={14} color={tint} />} />}
       <StatusChip colors={colors} label={sourceTag(t).label} />
       {(t.verification_status ?? 'verified') === 'verified' && <StatusChip colors={colors} tone="success" label="Verified" icon={<BadgeCheck size={14} color={palette.incomeText} />} />}
       {!t.user_id ? <StatusChip colors={colors} label="On this device" /> : t.sync_status === 'synced'
@@ -318,11 +332,11 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
     </>;
     return <><Sheet visible onClose={onClose} title={title} colors={colors} handlesOnly headerAction={edit}>
       <SheetHero colors={colors} title={title} titleSize={17} art={<IconTile size={56} color={tint}><Icon size={23} color={tint} /></IconTile>}
-        amount={<AmountText paise={t.direction === 'income' ? t.amount_paise : -t.amount_paise} colors={colors} style={{ fontSize: 32 }} />} chips={chips} />
+        amount={<AmountText paise={t.direction === 'income' ? t.amount_paise : -t.amount_paise} colors={colors} style={reserved ? { fontSize: 32, color: colors.text } : { fontSize: 32 }} />} chips={chips} />
       <DetailsCard rows={rows} colors={colors} />
       {splitCard}
-      <LedgerClassifyCard tx={t} split={!!sp} session={session} colors={colors} onSplit={canSplit && !sp ? () => setSplitMode('create') : undefined} onChanged={() => { void refresh(); onChanged(); void linkedTransactionIds(getServiceDb(), t.user_id ?? null).then((ids) => setInvestLinked(ids.has(t.id))).catch(() => undefined); }} />
-      <AttachmentSection purple draft={attachDraft} onChange={setAttachDraft} colors={colors} signedIn={!!session} loading={attachLoading} readOnly />
+      <LedgerClassifyCard tx={t} split={!!sp} session={session} colors={colors} onSplit={canSplit && !sp ? () => setSplitMode('create') : undefined} onChanged={() => { void refresh(); void refreshClassification(t).catch(() => undefined); onChanged(); void linkedTransactionIds(getServiceDb(), t.user_id ?? null).then((ids) => setInvestLinked(ids.has(t.id))).catch(() => undefined); }} />
+      <AttachmentSection purple draft={attachDraft} onChange={(next) => { startEdit(); setAttachDraft(next); }} colors={colors} signedIn={!!session} loading={attachLoading} readOnly addFromDetails />
       <Text style={{ color: colors.muted, fontSize: 12, marginTop: 18 }}>Created {new Date(t.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}, {timeOfDay(t.created_at)}</Text>
     </Sheet>{splitSheets}</>;
   }
@@ -360,7 +374,7 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>{(Object.keys(KIND_LABELS) as TransactionKind[]).map((k) => <Chip color={palette.purpleFill} key={k} label={KIND_LABELS[k]} active={kind === k} onPress={() => setKind(k)} colors={colors} />)}</ScrollView>
     </Labeled>
     <Labeled sentence label={direction === 'income' ? 'RECEIVED IN' : 'PAID FROM'} colors={colors} hint="The account's estimated balance follows this payment.">
-      <AccountPicker scope={t.user_id ?? null} value={{ bank_name: bank.trim() || null, account_last4: last4.trim() || null }} noneLabel="Cash / other" colors={colors}
+      <AccountPicker purple scope={t.user_id ?? null} value={{ bank_name: bank.trim() || null, account_last4: last4.trim() || null }} noneLabel="Cash / other" colors={colors}
         onChange={(v) => { setBank(v?.bank_name ?? ''); setLast4(v?.account_last4 ?? ''); }} />
     </Labeled>
     {t.payment_app ? <Text style={{ color: colors.muted, marginBottom: 14 }}>Seen in {t.payment_app}. The app does not show which bank paid.</Text> : null}

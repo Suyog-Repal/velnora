@@ -1,3 +1,4 @@
+import { TRANSACTION_PRESENTATION_SQL } from './transactionPresentation.ts';
 export const MIGRATIONS = [
   {
     version: 1,
@@ -654,6 +655,7 @@ export const MIGRATIONS = [
       );
     `,
   },
+  { version: 15, description: 'Local transaction presentation for investment and card bills', up: TRANSACTION_PRESENTATION_SQL },
 ];
 
 export const DEFAULT_CATEGORIES = [

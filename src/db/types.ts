@@ -12,6 +12,8 @@ export type SyncOperation = 'create' | 'update' | 'delete';
 export type SyncEntityType = 'transaction' | 'category' | 'device' | 'budget' | 'merchant_alias' | 'expected_payment';
 
 export interface TransactionEntity {
+  /** Decorated locally for display; never sent to the sync API. */
+  presentation_kind?: 'investment' | 'card_bill';
   id: string; // Stable UUID v4
   user_id: string | null;
   amount: number; // In standard currency units (Rupees)

@@ -1,8 +1,12 @@
+import { ArrowDownLeft, ArrowUpRight, Phone, UserRoundX, Users } from 'lucide-react-native';
+import { SwitchRow } from '../ui/rows';
+import { cardSurface, IconTile } from '../ui/display';
+import { splitResultLines } from '../ui/splitDisplay';
 import { SectionLabel as Caption } from '../ui/display';
 import { PayeeAvatar } from '../components/PayeeAvatar';
 import { toTitleCase } from '../utils/format';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { palette, radius, tint } from '../../theme';
 import { Button, Input, Segmented, Sheet, formatPaise, type Colors } from '../ui/common';
 import { hapticLight, hapticSuccess } from '../ui/haptics';
@@ -52,13 +56,13 @@ export function useSplitDraft(scope: string | null, active: boolean): SplitContr
 
 const MODES: readonly (readonly [SplitMode, string])[] = [['equal', 'Equal'], ['exact', 'Exact'], ['percent', '%'], ['shares', 'Shares']];
 
-function PersonChip({ label, active, onPress, colors, trailing }: { label: string; active: boolean; onPress: () => void; colors: Colors; trailing?: string }) {
-  return <Pressable onPress={() => { hapticLight(); onPress(); }} accessibilityRole="button" accessibilityState={{ selected: active }} accessibilityLabel={`${label}${active ? ', selected' : ''}`}
+function PersonChip({ label, active, onPress, colors, trailing, group, locked }: { label: string; active: boolean; onPress: () => void; colors: Colors; trailing?: string; group?: boolean; locked?: boolean }) {
+  return <Pressable disabled={locked} onPress={() => { hapticLight(); onPress(); }} accessibilityRole="button" accessibilityState={{ selected: active, disabled: locked }} accessibilityLabel={`${label}${active ? ', selected' : ''}`}
     style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6, paddingLeft: 6, paddingRight: 12, marginRight: 8, marginBottom: 8, borderRadius: 22, borderWidth: 1.5,
       borderColor: active ? palette.report : colors.border, backgroundColor: active ? tint(palette.report, 0.14) : colors.card, opacity: pressed ? 0.8 : 1, minHeight: 44 })}>
-    <PayeeAvatar name={toTitleCase(label)} size={26} dark={colors.canvas === palette.darkCanvas} />
-    <Text numberOfLines={1} style={{ color: colors.text, fontWeight: active ? '700' : '500', maxWidth: 150 }}>{label}</Text>
-    {trailing ? <Text style={{ color: colors.muted, fontSize: 12 }}>{trailing}</Text> : null}
+    {group ? (trailing ? <Users size={16} color={palette.report} /> : <UserRoundX size={16} color={palette.report} />)
+      : <PayeeAvatar name={toTitleCase(label)} size={26} dark={colors.canvas === palette.darkCanvas} chip={active ? 'selected' : 'neutral'} />}
+    <Text numberOfLines={1} style={{ color: colors.text, fontWeight: active ? '500' : '400', maxWidth: 150, fontSize: 13 }}>{label}{trailing ? ' · ' + trailing : ''}</Text>
   </Pressable>;
 }
 
@@ -92,7 +96,7 @@ export function AddPerson({ onAdd, colors }: { onAdd: (name: string, phone: stri
  * The split form: who shares the cost, who paid, how to divide it, live amounts per person and what it counts as in the owner's
  * spending. Controlled by `useSplitDraft`; evaluation (and every rule) lives in services/splitDraft.ts.
  */
-export function SplitFields({ split, totalPaise, colors, payerLocked }: { split: SplitController; totalPaise: number | null; colors: Colors; /** A linked bank payment was paid by the owner, so the payer cannot be changed. */ payerLocked?: boolean }) {
+export function SplitFields({ split, totalPaise, colors, payerLocked, lockOwner = false }: { lockOwner?: boolean; split: SplitController; totalPaise: number | null; colors: Colors; /** A linked bank payment was paid by the owner, so the payer cannot be changed. */ payerLocked?: boolean }) {
   const { draft, setDraft, contacts, groups, attempted } = split;
   const labels = useMemo(() => { const m = contactLabels(contacts); m.set(SELF, 'You'); return m; }, [contacts]);
   const evaluation: DraftEvaluation = useMemo(() => evaluateDraft(draft, totalPaise), [draft, totalPaise]);
@@ -102,80 +106,93 @@ export function SplitFields({ split, totalPaise, colors, payerLocked }: { split:
   const people: string[] = [SELF, ...(chosenGroup ? chosenGroup.memberIds : contacts.map((c) => c.id))];
   const unit = draft.mode === 'exact' ? '₹' : draft.mode === 'percent' ? '%' : '×';
   const rem = evaluation.remaining;
+  const lines = evaluation.ok ? splitResultLines(draft.payer, evaluation.perPerson, nameOf, formatPaise) : [];
+  const setValue = (id: string, value: string) => setDraft((current) => ({ ...current, values: { ...current.values, [id]: value } }));
+  const adjustShare = (id: string, delta: number) => setDraft((current) => {
+    const weight = Number(current.values[id] ?? 0) || 0;
+    return { ...current, values: { ...current.values, [id]: String(Math.max(0, weight + delta)) } };
+  });
 
   return <View>
-    {groups.length ? <>
+    <>
       <Caption colors={colors}>Group</Caption>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-        <PersonChip label="No group" active={!draft.groupId} onPress={() => setDraft((d) => setGroup(d, null, []))} colors={colors} />
-        {groups.map((g) => <PersonChip key={g.id} label={toTitleCase(g.name)} active={draft.groupId === g.id} onPress={() => setDraft((d) => setGroup(d, g.id, g.memberIds))} colors={colors} trailing={`${g.memberIds.length + 1}`} />)}
+        <PersonChip group label="No group" active={!draft.groupId} onPress={() => setDraft((d) => setGroup(d, null, []))} colors={colors} />
+        {groups.map((g) => <PersonChip group key={g.id} label={toTitleCase(g.name)} active={draft.groupId === g.id} onPress={() => setDraft((d) => setGroup(d, g.id, g.memberIds))} colors={colors} trailing={`${g.memberIds.length + 1}`} />)}
       </ScrollView>
-    </> : null}
+    </>
 
     <Caption colors={colors}>Split with</Caption>
     <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-      {people.map((id) => <PersonChip key={id} label={nameOf(id)} active={draft.participants.includes(id)} onPress={() => setDraft((d) => toggleParticipant(d, id))} colors={colors} />)}
+      {people.map((id) => <PersonChip key={id} locked={lockOwner && id === SELF} label={nameOf(id)} active={draft.participants.includes(id)} onPress={() => setDraft((d) => toggleParticipant(d, id))} colors={colors} />)}
       {!chosenGroup ? <AddPerson onAdd={split.addPerson} colors={colors} /> : null}
     </View>
 
     {payerLocked ? <Text style={{ color: colors.muted, marginTop: 14 }}>Paid by <Text style={{ color: colors.text, fontWeight: '700' }}>You</Text>, from this payment.</Text> : <>
     <Caption colors={colors}>Paid by</Caption>
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-      {[SELF, ...draft.participants.filter((p) => p !== SELF)].map((id) => <PersonChip key={id} label={nameOf(id)} active={draft.payer === id} onPress={() => setDraft((d) => ({ ...d, payer: id }))} colors={colors} />)}
-    </ScrollView></>}
+    <Segmented fitContent purple colors={colors} value={draft.payer}
+      onChange={(payer) => setDraft((d) => ({ ...d, payer }))}
+      options={[SELF, ...draft.participants.filter((id) => id !== SELF)].map((id) => [id, nameOf(id)] as const)} /></>}
     {draft.payer !== SELF ? <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>{nameOf(draft.payer)} paid, so no payment of yours is recorded. Your share still counts as your spending.</Text> : null}
 
     <Caption colors={colors}>How to split</Caption>
-    <Segmented purple colors={colors} value={draft.mode} onChange={(mode) => { hapticLight(); setDraft((d) => ({ ...d, mode, values: {} })); }} options={MODES} />
+    <Segmented purple colors={colors} value={draft.mode} onChange={(mode) => { hapticLight(); setDraft((d) => ({ ...d, mode, values: mode === 'shares' ? Object.fromEntries(d.participants.map((id) => [id, '1'])) : {} })); }} options={MODES} />
 
     <View style={{ marginTop: 12, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, paddingHorizontal: 12 }}>
       {draft.participants.length === 0 ? <Text style={{ color: colors.muted, paddingVertical: 14 }}>Choose who to split with.</Text> : draft.participants.map((id, i) => {
         const share = shareOf(id);
         return <View key={id} style={{ flexDirection: 'row', alignItems: 'center', minHeight: 56, borderBottomWidth: i === draft.participants.length - 1 ? 0 : 1, borderBottomColor: colors.border }}>
-          <PayeeAvatar name={nameOf(id)} size={32} dark={colors.canvas === palette.darkCanvas} />
+          <PayeeAvatar name={nameOf(id)} size={38} dark={colors.canvas === palette.darkCanvas} />
           <Text numberOfLines={1} style={{ color: colors.text, flex: 1, marginHorizontal: 10, fontWeight: '600' }}>{nameOf(id)}</Text>
-          {draft.mode !== 'equal' ? <View style={{ width: 86, marginRight: 10 }}>
-            <Input purple colors={colors} value={draft.values[id] ?? ''} onChangeText={(t) => setDraft((d) => ({ ...d, values: { ...d.values, [id]: t } }))}
-              keyboardType={draft.mode === 'shares' ? 'number-pad' : 'decimal-pad'} placeholder={unit} maxLength={12} accessibilityLabel={`${nameOf(id)} ${draft.mode === 'exact' ? 'amount' : draft.mode === 'percent' ? 'percent' : 'shares'}`}
+          {draft.mode === 'shares' ? <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            {([-1, 1] as const).map((delta) => <View key={delta} style={{ flexDirection: 'row', alignItems: 'center' }}>
+              {delta > 0 && <Text accessibilityLabel="Share weight" style={{ color: colors.text }}>{draft.values[id] ?? '0'}</Text>}
+              <Pressable onPress={() => adjustShare(id, delta)} accessibilityRole="button"
+                accessibilityLabel={(delta < 0 ? 'Decrease shares for ' : 'Increase shares for ') + nameOf(id)} style={{ minWidth: 44, minHeight: 44, justifyContent: 'center', alignItems: 'center' }}>
+                <Text style={{ color: palette.report, fontSize: 18 }}>{delta < 0 ? '−' : '+'}</Text>
+              </Pressable>
+            </View>)}
+          </View> : draft.mode !== 'equal' ? <View style={{ width: 86, marginRight: 10 }}>
+            <Input purple colors={colors} value={draft.values[id] ?? ''} onChangeText={(t) => setValue(id, t)}
+              keyboardType="decimal-pad" placeholder={unit} maxLength={12} accessibilityLabel={`${nameOf(id)} ${draft.mode === 'exact' ? 'amount' : draft.mode === 'percent' ? 'percent' : 'shares'}`}
               style={{ minHeight: 44, textAlign: 'right', paddingHorizontal: 8 }} />
           </View> : null}
-          <Text style={{ color: share === null ? colors.muted : colors.text, fontWeight: '700', minWidth: 74, textAlign: 'right', fontVariant: ['tabular-nums'] }} numberOfLines={1} adjustsFontSizeToFit>
-            {share === null ? '—' : formatPaise(share)}
-          </Text>
+          <View style={{ minWidth: 62, alignItems: 'flex-end', flexShrink: 1 }}>
+            <Text style={{ color: share === null ? colors.muted : colors.text, fontSize: 15, fontWeight: '500' }} numberOfLines={1} adjustsFontSizeToFit>{share === null ? '—' : formatPaise(share)}</Text>
+            <Text style={{ color: colors.muted, fontSize: 11 }}>{id === SELF ? 'Your share' : 'Their share'}</Text>
+          </View>
+        </View>;
+      })}
+      {rem && rem.amount !== 0 && <Text style={{ marginVertical: 8, fontSize: 12, color: rem.amount > 0 ? colors.muted : palette.expenseText }} accessibilityLiveRegion="polite">
+        {rem.amount < 0 ? 'Over by ' : ''}{rem.unit === 'paise' ? formatPaise(Math.abs(rem.amount)) : Math.abs(rem.amount) / 100 + '%'}{rem.amount > 0 ? ' left to assign' : ''}
+      </Text>}
+      {lines.map(({ label, received }) => {
+        const color = received ? palette.incomeText : colors.text;
+        const Icon = received ? ArrowDownLeft : ArrowUpRight;
+        return <View key={label} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, padding: 8, marginVertical: 4, borderRadius: radius.md, backgroundColor: tint(received ? palette.income : colors.muted, 0.12) }}>
+          <Icon size={15} color={color} /><Text style={{ flex: 1, color, fontSize: 12 }}>{label}</Text>
         </View>;
       })}
     </View>
 
-    {rem ? <Text style={{ marginTop: 8, fontWeight: '600', color: rem.amount === 0 ? palette.report : palette.expenseText }} accessibilityLiveRegion="polite">
-      {rem.unit === 'paise'
-        ? rem.amount === 0 ? 'Adds up to the total' : rem.amount > 0 ? `${formatPaise(rem.amount)} left to assign` : `${formatPaise(-rem.amount)} over the total`
-        : rem.amount === 0 ? 'Adds up to 100%' : rem.amount > 0 ? `${(rem.amount / 100).toFixed(2).replace(/\.?0+$/, '')}% left to assign` : `${(-rem.amount / 100).toFixed(2).replace(/\.?0+$/, '')}% over 100`}
-    </Text> : null}
-    {attempted && evaluation.error ? <Text style={{ marginTop: 8, color: palette.expenseText }} accessibilityLiveRegion="polite">{evaluation.error}</Text> : null}
+    {(attempted || (draft.enabled && !!totalPaise && !rem)) && evaluation.error ? <Text style={{ marginTop: 8, color: palette.expenseText }} accessibilityLiveRegion="polite">{evaluation.error}</Text> : null}
     {evaluation.zeroShare.length ? <Text style={{ marginTop: 8, color: colors.muted, fontSize: 12 }}>
       This amount is too small to give everyone a paisa: {evaluation.zeroShare.map(nameOf).join(', ')} {evaluation.zeroShare.length === 1 ? 'gets' : 'get'} {formatPaise(0)}.
     </Text> : null}
 
-    {evaluation.ok ? <View style={{ marginTop: 12, paddingVertical: 10, paddingHorizontal: 12, borderRadius: radius.md, backgroundColor: tint(palette.report, 0.12) }}>
-      <Text style={{ color: colors.text }}>Counts as <Text style={{ fontWeight: '700', color: palette.report }}>{formatPaise(evaluation.ownSharePaise ?? 0)}</Text> in your spending</Text>
-    </View> : null}
-    <Text style={{ color: colors.muted, fontSize: 12, marginTop: 10 }}>{SPLIT_LOCAL_NOTE}</Text>
+    <View style={{ flexDirection: 'row', gap: 6, marginTop: 10 }}>
+      <Phone size={13} color={colors.muted} /><Text style={{ flex: 1, color: colors.muted, fontSize: 12 }}>Splits stay on this device for now</Text>
+    </View>
   </View>;
 }
 
 /** The "Split with others" switch plus the fields below it, for the Add sheet. */
 export function SplitSection({ split, totalPaise, colors }: { split: SplitController; totalPaise: number | null; colors: Colors }) {
   const { draft, setDraft } = split;
-  return <View style={{ marginTop: 18, marginBottom: 6 }}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-      <View style={{ flex: 1, paddingRight: 12 }}>
-        <Text style={{ color: colors.text, fontWeight: '700', fontSize: 15 }}>Split with others</Text>
-        <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>Share this expense with friends. Only your share counts in your spending.</Text>
-      </View>
-      <Switch value={draft.enabled} onValueChange={(enabled) => { hapticLight(); setDraft((d) => ({ ...d, enabled })); }} accessibilityLabel="Split with others"
-        trackColor={{ true: palette.report, false: colors.border }} thumbColor={palette.onNavy} />
-    </View>
-    {draft.enabled ? <Reveal index={0}><SplitFields split={split} totalPaise={totalPaise} colors={colors} /></Reveal> : null}
+  return <View style={[cardSurface(colors), { marginTop: 14, paddingHorizontal: 10, paddingBottom: draft.enabled ? 10 : 0 }]}>
+    <SwitchRow purple last colors={colors} title="Split with others" subtitle="Only your share counts as your spending" value={draft.enabled}
+      icon={<Users size={18} color={palette.report} />} onValueChange={(enabled) => { hapticLight(); setDraft((d) => ({ ...d, enabled })); }} />
+    {draft.enabled && <SplitFields lockOwner split={split} totalPaise={totalPaise} colors={colors} />}
   </View>;
 }
 

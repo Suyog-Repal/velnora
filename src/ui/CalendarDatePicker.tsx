@@ -1,3 +1,4 @@
+import { recordDateLabel } from './recordDate';
 import { useEffect, useState } from 'react';
 import { Animated, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { palette } from '../../theme';
@@ -79,15 +80,15 @@ export function DatePickerModal({ visible, title = 'Select date', value, min, ma
 }
 
 /** Tappable form field showing a date (or placeholder) that opens the calendar dialog. */
-export function DateField({ value, onChange, min, max, colors, title, placeholder = 'Select date', accessibilityLabel, purple = false }: {
-  value: Ymd | null; onChange: (ymd: Ymd) => void; min?: Ymd | null; max?: Ymd | null; colors: Colors; purple?: boolean; title?: string; placeholder?: string; accessibilityLabel?: string;
+export function DateField({ value, onChange, min, max, colors, title, placeholder = 'Select date', accessibilityLabel, purple = false, record = false }: {
+  value: Ymd | null; onChange: (ymd: Ymd) => void; min?: Ymd | null; max?: Ymd | null; colors: Colors; purple?: boolean; record?: boolean; title?: string; placeholder?: string; accessibilityLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   return <>
-    <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel={`${accessibilityLabel ?? title ?? 'Date'}: ${value ? formatDisplayDate(value) : placeholder}`}
-      style={({ pressed }) => [s.field, { backgroundColor: colors.card, borderColor: pressed || open ? (purple ? palette.report : palette.emerald) : colors.border, borderWidth: pressed || open ? 1.5 : 1 }]}>
+    <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel={`${accessibilityLabel ?? title ?? 'Date'}: ${value ? (record ? recordDateLabel(value) : formatDisplayDate(value)) : placeholder}`}
+      style={({ pressed }) => [s.field, record && { borderRadius: 99 }, { backgroundColor: colors.card, borderColor: pressed || open ? (purple ? palette.report : palette.emerald) : colors.border, borderWidth: pressed || open ? 1.5 : 1 }]}>
       <CalendarDays size={18} color={open ? (purple ? palette.report : palette.emerald) : colors.muted} strokeWidth={2} />
-      <Text numberOfLines={1} style={{ flex: 1, marginLeft: 10, color: value ? colors.text : colors.muted, fontSize: 16 }}>{value ? formatDisplayDate(value) : placeholder}</Text>
+      <Text numberOfLines={1} style={{ flex: 1, marginLeft: 10, color: value ? colors.text : colors.muted, fontSize: record ? 13 : 16 }}>{value ? (record ? recordDateLabel(value) : formatDisplayDate(value)) : placeholder}</Text>
     </Pressable>
     <DatePickerModal visible={open} title={title} value={value} min={min} max={max} colors={colors} purple={purple} onCancel={() => setOpen(false)} onConfirm={(v) => { setOpen(false); onChange(v); }} />
   </>;

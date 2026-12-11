@@ -24,12 +24,16 @@ export const SQL_IS_INVESTMENT_FLOW = `(${KIND} != 'transfer' AND ${NOT_DUPLICAT
 
 type Countable = { direction: string; txn_kind?: TransactionKind; possible_duplicate_of?: string | null; investment_linked?: boolean | number | null };
 
+export function isNonSpending(t: Pick<Countable, 'txn_kind' | 'investment_linked'>): boolean {
+  return t.txn_kind === 'transfer' || !!t.investment_linked;
+}
+
 export function countsAsExpense(t: Countable): boolean {
-  return t.direction === 'expense' && (t.txn_kind ?? 'payment') !== 'transfer' && !t.possible_duplicate_of && !t.investment_linked;
+  return t.direction === 'expense' && !isNonSpending(t) && !t.possible_duplicate_of;
 }
 
 export function countsAsIncome(t: Countable): boolean {
-  return t.direction === 'income' && !['transfer', 'refund', 'reversal'].includes(t.txn_kind ?? 'payment') && !t.possible_duplicate_of && !t.investment_linked;
+  return t.direction === 'income' && !isNonSpending(t) && !['refund', 'reversal'].includes(t.txn_kind ?? 'payment') && !t.possible_duplicate_of;
 }
 
 /** Refunds and reversals: money back. Not income, but included in net cash flow (mirrors SQL_COUNTS_AS_REFUND). */

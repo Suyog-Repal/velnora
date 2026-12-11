@@ -1,20 +1,21 @@
+import { restorableCategory } from '../ui/transactionPresentation';
+import { TransactionRepository } from '../db/repositories/transactionRepository';
 /**
  * On a transaction's details: was this payment really an investment, or a credit-card bill? Both stop it from being
  * counted as ordinary spending (or income), each for its own reason. Nothing is ever decided automatically: a payment
  * to PhonePe or Groww may be anything, so the person chooses.
  */
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { CreditCard, Receipt, TrendingUp } from 'lucide-react-native';
-import { QuickActionTile, SectionLabel, StatusChip } from '../ui/display';
-import { Alert, Text, View } from 'react-native';
+import { CreditCard, PieChart, Receipt, TrendingUp } from 'lucide-react-native';
+import { IconTile, QuickActionTile, SectionLabel } from '../ui/display';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { palette, radius } from '../../theme';
-import { type } from '../../typography';
-import { toTitleCase } from '../utils/format';
-import { Button, type Colors } from '../ui/common';
+import { categoryLabel, toTitleCase } from '../utils/format';
+import { type Colors } from '../ui/common';
 import { showToast } from '../ui/Toast';
 import { getServiceDb, syncPendingTransactions } from '../services/transactionService';
-import { isCardBillPayment, markCardBillPayment, unmarkCardBillPayment } from '../services/cardBillService';
-import { TXN_KIND_LABELS, investmentForLedger, ledgerIneligibility, reconcileLinkedEntries, unlinkLedger, type LedgerInvestment } from '../investments/txnService';
+import { markCardBillPayment, unmarkCardBillPayment } from '../services/cardBillService';
+import { investmentForLedger, ledgerIneligibility, reconcileLinkedEntries, unlinkLedger, type LedgerInvestment } from '../investments/txnService';
 import { RecordFromLedgerSheet } from '../investments/InvestmentTxnUi';
 import type { Session, TransactionEntity } from '../db/types';
 
@@ -24,16 +25,18 @@ export function LedgerClassifyCard({ tx, split, session, colors, onChanged, onSp
   const scope = tx.user_id ?? null;
   const [invest, setInvest] = useState<LedgerInvestment | null>(null);
   const [cardBill, setCardBill] = useState(false);
+  const [restoreName, setRestoreName] = useState(tx.category);
   const [loaded, setLoaded] = useState(false);
   const [recording, setRecording] = useState(false);
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
     const db = getServiceDb();
     await reconcileLinkedEntries(db, scope).catch(() => undefined);
-    const [i, c] = await Promise.all([investmentForLedger(db, scope, tx.id).catch(() => null), isCardBillPayment(db, tx.id).catch(() => false)]);
+    const [i, c] = await Promise.all([investmentForLedger(db, scope, tx.id).catch(() => null), db.getFirstAsync<{ classification: string }>('SELECT classification FROM v_transaction_presentation WHERE id = ? AND user_id IS ?', tx.id, scope).then((row) => row?.classification === 'card_bill').catch(() => false)]);
     setInvest(i); setCardBill(c); setLoaded(true);
-  }, [scope, tx.id]);
-  useEffect(() => { void load(); }, [load, tx.txn_kind]);
+    if (i || c) setRestoreName((await restorableCategory(db, tx)).category);
+  }, [scope, tx.id, tx.category, tx.category_id, tx.direction]);
+  useEffect(() => { void load().catch(() => undefined); }, [load, tx.txn_kind]);
 
   const run = async (task: () => Promise<unknown>, message: string) => {
     setBusy(true);
@@ -47,28 +50,41 @@ export function LedgerClassifyCard({ tx, split, session, colors, onChanged, onSp
     <Text style={{ color: colors.muted, fontSize: 12, marginTop: 8 }}>Split with friends, or mark it as an investment or card bill so it isn't counted as spending twice.</Text></>;
   if (!loaded) return null;
 
-  if (invest) {
-    const kind = TXN_KIND_LABELS[invest.txn.kind].toLowerCase();
-    return box(<>
-      <View style={{ alignSelf: 'flex-start', marginBottom: 6 }}><StatusChip label="Investment" tone="accent" colors={colors} /></View>
-      <Text style={{ color: colors.text, ...type.bodyStrong }}>Recorded as a {kind} {invest.txn.kind === 'redemption' ? 'from' : 'to'} {toTitleCase(invest.planName)}</Text>
-      <Text style={{ color: colors.muted, ...type.caption, marginTop: 4 }}>{invest.txn.kind === 'redemption' ? 'Money back from your investment: not counted as income.' : 'Money moved into your investment: not counted as spending.'} Your recorded balance still includes it.</Text>
-      <View style={{ marginTop: 10 }}><Button purple title="Remove from investments" kind="ghost" busy={busy} onPress={() => Alert.alert('Remove from investments?', `It counts as ordinary ${tx.direction === 'expense' ? 'spending' : 'income'} again.`, [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Remove', style: 'destructive', onPress: () => void run(() => unlinkLedger(getServiceDb(), scope, tx.id), 'Removed from investments') },
-      ])} /></View>
-    </>);
-  }
-
-  if (cardBill) {
-    return box(<>
-      <Text style={{ color: colors.text, ...type.bodyStrong }}>Credit-card bill payment</Text>
-      <Text style={{ color: colors.muted, ...type.caption, marginTop: 4 }}>Not counted as spending again: the card purchases were counted when you made them.</Text>
-      <View style={{ marginTop: 10 }}><Button purple title="Not a card bill" kind="ghost" busy={busy} onPress={() => void run(async () => {
-        await unmarkCardBillPayment(getServiceDb(), scope, tx.id);
-        if (session) void syncPendingTransactions(session);
-      }, 'Counts as a payment again')} /></View>
-    </>);
+  if (invest || cardBill) {
+    const Icon = invest ? PieChart : CreditCard;
+    const tone = invest ? palette.report : colors.muted;
+    const label = invest ? 'Remove from investments' : 'Remove card bill payment';
+    const title = invest ? (invest.txn.kind === 'redemption' ? 'Redemption from ' : 'Contribution to ') + toTitleCase(invest.planName) : 'Credit card bill payment';
+    const bank = tx.bank_name ? 'Your ' + tx.bank_name + ' balance' : 'Your account balance';
+    const note = invest ? (tx.direction === 'income' ? 'Not counted as income. ' + bank + ' still reflects the money received.' : 'Not counted as spending. ' + bank + ' still reflects the money that left your account.')
+      : 'Not counted as spending. The purchases were already counted when you made them.';
+    const remove = () => Alert.alert(label + '?', 'This returns the transaction to its ordinary category.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Remove', style: 'destructive', onPress: () => void run(async () => {
+        const restore = await restorableCategory(getServiceDb(), tx);
+        if (invest) await unlinkLedger(getServiceDb(), scope, tx.id);
+        else {
+          await unmarkCardBillPayment(getServiceDb(), scope, tx.id);
+        }
+        if (restore.category !== tx.category || restore.category_id !== tx.category_id) {
+          await new TransactionRepository(getServiceDb()).update(tx.id, restore);
+        }
+        if (session && (!invest || restore.category !== tx.category || restore.category_id !== tx.category_id)) void syncPendingTransactions(session);
+      }, invest ? 'Removed from investments' : 'Removed card bill payment') },
+    ]);
+    return <>
+      {box(<>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
+          <IconTile color={tone} size={40}><Icon color={tone} size={18} /></IconTile>
+          <Text style={{ color: colors.text, flex: 1, fontSize: 14, fontWeight: '500' }}>{title}</Text>
+        </View>
+        <Text style={{ color: colors.muted, fontSize: 12, paddingTop: 10, marginTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border }}>{note}</Text>
+      </>)}
+      <Pressable onPress={remove} disabled={busy} accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center', alignItems: 'center' }}>
+        <Text style={{ color: palette.report, fontSize: 13, fontWeight: '500' }}>{label}</Text>
+      </Pressable>
+      <Text style={{ color: colors.muted, textAlign: 'center', fontSize: 12 }}>It goes back to {categoryLabel(restoreName)}</Text>
+    </>;
   }
 
   const canInvest = !ledgerIneligibility(tx, split);

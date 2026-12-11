@@ -1,3 +1,7 @@
+import { Segmented } from './src/ui/common';
+import { RecordCategoryPicker } from './src/ui/RecordCategoryPicker';
+import { PillButton, SectionLabel } from './src/ui/display';
+import { loadClassifications, type Classification } from './src/ui/transactionPresentation';
 import { toTitleCase } from './src/utils/format';
 import { StatusBar } from 'expo-status-bar';
 import { AccessibilityInfo, Alert, Animated, AppState, Keyboard, KeyboardAvoidingView, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
@@ -60,7 +64,7 @@ import { createSessionRefresher } from './src/services/sessionRefresh';
 import { API_URL } from './auth';
 import { Chip, Input, Sheet, TypeToggle, currencySymbol, readableOn, themeColors, useOnline } from './src/ui/common';
 import { KeepAlive, notifyNearEnd, useKeyboardHeight, useStableCallback } from './src/ui/perf';
-import { MOTION, PopView, useReduceMotion } from './src/ui/motion';
+import { MOTION, useReduceMotion } from './src/ui/motion';
 import { HomeHeader, MonthlySummary, QuickAccessSection, RecordedBalanceCard, SyncStatus, TodayActivityCard, useAccountsTotal } from './src/screens/HomeDashboard';
 import type { QuickAccessId } from './src/services/quickAccess';
 import { EMPTY_CASH_FLOW, EMPTY_LEDGER_HEALTH, getCashFlowSummary, getLedgerHealth, type CashFlowSummary, type LedgerHealth } from './src/services/cashFlowService';
@@ -157,7 +161,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
   const [receiptNote, setReceiptNote] = useState('');
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false); // blocks a second tap before the `saving` state re-renders
-  const [amountFocused, setAmountFocused] = useState(false);
+  const [classifications, setClassifications] = useState<Map<string, Classification>>(new Map());
   const [cashFlow, setCashFlow] = useState<CashFlowSummary>(EMPTY_CASH_FLOW);
   const [ledgerHealth, setLedgerHealth] = useState<LedgerHealth>(EMPTY_LEDGER_HEALTH);
   const [showReview, setShowReview] = useState(false);
@@ -206,7 +210,6 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
   const online = useOnline();
   const scope = session?.user.id ?? null;
   const split = useSplitDraft(scope, showForm);
-  const [savePop, setSavePop] = useState(0); // bumps when a valid entry is being saved: the Save button pops
   const greeting = useGreeting();
   // Date/time for a new transaction. Until the person picks one, the transaction is stamped with the moment of saving.
   const [txDate, setTxDate] = useState(localYmd());
@@ -497,6 +500,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
     let db;
     try { db = getServiceDb(); } catch { return; }
     getCashFlowSummary(db, scope).then((s) => { if (live) setCashFlow(s); }).catch(() => undefined);
+    loadClassifications(db, scope).then((rows) => { if (live) setClassifications(rows); }).catch(() => undefined);
     getLedgerHealth(db, scope).then((h) => { if (live) setLedgerHealth(h); }).catch(() => undefined);
     linkedTransactionIds(db, scope).then((ids) => { if (live) setInvestLinked(ids); }).catch(() => undefined);
     return () => { live = false; };
@@ -505,7 +509,11 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
   // Recording a payment as an investment (or undoing it) changes what counts as spending: re-read every total.
   useEffect(() => onInvestmentTxnsChanged(() => setDataTick((n) => n + 1)), []);
   // Rows recorded as investments are neither income nor spending in the in-memory views either (see ledgerRules).
-  const homeTransactions = useMemo(() => (investLinked.size ? transactions.map((x) => (investLinked.has(x.id) ? { ...x, investment_linked: true } : x)) : transactions), [transactions, investLinked]);
+  const presentedTransactions = useMemo(() => transactions.map((tx) => {
+    const kind = classifications.get(tx.id);
+    return kind ? { ...tx, presentation_kind: kind } : tx;
+  }), [transactions, classifications]);
+  const homeTransactions = useMemo(() => (investLinked.size ? presentedTransactions.map((x) => (investLinked.has(x.id) ? { ...x, investment_linked: true } : x)) : presentedTransactions), [presentedTransactions, investLinked]);
 
   // A session restored while offline (or one the server could not verify) may hold an expired access token: try the refresh again.
   // Only a 401 ends the session. 400 / 403 / 422 keep it and show "Can't verify your sign-in"; a network failure just waits.
@@ -637,11 +645,22 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
     const names = catViews.filter((c) => c.type === dir).map((c) => c.name);
     return names.length ? names : dir === 'income' ? DEFAULT_INCOME_CATEGORIES : DEFAULT_CATEGORIES;
   };
+  const lastManualEntry = (dir: Direction, ordinaryOnly = false) => transactions.reduce<Transaction | undefined>((latest, entry) => {
+    if (entry.deleted_at || entry.direction !== dir || entry.source !== 'manual' || (ordinaryOnly && classifications.has(entry.id))) return latest;
+    return !latest || entry.created_at > latest.created_at ? entry : latest;
+  }, undefined);
+  const lastCategoryFor = (dir: Direction) => {
+    const choices = categoriesFor(dir);
+    const last = lastManualEntry(dir, true);
+    return choices.find((name) => name.toLowerCase() === last?.category.toLowerCase()) ?? choices[0];
+  };
   const formCategories = categoriesFor(direction);
   /** Every entry point opens the form through here, so the type is always explicit and never left over from last time. */
   const openForm = (dir: Direction) => {
     setDirection(dir);
-    setCategory(categoriesFor(dir)[0]);
+    setCategory(lastCategoryFor(dir));
+    const previous = lastManualEntry(dir);
+    setTxAccount(previous && (previous.bank_name || previous.account_last4) ? { bank_name: previous.bank_name ?? null, account_last4: previous.account_last4 ?? null } : null);
     setAmount(''); setCounterparty(''); setFormError(''); setAttachDraft(EMPTY_DRAFT); setReceiptRef(null); setReceiptNote('');
     setTxDate(localYmd()); setTxTime(localHm()); setDateTouched(false); setTimeTouched(false); setCategoryTouched(false);
     split.reset();
@@ -649,9 +668,13 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
   };
   const chooseDirection = (dir: Direction) => {
     setDirection(dir); setFormError('');
-    const list = categoriesFor(dir);
-    if (!list.some((n) => n.toLowerCase() === category.toLowerCase())) setCategory(list[0]);
+    setCategory(lastCategoryFor(dir));
   };
+  const manualAmount = amount.replace(/,/g, '').trim();
+  const manualPaise = parseMoneyToPaise(manualAmount);
+  const validManualEntry = /^\d*(\.\d{0,2})?$/.test(manualAmount) && manualPaise !== null && manualPaise > 0 && !!counterparty.trim()
+    && (!(dateTouched || timeTouched) || !!parseLocalDateTime(txDate, timeTouched ? txTime : localHm()))
+    && (direction !== 'expense' || !split.draft.enabled || (split.draft.participants.length > 1 && evaluateDraft(split.draft, manualPaise).ok));
   const closeForm = () => { Keyboard.dismiss(); setShowForm(false); };
 
   const addTransaction = async () => {
@@ -672,7 +695,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
     const totalPaise = parseMoneyToPaise(typed);
     const splitEval = split.draft.enabled && direction === 'expense' ? evaluateDraft(split.draft, totalPaise) : null;
     if (splitEval && !splitEval.ok) { split.markAttempted(); setFormError(splitEval.error ?? 'Check the split.'); return; }
-    setFormError(''); setSavePop((n) => n + 1);
+    setFormError('');
     savingRef.current = true; setSaving(true);
     try {
       if (splitEval?.input && !splitEval.paidByMe) {
@@ -802,7 +825,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
       {visited.has('home') && <KeepAlive active={tab === 'home'}><HomeScreen scope={scope} onOpen={setOpenTx} categories={catViews} onRetrySync={retrySync} transactions={homeTransactions} cashFlow={cashFlow} health={ledgerHealth} onReview={() => setShowReview(true)} colors={colors} dark={dark} onAddExpense={() => openForm('expense')} onViewAll={() => navTo('transactions')} onAnalytics={() => navTo('analytics')}
         onTransactions={(type) => { navTo('transactions'); setTxPreset(type); }} onQuickAccess={(id) => quickAccess(id)}
           dataTick={dataTick} onSplitDues={openSplitFriends} onPayables={openPayables} onAccounts={() => setShowAccounts(true)} /></KeepAlive>}
-      {visited.has('transactions') && <KeepAlive active={tab === 'transactions'}><TransactionsView scope={scope} key={`${drillCategory ?? 'all'}-${txPreset}`} transactions={transactions} categories={catViews} colors={colors} loading={txLoading} online={online} onOpen={setOpenTx} onAdd={() => openForm('expense')} initialCategory={drillCategory} initialType={txPreset} onRetrySync={retrySync} dateRequest={txDateRequest} searchRequest={txSearchRequest} onHeaderState={setTxHeader} /></KeepAlive>}
+      {visited.has('transactions') && <KeepAlive active={tab === 'transactions'}><TransactionsView scope={scope} key={`${drillCategory ?? 'all'}-${txPreset}`} transactions={presentedTransactions} categories={catViews} colors={colors} loading={txLoading} online={online} onOpen={setOpenTx} onAdd={() => openForm('expense')} initialCategory={drillCategory} initialType={txPreset} onRetrySync={retrySync} dateRequest={txDateRequest} searchRequest={txSearchRequest} onHeaderState={setTxHeader} /></KeepAlive>}
       {visited.has('analytics') && <KeepAlive active={tab === 'analytics'}><AnalyticsView key={analyticsPreset} scope={scope} colors={colors} refreshKey={dataTick} initialSection={analyticsPreset} onDrill={(c) => { setDrillCategory(c); changeTab('transactions'); }} /></KeepAlive>}
       {visited.has('budgets') && <KeepAlive active={tab === 'budgets'}><BudgetsView scope={scope} categories={catViews} colors={colors} refreshKey={dataTick} /></KeepAlive>}
             {visited.has('people') && <KeepAlive active={tab === 'people'}><PeopleView key={`${peoplePreset}:${payTarget?.nonce ?? 0}`} initialTab={peoplePreset} initialFilter={payTarget ? 'pay' : undefined} initialExpectedId={payTarget?.itemId} transactions={transactions} categories={catViews} session={session} colors={colors} refreshKey={dataTick} onOpenTx={setOpenTx} onRetryTx={retrySync} onChanged={() => void reloadData()} onAddTransaction={() => openForm('expense')}
@@ -834,37 +857,38 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
   <AccountsSheet visible={showAccounts} scope={scope} colors={colors} onClose={() => setShowAccounts(false)} onChanged={() => void reloadData()} />
   <InvestmentsPage visible={showInvestments} scope={scope} colors={colors} onClose={() => setShowInvestments(false)} onOpenAccounts={() => { setShowInvestments(false); setShowAccounts(true); }} />
   <StatementImportSheet visible={showImport !== null} mode={showImport ?? 'csv'} scope={scope} session={session} categories={catViews} refreshSession={(stale) => sessionRefresher.current?.(stale) ?? Promise.resolve(null)} colors={colors} onClose={() => setShowImport(null)} onImported={() => { void reloadData(); if (session) void syncPendingTransactions(session); }} />
-  <Sheet visible={showForm} onClose={closeForm} title="Record transaction" colors={colors} footer={<>
-    {formError ? <Text style={[styles.errorText, { marginTop: 0, marginBottom: 8 }]} accessibilityLiveRegion="polite">{formError}</Text> : null}
-    <PopView popKey={savePop}><Pressable disabled={saving} onPress={() => void addTransaction()} accessibilityRole="button" accessibilityState={{ disabled: saving, busy: saving }}
-      style={({ pressed }) => [styles.primaryButton, { marginTop: 0, opacity: saving ? 0.6 : pressed ? 0.85 : 1 }]}>
-      <Text style={[styles.primaryButtonText, { color: readableOn(palette.accentText) }]}>{saving ? 'Saving…' : direction === 'income' ? 'Save income' : 'Save expense'}</Text>
-    </Pressable></PopView>
+  <Sheet visible={showForm} onClose={closeForm} title="New transaction" handlesOnly colors={colors} footer={<>
+    {formError && <Text style={{ color: palette.expenseText, marginBottom: 8 }} accessibilityLiveRegion="polite">{formError}</Text>}
+    <PillButton colors={colors} kind="filled" height={50} disabled={saving || !validManualEntry}
+      label={saving ? 'Saving…' : direction === 'income' ? 'Save income' : split.draft.enabled ? 'Save and split' : 'Save expense'}
+      onPress={() => void addTransaction()} />
   </>}>
-    <Text style={[styles.label, { color: colors.muted, marginTop: 0 }]}>TYPE</Text>
-    <TypeToggle value={direction} onChange={chooseDirection} colors={colors} />
-    <Text style={[styles.label, { color: colors.muted }]}>AMOUNT</Text>
-    <View style={[styles.amountBox, { backgroundColor: colors.card, borderColor: amountFocused ? palette.emerald : colors.border, borderWidth: amountFocused ? 1.5 : 1 }]}>
-      <Text style={[styles.amountSymbol, { color: direction === 'income' ? palette.accentText : palette.expenseText }]}>{currencySymbol()}</Text>
-      <TextInput value={amount} onChangeText={(t) => { setAmount(t); if (formError) setFormError(''); }} keyboardType="decimal-pad" returnKeyType="done" onSubmitEditing={() => Keyboard.dismiss()}
-        onFocus={() => setAmountFocused(true)} onBlur={() => setAmountFocused(false)} placeholder="0.00" placeholderTextColor={colors.muted} accessibilityLabel="Amount"
-        style={[styles.amountInput, { color: colors.text }]} />
+    <Text accessibilityRole="header" style={{ color: colors.text, fontSize: 20, fontWeight: '500', marginBottom: 10 }}>New transaction</Text>
+    <Segmented purple value={direction} onChange={chooseDirection} colors={colors} options={[['expense', 'Expense'], ['income', 'Income']] as const} />
+    <Text style={{ color: colors.muted, fontSize: 12, textAlign: 'center', marginTop: 15 }}>Amount</Text>
+    <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, minHeight: 70 }}>
+      <Text style={{ color: colors.text, fontSize: 30 }}>{currencySymbol()}</Text>
+      {showForm && <TextInput value={amount} onChangeText={(t) => { setAmount(t); if (formError) setFormError(''); }}
+        autoFocus keyboardType="decimal-pad" returnKeyType="done" onSubmitEditing={Keyboard.dismiss} selectionColor={palette.report} cursorColor={palette.report}
+        placeholder="0" placeholderTextColor={colors.muted} accessibilityLabel="Amount" style={{ color: colors.text, fontSize: 44, fontWeight: '500', minWidth: 44, maxWidth: '82%', textAlign: 'center' }} />}
     </View>
-    <Text style={[styles.label, { color: colors.muted }]}>{direction === 'income' ? 'RECEIVED FROM' : 'MERCHANT OR COUNTERPARTY'}</Text>
-    <Input colors={colors} value={counterparty} onChangeText={(t) => { setCounterparty(t); if (formError) setFormError(''); }} placeholder={direction === 'income' ? 'e.g. Employer, client, friend' : 'e.g. Grocery store'}
-      returnKeyType="done" autoCapitalize="words" onSubmitEditing={() => Keyboard.dismiss()} accessibilityLabel="Merchant or counterparty" />
-    <View style={{ flexDirection: 'row', gap: 10 }}>
-      <View style={{ flex: 1 }}><Text style={[styles.label, { color: colors.muted }]}>DATE</Text><DateField value={txDate} colors={colors} title="Transaction date" accessibilityLabel="Transaction date" onChange={(v) => { setTxDate(v); setDateTouched(true); if (formError) setFormError(''); }} /></View>
-      <View style={{ flex: 1 }}><Text style={[styles.label, { color: colors.muted }]}>TIME</Text><TimeField value={txTime} colors={colors} title="Transaction time" accessibilityLabel="Transaction time" onChange={(v) => { setTxTime(v); setTimeTouched(true); }} /></View>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 12, borderRadius: radius.md, backgroundColor: colors.card, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, marginBottom: 12 }}>
+      <UserRound size={18} color={palette.report} />
+      <Input purple colors={colors} value={counterparty} onChangeText={(t) => { setCounterparty(t); if (formError) setFormError(''); }}
+        placeholder={direction === 'income' ? 'Received from (for example, Salary)' : 'Paid to (for example, Grocery store)'}
+        returnKeyType="done" autoCapitalize="words" onSubmitEditing={Keyboard.dismiss} accessibilityLabel={direction === 'income' ? 'Received from' : 'Paid to'}
+        style={{ flex: 1, paddingLeft: 0, borderWidth: 0, backgroundColor: colors.card }} />
     </View>
-    <Text style={[styles.label, { color: colors.muted }]}>CATEGORY</Text>
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingRight: 8 }}>
-      {formCategories.map((item) => <Chip key={item} label={item} active={category.toLowerCase() === item.toLowerCase()} color={catViews.find((c) => c.type === direction && c.name === item)?.color} onPress={() => { setCategory(item); setCategoryTouched(true); }} colors={colors} />)}
-    </ScrollView>
-    <Text style={[styles.label, { color: colors.muted }]}>{direction === 'income' ? 'RECEIVED IN' : 'PAID FROM'}</Text>
-    <AccountPicker scope={scope} value={txAccount} onChange={setTxAccount} colors={colors} noneLabel="Cash / other" />
-    {direction === 'expense' ? <SplitSection split={split} totalPaise={parseMoneyToPaise(amount)} colors={colors} /> : null}
-    <AttachmentSection draft={attachDraft} onChange={setAttachDraft} colors={colors} signedIn={!!session} receipt={{
+    <View style={{ flexDirection: 'row', gap: 8 }}>
+      <View style={{ flex: 1 }}><DateField purple record value={txDate} colors={colors} title="Transaction date" onChange={(v) => { setTxDate(v); setDateTouched(true); if (formError) setFormError(''); }} /></View>
+      <View style={{ flex: 1 }}><TimeField purple value={txTime} colors={colors} title="Transaction time" onChange={(v) => { setTxTime(v); setTimeTouched(true); }} /></View>
+    </View>
+    <RecordCategoryPicker names={formCategories} categories={catViews.filter((item) => item.type === direction)} value={category} colors={colors}
+      onChange={(value) => { setCategory(value); setCategoryTouched(true); }} />
+    <SectionLabel colors={colors}>{direction === 'income' ? 'Deposited to' : 'Paid from'}</SectionLabel>
+    <AccountPicker purple scope={scope} value={txAccount} onChange={setTxAccount} colors={colors} noneLabel="Cash or other" />
+    {direction === 'expense' && <SplitSection split={split} totalPaise={manualPaise} colors={colors} />}
+    <AttachmentSection purple draft={attachDraft} onChange={setAttachDraft} colors={colors} signedIn={!!session} receipt={{
       session, categories: catViews,
       current: { direction, merchant: counterparty, amount, date: txDate, time: txTime, category,
         // Defaults (today, the first category) are fallbacks, not entries: only what the person set can conflict.
