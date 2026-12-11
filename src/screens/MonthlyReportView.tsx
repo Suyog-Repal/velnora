@@ -1,9 +1,11 @@
+import { AmountText, SectionLabel } from '../ui/display';
+import { categoryLabel } from '../utils/format';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { palette, radius } from '../../theme';
 import { Check } from '../../icons';
 import { type } from '../../typography';
-import { Button, Card, Chip, EmptyBlock, SectionLabel, formatPaise, readableOn, type Colors } from '../ui/common';
+import { Button, Card, Chip, EmptyBlock, formatPaise, readableOn, type Colors } from '../ui/common';
 import { currentMonth } from '../services/budgetService';
 import { MONTH_SHORT } from '../services/dateUtils';
 import { getServiceDb } from '../services/transactionService';
@@ -103,8 +105,8 @@ export function MonthlyReportView({ scope, colors, refreshKey }: { scope: string
       {([['recent', 'Recent'], ['year', 'By year']] as const).map(([id, label]) => {
         const on = (id === 'year') === showYear;
         return <Pressable key={id} onPress={() => setPeriodMode(id)} accessibilityRole="tab" accessibilityState={{ selected: on }}
-          style={{ flex: 1, minHeight: 40, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? colors.canvas : 'transparent', borderWidth: on ? 1 : 0, borderColor: colors.border }}>
-          <Text style={{ ...type.chip, color: on ? colors.text : colors.muted }}>{label}</Text>
+          style={{ flex: 1, minHeight: 44, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? palette.purpleFill : 'transparent', borderWidth: on ? 1 : 0, borderColor: colors.border }}>
+          <Text style={{ ...type.chip, color: on ? palette.onNavy : colors.muted }}>{label}</Text>
         </Pressable>;
       })}
     </View>
@@ -114,7 +116,7 @@ export function MonthlyReportView({ scope, colors, refreshKey }: { scope: string
         selected={key === month} onPress={() => setMonth(key)} last={i === recent.length - 1} colors={colors} />)}
     </View> : <View style={{ marginTop: 14 }}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-        {years.map((y) => <Chip key={y} label={String(y)} active={y === selYear} onPress={() => pickYear(y)} colors={colors} />)}
+        {years.map((y) => <Chip color={palette.purpleFill} key={y} label={String(y)} active={y === selYear} onPress={() => pickYear(y)} colors={colors} />)}
       </ScrollView>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 10, marginHorizontal: -4 }}>
         {MONTH_SHORT.map((name, idx) => {
@@ -124,9 +126,9 @@ export function MonthlyReportView({ scope, colors, refreshKey }: { scope: string
             <Pressable onPress={() => setMonth(key)} disabled={!enabled} accessibilityRole="button" accessibilityState={{ selected: on, disabled: !enabled }}
               accessibilityLabel={`${reportMonthLabel(key)}${data ? ', has transactions' : ''}`}
               style={({ pressed }) => ({ minHeight: 52, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', borderWidth: 1,
-                borderColor: on ? palette.emerald : colors.border, backgroundColor: on ? palette.emerald : colors.card, opacity: !enabled ? 0.35 : pressed ? 0.8 : 1 })}>
-              <Text style={{ ...type.chip, color: on ? readableOn(palette.emerald) : colors.text }}>{name}</Text>
-              <View style={{ width: 5, height: 5, borderRadius: 3, marginTop: 4, backgroundColor: data ? (on ? readableOn(palette.emerald) : palette.emerald) : 'transparent' }} />
+                borderColor: on ? palette.purpleFill : colors.border, backgroundColor: on ? palette.purpleFill : colors.card, opacity: !enabled ? 0.35 : pressed ? 0.8 : 1 })}>
+              <Text style={{ ...type.chip, color: on ? palette.onNavy : colors.text }}>{name}</Text>
+              <View style={{ width: 5, height: 5, borderRadius: 3, marginTop: 4, backgroundColor: data ? (on ? palette.onNavy : palette.purpleFill) : 'transparent' }} />
             </Pressable>
           </View>;
         })}
@@ -147,26 +149,26 @@ export function MonthlyReportView({ scope, colors, refreshKey }: { scope: string
         : <View>
           <Card colors={colors} style={{ padding: 16 }}>
             <Text style={{ ...type.captionStrong, color: colors.muted }}>{report.meta.monthLabel}</Text>
-            <Text style={{ ...type.amountLg, color: report.summary.netPaise < 0 ? palette.expenseText : colors.text, marginTop: 2 }}>{report.summary.netPaise > 0 ? '+' : ''}{money(report.summary.netPaise)}</Text>
+            <AmountText colors={colors} paise={report.summary.netPaise} style={{ fontSize: 30, marginTop: 2 }} />
             <Text style={{ ...type.caption, color: colors.muted }}>Net cash flow · {report.meta.transactionCount} transactions{report.summary.refundPaise ? ` · includes ${money(report.summary.refundPaise)} refunds` : ''}</Text>
             <View style={{ flexDirection: 'row', marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.border }}>
               <View style={{ flex: 1 }}>
                 <Text style={{ ...type.caption, color: colors.muted }}>Income · {report.summary.incomeCount}</Text>
-                <Text style={{ ...type.amountMd, color: palette.accentText }} numberOfLines={1} adjustsFontSizeToFit>{money(report.summary.incomePaise)}</Text>
+                <AmountText colors={colors} paise={report.summary.incomePaise} style={{ fontSize: 20 }} />
               </View>
               <View style={{ flex: 1, alignItems: 'flex-end' }}>
                 <Text style={{ ...type.caption, color: colors.muted }}>Expenses · {report.summary.expenseCount}</Text>
-                <Text style={{ ...type.amountMd, color: palette.expenseText }} numberOfLines={1} adjustsFontSizeToFit>{money(report.summary.expensePaise)}</Text>
+                <AmountText colors={colors} paise={-report.summary.expensePaise} style={{ fontSize: 20 }} />
               </View>
             </View>
           </Card>
           {report.notes.map((n) => <Text key={n} style={{ ...type.caption, color: colors.muted, marginTop: 6 }}>{n}</Text>)}
 
           {report.expenseCategories.length ? <>
-            <SectionLabel colors={colors} style={{ marginTop: 16 }}>Where it went</SectionLabel>
+            <SectionLabel colors={colors}>Where it went</SectionLabel>
             <Card colors={colors} style={{ paddingVertical: 8 }}>{report.expenseCategories.map((c) => <View key={c.category} style={{ flexDirection: 'row', alignItems: 'center', minHeight: 36, paddingVertical: 4 }}>
               <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: c.color, marginRight: 10 }} />
-              <Text style={{ ...type.body, flex: 1, color: colors.text }} numberOfLines={1}>{c.category}</Text>
+              <Text style={{ ...type.body, flex: 1, color: colors.text }} numberOfLines={1}>{categoryLabel(c.category)}</Text>
               <Text style={{ ...type.caption, color: colors.muted, marginRight: 10, fontVariant: ['tabular-nums'] }}>{pct(c.percentTenths)}</Text>
               <Text style={{ ...type.amountSm, color: colors.text }}>{money(c.totalPaise)}</Text>
             </View>)}</Card>
@@ -181,11 +183,11 @@ export function MonthlyReportView({ scope, colors, refreshKey }: { scope: string
           <Text style={{ ...type.caption, color: colors.muted, marginTop: 4 }}>{chosenTypes.length ? `Includes all ${report.transactions.length} transactions of ${report.meta.monthLabel}.` : 'Choose PDF, CSV or both to download.'}</Text>
 
           <View style={{ marginTop: 16 }}>
-            <Button title="Download statement" onPress={() => void runChosen()} busy={busy !== null} disabled={busy !== null || chosenTypes.length === 0} />
+            <Button purple title="Download statement" onPress={() => void runChosen()} busy={busy !== null} disabled={busy !== null || chosenTypes.length === 0} />
           </View>
         </View>}
-      {feedback ? <Text style={{ color: feedback.kind === 'error' ? palette.expenseText : palette.accentText, marginTop: 10 }} accessibilityLiveRegion="polite">{feedback.text}</Text> : null}
-      {lastFile && expoReportExportPort.saveToDevice ? <Button title={saving ? 'Saving…' : `Save ${lastFile.fileName.endsWith('.pdf') ? 'PDF' : 'CSV'} to device`} kind="ghost" onPress={() => void saveCopy()} busy={saving} disabled={saving} /> : null}
+      {feedback ? <Text style={{ color: feedback.kind === 'error' ? palette.expenseText : palette.report, marginTop: 10 }} accessibilityLiveRegion="polite">{feedback.text}</Text> : null}
+      {lastFile && expoReportExportPort.saveToDevice ? <Button purple title={saving ? 'Saving…' : `Save ${lastFile.fileName.endsWith('.pdf') ? 'PDF' : 'CSV'} to device`} kind="ghost" onPress={() => void saveCopy()} busy={saving} disabled={saving} /> : null}
     </View> : null}
   </View>;
 }
@@ -199,8 +201,8 @@ function RadioRow({ title, subtitle, selected, onPress, last, square, colors }: 
       <Text style={{ ...type.body, color: colors.text, fontWeight: '600' }}>{title}</Text>
       {subtitle ? <Text style={{ ...type.caption, color: colors.muted, marginTop: 2 }}>{subtitle}</Text> : null}
     </View>
-    <View style={{ width: 24, height: 24, borderRadius: shape, borderWidth: selected ? 0 : 2, borderColor: colors.muted, backgroundColor: selected ? palette.emerald : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
-      {selected ? <Check size={15} color={readableOn(palette.emerald)} strokeWidth={3} /> : null}
+    <View style={{ width: 24, height: 24, borderRadius: shape, borderWidth: selected ? 0 : 2, borderColor: colors.muted, backgroundColor: selected ? palette.purpleFill : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
+      {selected ? <Check size={15} color={palette.onNavy} strokeWidth={3} /> : null}
     </View>
   </Pressable>;
 }

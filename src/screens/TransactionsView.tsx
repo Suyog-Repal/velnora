@@ -39,11 +39,11 @@ export function filterTransactions(items: TransactionEntity[], f: { type: 'all' 
 }
 
 
-export function TransactionsView({ transactions, scope = null, categories, colors, loading, online, onOpen, onAdd, onRetrySync, initialCategory, initialType = 'all', dateRequest = 0, searchRequest, onHeaderState }: {
+export function TransactionsView({ transactions, scope = null, categories, colors, loading, online, onOpen, onAdd, onRetrySync, initialCategory, initialRange, initialType = 'all', dateRequest = 0, searchRequest, onHeaderState }: {
   transactions: TransactionEntity[];
   /** Signed-in user id, or null for guest data; scopes the calendar's day marks. */
   scope?: string | null; categories: CategoryView[]; colors: Colors; loading: boolean; online: boolean;
-  onOpen: (tx: TransactionEntity) => void; onAdd: () => void; initialCategory?: string | null;
+  onOpen: (tx: TransactionEntity) => void; onAdd: () => void; initialCategory?: string | null; initialRange?: { from: string; to: string } | null;
   /** Home income / expense cards open the list already filtered to that type. */
   initialType?: 'all' | 'income' | 'expense';
   onRetrySync?: (tx: TransactionEntity) => void;
@@ -58,7 +58,7 @@ export function TransactionsView({ transactions, scope = null, categories, color
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   // Applied date range (inclusive, local calendar dates) and the draft being edited in the sheet.
-  const [range, setRange] = useState<{ from: string; to: string } | null>(null);
+  const [range, setRange] = useState<{ from: string; to: string } | null>(initialRange ?? null);
   const [showDates, setShowDates] = useState(false);
   const [draft, setDraft] = useState<DateSelection>(EMPTY_SELECTION);
   const openDates = useCallback(() => { setDraft({ from: range?.from ?? null, to: range?.to ?? null }); setShowDates(true); }, [range]);

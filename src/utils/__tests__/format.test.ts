@@ -1,3 +1,6 @@
+import { budgetBarPercent, flowProportions, showChartTick, summarizeBudgets, toggleCategory } from '../../ui/dashboardModel.ts';
+import { progressFor, NEAR_LIMIT_PERCENT, type Budget } from '../../services/budgetService.ts';
+import { summarize } from '../../services/cashFlowService.ts';
 import { isNonSpending } from '../../services/ledgerRules.ts';
 import { recordDateLabel } from '../../ui/recordDate.ts';
 import { resolveBankLogo } from '../../ui/bankLogoModel.ts';
@@ -259,6 +262,45 @@ test('split result describes amounts from the existing evaluation', () => {
   assert.deepEqual(splitResultLines(SELF, shares.slice(0, 2), String, money), [{ label: 'Asha owes you ₹10', received: true }]);
   assert.deepEqual(splitResultLines('Asha', shares, String, money), [{ label: 'You owe Asha ₹10', received: false }]);
   assert.deepEqual(splitResultLines(SELF, shares, String, money), [{ label: '3 people owe you ₹30', received: true }]);
+});
+
+test('Home keeps refund-inclusive net and charts the existing income and spending split', () => {
+  const model = summarize(100000, 75000, 0, 5000, 8000);
+  assert.equal(model.netPaise, 30000);
+  assert.deepEqual(flowProportions(model.monthIncomePaise, model.monthExpensePaise), { income: 4 / 7, spent: 3 / 7 });
+  assert.deepEqual(flowProportions(0, 250), { income: 0, spent: 1 });
+  assert.equal(flowProportions(0, 0), null);
+  assert.deepEqual(amountDisplay(-model.monthExpensePaise), { text: '−₹750', tone: 'neutral' });
+  assert.deepEqual(amountDisplay(model.netPaise), { text: '+₹300', tone: 'success' });
+  assert.deepEqual(amountDisplay(0), { text: '₹0', tone: 'neutral' });
+});
+
+test('chart labels keep selection clear and donut selection toggles or switches', () => {
+  assert.equal(showChartTick(9, 10, true), false);
+  assert.equal(showChartTick(10, 10, false), true);
+  assert.equal(showChartTick(8, 10, true), true);
+  assert.equal(showChartTick(8, 10, true, 2.5), false);
+  assert.equal(showChartTick(9, -1, true), true);
+  assert.equal(toggleCategory(null, 'Food'), 'Food');
+  assert.equal(toggleCategory('Food', 'Food'), null);
+  assert.equal(toggleCategory('Food', 'Fuel'), 'Fuel');
+});
+
+test('budget summary preserves the existing threshold, avoids duplicate spending and guards zero', () => {
+  const budget = (category: string, limit: number) => ({ category, amount_paise: limit } as Budget);
+  const food = budget('Food', 10000);
+  const fuel = budget('Fuel', 20000);
+  assert.equal(NEAR_LIMIT_PERCENT, 80);
+  assert.equal(progressFor(food, 7999).state, 'within');
+  assert.equal(progressFor(food, 8000).state, 'near');
+  assert.equal(progressFor(food, 10000).state, 'near');
+  assert.equal(progressFor(food, 10001).state, 'exceeded');
+  assert.equal(budgetBarPercent(100, 0), 0);
+  assert.equal(summarizeBudgets([], 10000), null);
+  assert.deepEqual(summarizeBudgets([progressFor(food, 11000), progressFor(fuel, 1000)], 15000),
+    { used: 12000, limit: 30000, count: 2, state: 'exceeded', stateCount: 1, outside: 3000 });
+  assert.deepEqual(summarizeBudgets([progressFor(food, 8000), progressFor(budget('FOOD', 12000), 8000)], 8000),
+    { used: 8000, limit: 22000, count: 2, state: 'near', stateCount: 1, outside: 0 });
 });
 
 console.log(`\n${passed} format tests passed`);

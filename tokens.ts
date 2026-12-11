@@ -36,6 +36,8 @@ export const palette = {
   info: '#2F6FB5',
   report: purpleFill,
   purpleFill,
+  investmentText: '#3B4FC4',
+  purpleHeroStart: '#42247F',
   amber: '#A86B12',
   // Text/icons drawn on the navy hero surfaces (balance card, profile header, splash).
   onNavy: '#FFFFFF',
@@ -106,6 +108,7 @@ export function applyScheme(dark: boolean): void {
     palette.heroEnd = dark ? '#0B241C' : palette.emeraldDeep;
   }
   palette.info = dark ? '#63B7F5' : '#2F6FB5';
+  palette.investmentText = dark ? '#AEBBFF' : '#3B4FC4';
   palette.report = dark ? '#B58AFF' : purpleFill;
   palette.amber = dark ? '#E8B95F' : '#A86B12';
   // Text colours must read on every surface of the scheme, so they are checked against the least contrasting one

@@ -87,7 +87,10 @@ export interface AccountsTotal {
  * one Velnora could not verify, is left out and not counted, so the figure never pretends to know more than it does.
  */
 export async function accountsTotal(db: IDatabase, scope: Scope, now = new Date()): Promise<AccountsTotal> {
-  const list = await listAccounts(db, scope, now);
+  return summarizeAccounts(await listAccounts(db, scope, now));
+}
+
+export function summarizeAccounts(list: AccountView[]): AccountsTotal {
   let totalPaise = 0; let counted = 0; let estimated = false;
   for (const a of list) {
     if (!a.balance || !a.balance.reliable) continue;

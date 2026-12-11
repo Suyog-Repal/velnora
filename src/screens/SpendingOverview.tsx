@@ -1,7 +1,10 @@
+import { AmountText } from '../ui/display';
+import { amountDisplay } from '../ui/displayModel';
+import { showChartTick } from '../ui/dashboardModel';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { ChevronLeft, ChevronRight } from '../../icons';
-import { palette, radius } from '../../theme';
+import { palette, radius, tint } from '../../theme';
 import { type } from '../../typography';
 import { formatMinor } from '../ui/currency';
 import { currentMonth } from '../services/budgetService';
@@ -11,12 +14,12 @@ import {
   type SeriesBucket, type SeriesView, type TxnPoint,
 } from '../services/cashFlowSeries';
 import type { Colors } from '../ui/common';
-import { readableOn } from '../ui/common';
+import { Segmented } from '../ui/common';
 
 /** Day-wise / week-wise / month-wise income-vs-expense chart, drawn with plain Views (no chart dependency). */
 
 const PLOT_HEIGHT = 150;
-const VIEWS: { id: SeriesView; label: string }[] = [{ id: 'daily', label: 'Daily' }, { id: 'weekly', label: 'Weekly' }, { id: 'monthly', label: 'Monthly' }];
+const VIEWS = [['daily', 'Daily'], ['weekly', 'Weekly'], ['monthly', 'Monthly']] as const;
 
 /** Axis labels only: compact, symbol-free (the currency is shown on every full amount). */
 function compact(paise: number): string {
@@ -74,13 +77,9 @@ export const SpendingOverview = memo(function SpendingOverview({ scope, refreshK
   const current = buckets.find((b) => b.key === selected) ?? null;
   const net = monthTotals.netPaise;
   const canNext = month < nowMonth;
-  const signed = (p: number) => `${p > 0 ? '+' : ''}${formatMinor(p)}`;
-  const toneOf = (p: number) => (p > 0 ? palette.accentText : p < 0 ? palette.expenseText : colors.text);
-  const flow = monthTotals.incomePaise + monthTotals.expensePaise;
-  const incomeShare = flow > 0 ? monthTotals.incomePaise / flow : 0.5;
   const round = (enabled: boolean) => ({ pressed }: { pressed: boolean }) => ({
-    width: 36, height: 36, borderRadius: 18, alignItems: 'center' as const, justifyContent: 'center' as const, borderWidth: 1, borderColor: colors.border,
-    backgroundColor: pressed && enabled ? colors.canvas : colors.card, opacity: enabled ? 1 : 0.35,
+    width: 34, height: 34, borderRadius: 17, alignItems: 'center' as const, justifyContent: 'center' as const, borderWidth: 1, borderColor: colors.border,
+    backgroundColor: pressed && enabled ? colors.canvas : colors.card, opacity: enabled ? 1 : 0.4,
   });
 
   return <View style={{ backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: radius.lg, padding: 16 }}>
@@ -88,7 +87,7 @@ export const SpendingOverview = memo(function SpendingOverview({ scope, refreshK
     <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={{ ...type.captionStrong, color: colors.muted }} accessibilityRole="header">{monthLabel(month)}</Text>
-        <Text style={{ ...type.amountLg, color: toneOf(net), marginTop: 2 }} accessibilityLabel={`Net cash flow ${signed(net)}`} numberOfLines={1} adjustsFontSizeToFit>{signed(net)}</Text>
+        <AmountText colors={colors} paise={net} style={{ fontSize: 28 }} />
         <Text style={{ ...type.caption, color: colors.muted }}>Net cash flow</Text>
       </View>
       <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -101,28 +100,7 @@ export const SpendingOverview = memo(function SpendingOverview({ scope, refreshK
       </View>
     </View>
 
-    {/* Income against expenses: the two totals and one bar showing how they compare. */}
-    <View style={{ flexDirection: 'row', marginTop: 14 }}>
-      <Total label="Income" value={formatMinor(monthTotals.incomePaise)} dot={palette.emerald} colors={colors} />
-      <Total label="Expenses" value={formatMinor(monthTotals.expensePaise)} dot={palette.danger} colors={colors} alignEnd />
-    </View>
-    <View style={{ flexDirection: 'row', height: 6, borderRadius: 3, overflow: 'hidden', marginTop: 8, backgroundColor: colors.border }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      {flow > 0 ? <>
-        <View style={{ flex: incomeShare, backgroundColor: palette.emerald }} />
-        <View style={{ width: 2 }} />
-        <View style={{ flex: 1 - incomeShare, backgroundColor: palette.danger }} />
-      </> : null}
-    </View>
-
-    <View accessibilityRole="tablist" style={{ flexDirection: 'row', backgroundColor: colors.canvas, borderRadius: radius.pill, padding: 3, marginTop: 16, borderWidth: 1, borderColor: colors.border }}>
-      {VIEWS.map((v) => {
-        const on = view === v.id;
-        return <Pressable key={v.id} onPress={() => setView(v.id)} accessibilityRole="tab" accessibilityState={{ selected: on }}
-          style={{ flex: 1, minHeight: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 17, backgroundColor: on ? palette.emerald : 'transparent' }}>
-          <Text style={{ ...type.chip, color: on ? readableOn(palette.emerald) : colors.muted }}>{v.label}</Text>
-        </Pressable>;
-      })}
-    </View>
+    <View style={{ marginTop: 12 }}><Segmented purple colors={colors} options={VIEWS} value={view} onChange={setView} /></View>
 
     {points === null && !failed ? <Text style={{ ...type.caption, color: colors.muted, textAlign: 'center', marginVertical: 40 }}>Loading…</Text>
       : failed ? <Text style={{ ...type.body, color: colors.muted, textAlign: 'center', marginVertical: 40 }}>Couldn't load your cash flow. Pull to refresh or reopen the app.</Text>
@@ -135,36 +113,26 @@ export const SpendingOverview = memo(function SpendingOverview({ scope, refreshK
         <Chart buckets={buckets} view={view} selected={selected} onSelect={setSelected} colors={colors} />
         {/* The tapped day, week or month in one line. Its payments are in Recent transactions below. */}
         {current ? <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 12, paddingVertical: 10, paddingHorizontal: 12, borderRadius: radius.md, backgroundColor: colors.canvas, borderWidth: 1, borderColor: colors.border }} accessibilityLiveRegion="polite"
-          accessible accessibilityLabel={`${current.detail}. Income ${formatMinor(current.incomePaise)}. Expenses ${formatMinor(current.expensePaise)}. Net ${signed(current.netPaise)}.`}>
+          accessible accessibilityLabel={`${current.detail}. Income ${formatMinor(current.incomePaise)}. Expenses ${formatMinor(current.expensePaise)}. Net ${amountDisplay(current.netPaise).text}.`}>
           <Text style={{ ...type.captionStrong, color: colors.text, flex: 1.3 }} numberOfLines={2}>{view === 'daily' ? current.detail.replace(/ \d{4}$/, '') : current.detail}</Text>
-          <Detail label="In" value={formatMinor(current.incomePaise)} color={palette.accentText} colors={colors} />
-          <Detail label="Out" value={formatMinor(current.expensePaise)} color={palette.expenseText} colors={colors} />
-          <Detail label="Net" value={signed(current.netPaise)} color={toneOf(current.netPaise)} colors={colors} />
+          <Detail label="In" paise={current.incomePaise} colors={colors} />
+          <Detail label="Out" paise={-current.expensePaise} colors={colors} />
+          <Detail label="Net" paise={current.netPaise} colors={colors} />
         </View> : null}
       </>}
   </View>;
 });
 
-function Total({ label, value, dot, colors, alignEnd }: { label: string; value: string; dot: string; colors: Colors; alignEnd?: boolean }) {
-  return <View style={{ flex: 1, alignItems: alignEnd ? 'flex-end' : 'flex-start' }}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-      <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: dot }} />
-      <Text style={{ ...type.caption, color: colors.muted }}>{label}</Text>
-    </View>
-    <Text style={{ ...type.amountMd, color: colors.text, marginTop: 2 }} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
-  </View>;
-}
-
-function Detail({ label, value, color, colors }: { label: string; value: string; color: string; colors: Colors }) {
+function Detail({ label, paise, colors }: { label: string; paise: number; colors: Colors }) {
   return <View style={{ flex: 1, alignItems: 'flex-end' }}>
-    <Text style={{ ...type.caption, color: colors.muted }}>{label}</Text>
-    <Text style={{ ...type.captionStrong, color, fontVariant: ['tabular-nums'] }} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+    <Text style={{ color: colors.muted, fontSize: 11 }}>{label}</Text>
+    <AmountText colors={colors} paise={paise} style={{ fontSize: 14 }} />
   </View>;
 }
 
 function Legend({ colors }: { colors: Colors }) {
   return <View style={{ flexDirection: 'row', gap: 16, marginTop: 14, marginBottom: 6 }}>
-    {[['Income', palette.emerald], ['Expenses', palette.danger]].map(([l, c]) => <View key={l} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+    {[['Income', palette.income], ['Spent', palette.report]].map(([l, c]) => <View key={l} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
       <View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: c }} /><Text style={{ ...type.caption, color: colors.muted }}>{l}</Text>
     </View>)}
   </View>;
@@ -183,11 +151,12 @@ function Chart({ buckets, view, selected, onSelect, colors }: { buckets: SeriesB
   const barW = view === 'daily' ? Math.max(2, (colW - 1.5 - gap) / 2) : Math.max(4, Math.min(18, Math.floor((colW - 4 - gap) / 2)));
   const h = (v: number) => (v > 0 ? Math.max(3, Math.round((v / scale.max) * PLOT_HEIGHT)) : 0);
   // Daily labels: day 1 and every 5th day, so they never collide.
+  const selectedIndex = buckets.findIndex((bucket) => bucket.key === selected);
   const showLabel = (i: number) => view !== 'daily' || i === 0 || (i + 1) % 5 === 0;
 
-  return <View style={{ flexDirection: 'row' }}>
+  return <View accessibilityLabel={`${view} income and spending${selectedIndex >= 0 ? ', ' + buckets[selectedIndex].detail + ' selected' : ''}`} style={{ flexDirection: 'row' }}>
     <View style={{ width: AXIS_W, height: PLOT_HEIGHT, marginTop: 6 }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      {scale.ticks.map((t) => <Text key={t} style={{ ...type.caption, color: colors.muted, position: 'absolute', right: 6, bottom: (t / scale.max) * PLOT_HEIGHT - 8, fontVariant: ['tabular-nums'] }}>{compact(t)}</Text>)}
+      {scale.ticks.map((t) => <Text key={t} style={{ fontSize: 10, color: colors.muted, position: 'absolute', right: 6, bottom: (t / scale.max) * PLOT_HEIGHT - 8, fontVariant: ['tabular-nums'] }}>{compact(t)}</Text>)}
     </View>
     <View style={{ flex: 1 }} onLayout={(e) => setWidth(Math.floor(e.nativeEvent.layout.width))}>
       <View style={{ height: PLOT_HEIGHT, marginTop: 6 }}>
@@ -198,16 +167,18 @@ function Chart({ buckets, view, selected, onSelect, colors }: { buckets: SeriesB
             const dim = selected !== null && !on;
             return <Pressable key={b.key} onPress={() => onSelect(b.key)} accessibilityRole="button" accessibilityState={{ selected: on }} hitSlop={{ top: 8, bottom: 24 }}
               accessibilityLabel={`${b.detail}. Income ${formatMinor(b.incomePaise)}. Expenses ${formatMinor(b.expensePaise)}.`}
-              style={{ width: colW, height: PLOT_HEIGHT, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center', gap, backgroundColor: on ? `${palette.emerald}1F` : 'transparent', borderRadius: 4 }}>
-              <View style={{ width: barW, height: h(b.incomePaise), backgroundColor: palette.emerald, opacity: dim ? 0.55 : 1, borderTopLeftRadius: 2, borderTopRightRadius: 2 }} />
-              <View style={{ width: barW, height: h(b.expensePaise), backgroundColor: palette.danger, opacity: dim ? 0.55 : 1, borderTopLeftRadius: 2, borderTopRightRadius: 2 }} />
+              style={{ width: colW, height: PLOT_HEIGHT, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center', gap, backgroundColor: on ? tint(palette.report, 0.14) : 'transparent', borderRadius: 4 }}>
+              <View style={{ width: barW, height: h(b.incomePaise), backgroundColor: palette.income, opacity: dim ? 0.55 : 1, borderTopLeftRadius: 2, borderTopRightRadius: 2 }} />
+              <View style={{ width: barW, height: h(b.expensePaise), backgroundColor: palette.report, opacity: dim ? 0.55 : 1, borderTopLeftRadius: 2, borderTopRightRadius: 2 }} />
             </Pressable>;
           })}
         </View> : null}
       </View>
       <View style={{ flexDirection: 'row', marginTop: 4, height: 18 }}>
         {colW > 0 ? buckets.map((b, i) => <View key={b.key} style={{ width: colW, alignItems: 'center', overflow: 'visible' }}>
-          {showLabel(i) || b.key === selected ? <Text numberOfLines={1} style={{ ...type.caption, width: 44, textAlign: 'center', color: b.key === selected ? colors.text : colors.muted, fontWeight: b.key === selected ? '700' : '400', fontVariant: ['tabular-nums'] }}>{b.label}</Text> : null}
+          {showChartTick(i, selectedIndex, showLabel(i), Math.max(1.5, 25 / colW)) && <Text numberOfLines={1}
+            style={{ fontSize: 10, minWidth: b.key === selected ? 24 : 16, textAlign: 'center', borderRadius: 9, overflow: 'hidden', paddingHorizontal: 3,
+              backgroundColor: b.key === selected ? palette.purpleFill : undefined, color: b.key === selected ? palette.onNavy : colors.muted }}>{b.label}</Text>}
         </View>) : null}
       </View>
     </View>

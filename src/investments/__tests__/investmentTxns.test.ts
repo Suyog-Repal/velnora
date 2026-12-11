@@ -15,7 +15,7 @@ import { TransactionRepository } from '../../db/repositories/transactionReposito
 import type { Direction, IDatabase, TransactionEntity, TransactionKind } from '../../db/types.ts';
 import { createAccount, listAccounts, mergeAccounts } from '../../services/accountService.ts';
 import { categoryBreakdown } from '../../services/analyticsService.ts';
-import { spentPaise } from '../../services/budgetService.ts';
+import { getBudgetDashboard, getBudgetProgress, saveBudget, spentPaise } from '../../services/budgetService.ts';
 import { getCashFlowSummary, getLedgerHealth } from '../../services/cashFlowService.ts';
 import { loadPoints } from '../../services/cashFlowSeries.ts';
 import { loadDayBuckets } from '../../services/calendarMarks.ts';
@@ -432,6 +432,32 @@ await test('presentation migration dry run, balance invariance and idempotency',
   assert.equal(await db.getFirstAsync('SELECT id FROM v_transaction_presentation WHERE id = ?', canonical), null);
   await unmarkCardBillPayment(db, scope, card.id);
   assert.equal(await db.getFirstAsync('SELECT id FROM v_transaction_presentation WHERE id = ?', card.id), null);
+});
+
+await test('dashboard redesign preserves all Home, Analytics and individual budget amounts', async () => {
+  const { db, scope, bank, plan } = await setup();
+  await bank('income', 130000, 2);
+  await bank('income', 5000, 3, { txn_kind: 'refund' });
+  await bank('expense', 60000, 3, { category: 'Food & Dining' });
+  await bank('expense', 40000, 4, { category: 'Groceries' });
+  const investment = await bank('expense', 8000, 5);
+  await recordFromLedger(db, scope, investment.id, { planId: plan.id });
+  await saveBudget(db, scope, { category: 'Food & Dining', amountPaise: 100000 });
+  await saveBudget(db, scope, { category: 'Groceries', amountPaise: 50000 });
+  const home = await getCashFlowSummary(db, scope, NOW);
+  const analytics = await categoryBreakdown(db, scope, MONTH_RANGE);
+  const previous = await getBudgetProgress(db, scope, MONTH);
+  const dashboard = await getBudgetDashboard(db, scope, MONTH);
+  assert.deepEqual(dashboard.rows, previous);
+  assert.equal(dashboard.totalSpent, analytics.totalPaise);
+  const figures = {
+    home: [home.monthIncomePaise, home.monthExpensePaise, home.monthInvestedPaise, home.netPaise],
+    analytics: analytics.totalPaise, categories: analytics.slices.map((row) => [row.category, row.totalPaise, row.percentTenths]),
+    budgets: dashboard.rows.map((row) => [row.budget.category, row.spentPaise]).sort(),
+  };
+  assert.deepEqual(figures, { home: [130000, 100000, 8000, 35000], analytics: 100000,
+    categories: [['Food & Dining', 60000, 600], ['Groceries', 40000, 400]], budgets: [['Food & Dining', 60000], ['Groceries', 40000]] });
+  console.log('Dashboard parity fixture (paise, percentage tenths):', JSON.stringify(figures));
 });
 
 console.log(`\n${passed} investment transaction tests passed`);

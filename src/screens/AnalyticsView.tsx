@@ -1,12 +1,15 @@
-import { AmountText } from '../ui/display';
+import { formatMinor as formatInvestment } from '../ui/currency';
+import { CalendarDays, TrendingUp } from 'lucide-react-native';
+import { categoryLabel } from '../utils/format';
+import { AmountText, StatusChip } from '../ui/display';
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SkeletonDashboard } from '../ui/motion';
 import { palette } from '../../theme';
 import { type } from '../../typography';
-import { Button, Card, EmptyBlock, Segmented, formatPaise, type Colors } from '../ui/common';
+import { Button, Card, CategoryIcon, EmptyBlock, Segmented, type Colors } from '../ui/common';
 import { DateRangeFields } from '../ui/CalendarDatePicker';
-import { formatRange, rangeToIsoInterval, validateRange } from '../services/dateUtils';
+import { formatRange, localYmd, rangeToIsoInterval, validateRange } from '../services/dateUtils';
 import { CategoryPieChart, pct } from './PieChart';
 import { categoryBreakdown, previousMonth, type CategoryBreakdown } from '../services/analyticsService';
 import { listCategories } from '../services/categoryService';
@@ -15,11 +18,11 @@ import { currentMonth, monthRange } from '../services/budgetService';
 import { getServiceDb } from '../services/transactionService';
 import { MonthlyReportView } from './MonthlyReportView';
 
-export function AnalyticsView({ scope, colors, refreshKey, onDrill, initialSection = 'spending' }: { scope: string | null; colors: Colors; refreshKey: number; onDrill: (category: string) => void;
+export function AnalyticsView({ scope, colors, refreshKey, onDrill, initialSection = 'spending', initialPeriod = 'this' }: { scope: string | null; colors: Colors; refreshKey: number; onDrill: (category: string, range: { from: string; to: string }) => void; initialPeriod?: 'this' | 'prev';
   /** Home "Monthly Report" shortcut opens the existing report section directly. */
   initialSection?: 'spending' | 'report' }) {
   const [section, setSection] = useState<'spending' | 'report'>(initialSection);
-  const [period, setPeriod] = useState<'this' | 'prev' | 'custom'>('this');
+  const [period, setPeriod] = useState<'this' | 'prev' | 'custom'>(initialPeriod);
   const [from, setFrom] = useState<string | null>(null); const [to, setTo] = useState<string | null>(null);
   const [customRange, setCustomRange] = useState<{ start: string; end: string; label: string } | null>(null);
   const [error, setError] = useState('');
@@ -64,48 +67,59 @@ export function AnalyticsView({ scope, colors, refreshKey, onDrill, initialSecti
     if (!interval) { setError('Select valid dates.'); return; }
     setError(''); setCustomRange({ ...interval, label: formatRange(from, to) });
   };
-  const slice = data?.slices.find((s) => s.category === selected);
   const periodLabel = period === 'this' ? monthLabel(currentMonth()) : period === 'prev' ? monthLabel(previousMonth(currentMonth())) : customRange?.label ?? 'Custom range';
   // Descriptive facts straight from the breakdown (slices are sorted by amount, so the first is the largest).
   const top = useMemo(() => (data && !data.isEmpty ? data.slices[0] : null), [data]);
 
-  const switcher = <View style={{ marginBottom: 14 }}><Segmented colors={colors} value={section} onChange={setSection} options={[['spending', 'Spending'], ['report', 'Monthly report']] as const} /></View>;
+  const switcher = <View style={{ marginBottom: 14 }}><Segmented purple colors={colors} value={section} onChange={setSection} options={[['spending', 'Spending'], ['report', 'Monthly report']] as const} /></View>;
   if (section === 'report') return <View>{switcher}<MonthlyReportView scope={scope} colors={colors} refreshKey={refreshKey} /></View>;
 
   return <View>
     {switcher}
-    <Segmented colors={colors} value={period} onChange={setPeriod} options={[['this', 'This month'], ['prev', 'Last month'], ['custom', 'Custom']] as const} />
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+      {([['this', 'This month'], ['prev', 'Last month'], ['custom', 'Custom']] as const).map(([id, label]) => <Pressable key={id}
+        accessibilityRole="button" accessibilityState={{ selected: period === id }} onPress={() => setPeriod(id)}
+        style={{ minHeight: 44, borderRadius: 99, paddingHorizontal: 10, flexDirection: 'row', gap: 5, alignItems: 'center', borderWidth: StyleSheet.hairlineWidth,
+          borderColor: period === id ? palette.purpleFill : colors.border, backgroundColor: period === id ? palette.purpleFill : colors.card }}>
+        {id === 'custom' && <CalendarDays size={14} color={period === id ? palette.onNavy : palette.report} />}
+        <Text style={{ color: period === id ? palette.onNavy : colors.text, fontSize: 13, fontWeight: '500' }}>{label}</Text>
+      </Pressable>)}
+    </View>
     {period === 'custom' ? <Card colors={colors} style={{ marginTop: 14 }}>
       <Text style={{ ...type.cardTitle, color: colors.text, marginBottom: 12 }}>Custom date range</Text>
-      <DateRangeFields from={from} to={to} colors={colors} onChange={(f, t) => { setFrom(f); setTo(t); setError(''); }} />
+      <DateRangeFields purple from={from} to={to} colors={colors} onChange={(f, t) => { setFrom(f); setTo(t); setError(''); }} />
       {error ? <Text style={{ ...type.caption, color: palette.expenseText, marginTop: 6 }} accessibilityLiveRegion="polite">{error}</Text> : null}
-      <Button title="Apply" onPress={applyCustom} disabled={!from || !to || (from > to)} />
+      <Button purple title="Apply" onPress={applyCustom} disabled={!from || !to || (from > to)} />
     </Card> : null}
 
-    {invested !== null && <Card colors={colors} style={{ marginTop: 12, flexDirection: 'row', justifyContent: 'space-between' }}>
-      <Text style={{ color: colors.muted }}>Invested</Text><AmountText paise={invested} colors={colors} sign="plain" />
-    </Card>}
     {loading && !data ? <SkeletonDashboard cardColor={colors.card} borderColor={colors.border} />
-      : loadError ? <View style={{ marginTop: 14 }}><EmptyBlock title="Couldn't load analytics" text={loadError} colors={colors} /><Button title="Try again" kind="ghost" onPress={() => void load()} /></View>
-      : !data || data.isEmpty
-        ? <View style={{ marginTop: 14 }}><EmptyBlock title={period === 'custom' && !customRange ? 'Pick a date range' : `No spending in ${periodLabel}`} text={period === 'custom' && !customRange ? 'Choose start and end dates to see where your money went.' : 'Add expenses and they will be grouped by category here.'} colors={colors} /></View>
-        : <View>
-          <Card colors={colors} style={{ marginTop: 14 }}>
-            <Text style={{ ...type.captionStrong, color: colors.muted }}>{periodLabel.toUpperCase()}</Text>
-            <Text style={{ ...type.amountLg, color: palette.expenseText, marginTop: 6 }} numberOfLines={1} adjustsFontSizeToFit accessibilityLabel={`Total spent ${formatPaise(data.totalPaise)}`}>{formatPaise(data.totalPaise)}</Text>
-            <Text style={{ ...type.caption, color: colors.muted, marginTop: 2 }}>Total spent · {data.slices.length} categor{data.slices.length === 1 ? 'y' : 'ies'}</Text>
-            {top ? <View style={{ marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: colors.border }}>
-              <Text style={{ ...type.caption, color: colors.muted }}>Largest category</Text>
-              <Text style={{ ...type.bodyStrong, color: colors.text, marginTop: 2 }} numberOfLines={1}>{top.category} · {formatPaise(top.totalPaise)} ({pct(top.percentTenths)})</Text>
-            </View> : null}
-          </Card>
-          <Text style={{ ...type.section, color: colors.text, marginTop: 22, marginBottom: 10 }}>Spending by category</Text>
-          <CategoryPieChart slices={data.slices} total={data.totalPaise} selected={selected} onSelect={setSelected} colors={colors} icons={icons} />
-          {slice ? <Card colors={colors} style={{ marginTop: 12 }}>
-            <Text style={{ ...type.cardTitle, color: colors.text }} numberOfLines={1}>{slice.category}</Text>
-            <Text style={{ ...type.body, color: colors.muted, marginTop: 2, fontVariant: ['tabular-nums'] }}>{formatPaise(slice.totalPaise)} · {pct(slice.percentTenths)} of spending</Text>
-            <Button title="View transactions" kind="ghost" onPress={() => onDrill(slice.category)} />
-          </Card> : null}
-        </View>}
+      : loadError ? <View style={{ marginTop: 14 }}><EmptyBlock title="Couldn't load analytics" text={loadError} colors={colors} /><Button purple title="Try again" kind="ghost" onPress={() => void load()} /></View>
+      : !data ? <EmptyBlock title="Pick a date range" text="Choose start and end dates to see where your money went." colors={colors} />
+      : <>
+        <Card colors={colors} style={{ marginTop: 14, borderRadius: 20 }}>
+          <Text style={{ fontSize: 13, color: colors.muted }}>{periodLabel}</Text>
+          <AmountText colors={colors} paise={data.totalPaise} sign="plain" style={{ fontSize: 30, marginTop: 3 }} />
+          <Text style={{ ...type.caption, color: colors.muted }}>Total spent · {data.slices.length} {data.slices.length === 1 ? 'category' : 'categories'}</Text>
+          {(invested ?? 0) > 0 && <View style={{ alignSelf: 'flex-start', marginTop: 8 }}><StatusChip tone="investment" colors={colors}
+            icon={<TrendingUp size={14} color={palette.investmentText} />} label={formatInvestment(invested!) + ' invested, not counted'} /></View>}
+          {top && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 12, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }}>
+            <CategoryIcon icon={icons.get(top.category.toLowerCase())} label={categoryLabel(top.category)} color={top.color} size={40} />
+            <View style={{ flex: 1 }}><Text style={{ ...type.caption, color: colors.muted }}>Largest category</Text><Text style={{ color: colors.text, fontSize: 15, fontWeight: '500' }}>{categoryLabel(top.category)}</Text></View>
+            <View style={{ alignItems: 'flex-end' }}><AmountText colors={colors} paise={top.totalPaise} sign="plain" /><Text style={{ ...type.caption, color: colors.muted }}>{pct(top.percentTenths)}</Text></View>
+          </View>}
+        </Card>
+        {data.isEmpty ? <EmptyBlock title={`No spending in ${periodLabel}`} text="Add expenses and they will be grouped by category here." colors={colors} /> : <>
+          <Text style={{ fontSize: 16, fontWeight: '500', color: colors.text, marginTop: 20, marginBottom: 9 }}>Spending by category</Text>
+          <CategoryPieChart slices={data.slices} total={data.totalPaise} selected={selected} onSelect={setSelected} colors={colors} icons={icons} onDrill={(category) => {
+            if (period === 'custom') {
+              if (customRange) onDrill(category, { from: localYmd(new Date(customRange.start)), to: localYmd(new Date(Date.parse(customRange.end) - 1)) });
+            } else {
+              const month = period === 'this' ? currentMonth() : previousMonth(currentMonth());
+              const interval = monthRange(month);
+              onDrill(category, { from: localYmd(new Date(interval.start)), to: localYmd(new Date(Date.parse(interval.end) - 1)) });
+            }
+          }} />
+        </>}
+      </>}
   </View>;
 }

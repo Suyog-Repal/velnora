@@ -17,9 +17,9 @@ export const SectionLabel = memo(function SectionLabel({ children, colors }: { c
 });
 
 export const StatusChip = memo(function StatusChip({ label, tone = 'neutral', icon, colors, onPress, emphasized }: {
-  label: string; tone?: 'neutral' | 'success' | 'warning' | 'accent' | 'danger'; icon?: ReactNode; colors: Colors; onPress?: () => void; emphasized?: boolean;
+  label: string; tone?: 'neutral' | 'success' | 'warning' | 'accent' | 'danger' | 'investment'; icon?: ReactNode; colors: Colors; onPress?: () => void; emphasized?: boolean;
 }) {
-  const color = { neutral: emphasized ? colors.text : colors.muted, success: palette.incomeText, warning: palette.amber, accent: palette.report, danger: palette.expenseText }[tone];
+  const color = { neutral: emphasized ? colors.text : colors.muted, success: palette.incomeText, warning: palette.amber, accent: palette.report, investment: palette.investmentText, danger: palette.expenseText }[tone];
   const chip = <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '100%', backgroundColor: tint(color, 0.14), borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 5 }}>{icon}<Text style={{ color, flexShrink: 1, fontWeight: '500', fontSize: 12 }}>{label}</Text></View>;
   return onPress ? <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={{ minHeight: 44, minWidth: 44, justifyContent: 'center' }}>{chip}</Pressable> : chip;
 });

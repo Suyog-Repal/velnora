@@ -98,18 +98,18 @@ export function DateField({ value, onChange, min, max, colors, title, placeholde
  * Start + End fields sharing the calendar. Picking a start after the current end moves the end to match;
  * the end calendar cannot go before the start. A validation message appears if the range is ever invalid.
  */
-export function DateRangeFields({ from, to, onChange, colors }: { from: Ymd | null; to: Ymd | null; onChange: (from: Ymd | null, to: Ymd | null) => void; colors: Colors }) {
+export function DateRangeFields({ from, to, onChange, colors, purple = false }: { from: Ymd | null; to: Ymd | null; onChange: (from: Ymd | null, to: Ymd | null) => void; colors: Colors; purple?: boolean }) {
   const check = from && to ? validateRange(from, to) : null;
   return <View>
     <View style={{ flexDirection: 'row', gap: 10 }}>
       <View style={{ flex: 1 }}>
-        <Text style={[s.fieldLabel, { color: colors.muted }]}>START</Text>
-        <DateField value={from} colors={colors} title="Start date" placeholder="Select date" accessibilityLabel="Start date"
+        <Text style={[s.fieldLabel, { color: colors.muted }, purple && { fontSize: 13, letterSpacing: 0, fontWeight: '500' }]}>Start</Text>
+        <DateField purple={purple} value={from} colors={colors} title="Start date" placeholder="Select date" accessibilityLabel="Start date"
           onChange={(v) => onChange(v, to && to < v ? v : to)} />
       </View>
       <View style={{ flex: 1 }}>
-        <Text style={[s.fieldLabel, { color: colors.muted }]}>END</Text>
-        <DateField value={to} min={from} colors={colors} title="End date" placeholder="Select date" accessibilityLabel="End date"
+        <Text style={[s.fieldLabel, { color: colors.muted }, purple && { fontSize: 13, letterSpacing: 0, fontWeight: '500' }]}>End</Text>
+        <DateField purple={purple} value={to} min={from} colors={colors} title="End date" placeholder="Select date" accessibilityLabel="End date"
           onChange={(v) => onChange(from, v)} />
       </View>
     </View>

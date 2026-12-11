@@ -1,63 +1,72 @@
+import { memo } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import Svg, { Circle, G, Path } from 'react-native-svg';
-import { CategoryIcon, Card, formatPaise, type Colors } from '../ui/common';
-import { type } from '../../typography';
-import { palette, radius, tint } from '../../theme';
+import Svg, { Circle, Path } from 'react-native-svg';
+import { ChevronRight } from '../../icons';
+import { palette, tint } from '../../theme';
 import type { CategorySlice } from '../services/analyticsService';
+import { CategoryIcon, Card, formatPaise, type Colors } from '../ui/common';
+import { AmountText, PillButton } from '../ui/display';
+import { toggleCategory } from '../ui/dashboardModel';
+import { useAnimateNext } from '../ui/rows';
+import { categoryLabel } from '../utils/format';
 
-const R = 80; const CX = 100; const CY = 100;
-const pt = (angle: number, r: number) => [CX + r * Math.cos(angle), CY + r * Math.sin(angle)];
+const radius = 84;
+const fullTurn = 2 * Math.PI;
+const point = (angle: number) => `${105 + radius * Math.cos(angle)} ${105 + radius * Math.sin(angle)}`;
 
-function arc(start: number, end: number): string {
-  const [x1, y1] = pt(start, R); const [x2, y2] = pt(end, R);
-  const [x3, y3] = pt(end, R * 0.62); const [x4, y4] = pt(start, R * 0.62);
-  const large = end - start > Math.PI ? 1 : 0;
-  return `M${x1},${y1} A${R},${R} 0 ${large} 1 ${x2},${y2} L${x3},${y3} A${R * 0.62},${R * 0.62} 0 ${large} 0 ${x4},${y4} Z`;
-}
+export const pct = (tenths: number) => (tenths / 10).toFixed(1) + '%';
 
-export const pct = (tenths: number) => `${(tenths / 10).toFixed(1)}%`;
-
-/**
- * Donut of expense per category plus a legend. Every legend row shows the category, its share, its amount and a bar
- * scaled to that share, so the chart is not the only carrier of the information. `icons` maps lower-case category name to icon.
- */
-export function CategoryPieChart({ slices, total, selected, onSelect, colors, icons }: { slices: CategorySlice[]; total: number; selected: string | null; onSelect: (c: string | null) => void; colors: Colors; icons?: Map<string, string | null> }) {
-  let angle = -Math.PI / 2;
-  const sum = slices.reduce((s, x) => s + x.totalPaise, 0) || 1;
+export const CategoryPieChart = memo(function CategoryPieChart({ slices, total, selected, onSelect, onDrill, colors, icons }: {
+  slices: CategorySlice[]; total: number; selected: string | null; onSelect: (category: string | null) => void;
+  onDrill: (category: string) => void; colors: Colors; icons?: Map<string, string | null>;
+}) {
+  const animate = useAnimateNext(200);
+  const select = (category: string) => { animate(); onSelect(toggleCategory(selected, category)); };
+  const active = slices.find((slice) => slice.category === selected);
+  let offset = -Math.PI / 2;
   return <Card colors={colors}>
     <View style={{ alignItems: 'center' }}>
-      <Svg width={200} height={200} viewBox="0 0 200 200" accessibilityLabel={`Spending by category, total ${formatPaise(total)}`}>
-        {slices.length === 1
-          ? <G onPress={() => onSelect(selected === slices[0].category ? null : slices[0].category)}><Circle cx={CX} cy={CY} r={R * 0.81} stroke={slices[0].color} strokeWidth={R * 0.38} fill="none" /></G>
-          : slices.map((s) => {
-            const sweep = (s.totalPaise / sum) * Math.PI * 2; const start = angle; angle += sweep;
-            return <Path key={s.category} d={arc(start, angle - 0.004)} fill={s.color} opacity={selected && selected !== s.category ? 0.3 : 1} onPress={() => onSelect(selected === s.category ? null : s.category)} />;
-          })}
+      <Svg width="100%" height={210} viewBox="0 0 210 210" accessibilityLabel={'Spending by category. ' + (active ? categoryLabel(active.category) + ' selected, ' + pct(active.percentTenths) : 'Total ' + formatPaise(total))}>
+        {slices.map((slice) => {
+          const sweep = (slice.totalPaise / total) * fullTurn;
+          const start = offset;
+          offset += sweep;
+          const gap = Math.min(3 / radius, sweep * 0.35);
+          const arc = sweep - gap;
+          const stroke = { stroke: slice.color, strokeWidth: selected === slice.category ? 24 : 20, fill: 'none',
+            opacity: selected && selected !== slice.category ? 0.3 : 1, onPress: () => select(slice.category) };
+          return slices.length === 1
+            ? <Circle key={slice.category} cx={105} cy={105} r={radius} {...stroke} />
+            : <Path key={slice.category} d={`M${point(start)} A${radius} ${radius} 0 ${arc > Math.PI ? 1 : 0} 1 ${point(start + arc)}`}
+                strokeLinecap="butt" {...stroke} />;
+        })}
       </Svg>
-      <View style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' }} pointerEvents="none">
-        <Text style={{ ...type.caption, color: colors.muted }}>Total spent</Text>
-        <Text style={{ ...type.amountMd, color: colors.text, maxWidth: 110 }} numberOfLines={1} adjustsFontSizeToFit>{formatPaise(total)}</Text>
+      <View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' }}>
+        <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 12, maxWidth: 142 }}>{active ? categoryLabel(active.category) : 'Total spent'}</Text>
+        <AmountText colors={colors} paise={active?.totalPaise ?? total} sign="plain" style={{ fontSize: 26 }} />
+        {active && <Text style={{ color: colors.muted, fontSize: 12 }}>{pct(active.percentTenths)} of spending</Text>}
       </View>
     </View>
-    <View style={{ marginTop: 8 }}>
-      {slices.map((s, i) => {
-        const on = selected === s.category;
-        return <Pressable key={s.category} onPress={() => onSelect(on ? null : s.category)} accessibilityRole="button" accessibilityState={{ selected: on }}
-          accessibilityLabel={`${s.category}, ${pct(s.percentTenths)} of spending, ${formatPaise(s.totalPaise)}`}
-          style={{ minHeight: 56, paddingVertical: 8, paddingHorizontal: 8, marginHorizontal: -8, borderRadius: radius.md, backgroundColor: on ? tint(palette.emerald, 0.1) : 'transparent', borderTopWidth: i === 0 ? 0 : 1, borderTopColor: on ? 'transparent' : colors.border, opacity: selected && !on ? 0.55 : 1 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <CategoryIcon icon={icons?.get(s.category.toLowerCase())} label={s.category} color={s.color} size={32} />
-            <Text style={{ ...type.bodyStrong, flex: 1, marginHorizontal: 10, color: colors.text }} numberOfLines={1}>{s.category}</Text>
-            <View style={{ alignItems: 'flex-end', flexShrink: 0 }}>
-              <Text style={{ ...type.amountSm, color: colors.text }} numberOfLines={1}>{formatPaise(s.totalPaise)}</Text>
-              <Text style={{ ...type.caption, color: colors.muted, fontVariant: ['tabular-nums'] }}>{pct(s.percentTenths)}</Text>
+    {slices.map((slice) => {
+      const on = slice.category === selected;
+      const name = categoryLabel(slice.category);
+      return <View key={slice.category} style={{ borderRadius: 18, paddingHorizontal: 8, paddingBottom: on ? 8 : 0, backgroundColor: on ? tint(slice.color, 0.14) : undefined, opacity: selected && !on ? 0.7 : 1 }}>
+        <Pressable onPress={() => select(slice.category)} accessibilityRole="button" accessibilityState={{ selected: on, expanded: on }}
+          accessibilityLabel={name + ', ' + pct(slice.percentTenths) + ' of spending, ' + formatPaise(slice.totalPaise)} style={{ minHeight: 58, paddingVertical: 7 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
+            <CategoryIcon icon={icons?.get(slice.category.toLowerCase())} label={name} color={slice.color} size={40} />
+            <Text numberOfLines={1} style={{ flex: 1, color: colors.text, fontSize: 15, fontWeight: '500' }}>{name}</Text>
+            <View style={{ alignItems: 'flex-end' }}>
+              <AmountText colors={colors} paise={slice.totalPaise} sign="plain" style={{ fontSize: 15 }} />
+              <Text style={{ color: colors.muted, fontSize: 12 }}>{pct(slice.percentTenths)}</Text>
             </View>
           </View>
-          <View style={{ height: 4, borderRadius: 2, backgroundColor: tint(s.color, 0.16), marginTop: 8, marginLeft: 42 }}>
-            <View style={{ height: 4, borderRadius: 2, width: `${Math.max(2, Math.min(100, s.percentTenths / 10))}%`, backgroundColor: s.color }} />
+          <View style={{ height: 6, borderRadius: 3, marginTop: 7, marginLeft: 49, overflow: 'hidden', backgroundColor: tint(slice.color, 0.16) }}>
+            <View style={{ width: Math.min(100, slice.percentTenths / 10) + '%', height: 6, backgroundColor: slice.color, borderRadius: 3 }} />
           </View>
-        </Pressable>;
-      })}
-    </View>
+        </Pressable>
+        {on && <PillButton colors={colors} label="View transactions" onPress={() => onDrill(slice.category)} icon={<ChevronRight color={palette.report} size={16} />} />}
+      </View>;
+    })}
   </Card>;
-}
+});
