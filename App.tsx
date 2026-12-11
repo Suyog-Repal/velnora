@@ -73,7 +73,7 @@ import { WelcomeScreen } from './src/screens/WelcomeScreen';
 import { WelcomeName } from './src/screens/WelcomeName';
 import { NameSheet } from './src/components/NameSheet';
 import { getProfilePhoto } from './src/services/profilePhoto';
-import { firstName, getDisplayName, initialOf, markNamePrompted, resolveDisplayName, setDisplayName, shouldPromptForName } from './src/services/profileService';
+import { getDisplayName, initialOf, markNamePrompted, resolveDisplayName, setDisplayName, shouldPromptForName } from './src/services/profileService';
 import { VelnoraLogo } from './src/ui/VelnoraLogo';
 import { PermissionSetup } from './src/components/PermissionSetup';
 import { QuickAddSheet } from './src/screens/QuickAddSheet';
@@ -86,7 +86,6 @@ import { countGuestInvestmentData } from './src/investments/guestClaim';
 import { DateField } from './src/ui/CalendarDatePicker';
 import { TimeField } from './src/ui/TimePicker';
 import { ToastHost, notices, showToast } from './src/ui/Toast';
-import { useGreeting } from './src/ui/useGreeting';
 import { localHm, localYmd } from './src/services/dateUtils';
 import { parseLocalDateTime } from './src/services/transactionDetails';
 import { SpendingOverview } from './src/screens/SpendingOverview';
@@ -212,7 +211,6 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
   const online = useOnline();
   const scope = session?.user.id ?? null;
   const split = useSplitDraft(scope, showForm);
-  const greeting = useGreeting();
   // Date/time for a new transaction. Until the person picks one, the transaction is stamped with the moment of saving.
   const [txDate, setTxDate] = useState(localYmd());
   const [txTime, setTxTime] = useState(localHm());
@@ -813,7 +811,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
   return <SafeAreaView edges={['top', 'left', 'right']} style={[styles.safe, { backgroundColor: colors.canvas }]}><StatusBar style={dark ? 'light' : 'dark'} /><NameSheet visible={namePromptDue && inGuest && settled} colors={colors} onSave={saveName} onClose={dismissNamePrompt} /><View style={styles.shell}>
     <ScrollView ref={scrollRef} onScroll={(e) => { const n = e.nativeEvent; scrollY.current[tab] = n.contentOffset.y; if (n.contentSize.height - (n.contentOffset.y + n.layoutMeasurement.height) < 1200) notifyNearEnd(); }} scrollEventThrottle={64} keyboardDismissMode="on-drag"
       contentContainerStyle={[styles.content, narrow && { padding: 16 }, { paddingBottom: keyboard ? keyboard + 24 : insets.bottom + floatingFabOffset + floatingControls.fabSize + floatingControls.contentGap }]} keyboardShouldPersistTaps="handled"><View ref={contentRef} collapsable={false}>
-      {tab === 'home' ? <HomeHeader greeting={`${greeting}${firstName(shownName) ? `, ${firstName(shownName)}` : ''}`} initial={initialOf(shownName)} name={shownName ?? undefined} photoUri={photoUri} reviewCount={ledgerHealth.needsReviewCount} colors={colors} dark={dark} onProfile={() => navTo('profile')} onSearch={() => { navTo('transactions'); setTxSearchRequest((r) => ({ n: r.n + 1, open: true })); }} onNotifications={() => setShowReview(true)} />
+      {tab === 'home' ? <HomeHeader initial={initialOf(shownName)} name={shownName ?? undefined} photoUri={photoUri} reviewCount={ledgerHealth.needsReviewCount} colors={colors} dark={dark} onProfile={() => navTo('profile')} onSearch={() => { navTo('transactions'); setTxSearchRequest((r) => ({ n: r.n + 1, open: true })); }} onNotifications={() => setShowReview(true)} />
       : <View style={styles.header}><View><Text style={[styles.overline, { color: ['people', 'analytics', 'budgets'].includes(tab) ? palette.report : palette.accentText }]}>VELNORA</Text><Text style={[styles.title, { color: colors.text }]}>{tab.charAt(0).toUpperCase() + tab.slice(1)}</Text></View><View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>{tab === 'transactions' ? <>
         <Pressable style={[styles.iconButton, { width: 44, height: 44, borderRadius: 22, backgroundColor: txHeader.dateActive ? tint(palette.emerald, 0.14) : colors.card, borderColor: txHeader.dateActive ? palette.emerald : colors.border }]} onPress={() => setTxDateRequest((n) => n + 1)} accessibilityRole="button" accessibilityLabel={txHeader.dateActive ? 'Change date filter' : 'Filter by date'}><CalendarDays size={19} color={txHeader.dateActive ? palette.accentText : colors.text} /></Pressable>
         <Pressable style={[styles.iconButton, { width: 44, height: 44, borderRadius: 22, backgroundColor: txHeader.searchOpen ? tint(palette.emerald, 0.14) : colors.card, borderColor: txHeader.searchOpen ? palette.emerald : colors.border }]} onPress={() => setTxSearchRequest((r) => ({ n: r.n + 1 }))} accessibilityRole="button" accessibilityLabel={txHeader.searchOpen ? 'Close search' : 'Search transactions'} accessibilityState={{ expanded: txHeader.searchOpen }}><Search size={19} color={txHeader.searchOpen ? palette.accentText : colors.text} /></Pressable>

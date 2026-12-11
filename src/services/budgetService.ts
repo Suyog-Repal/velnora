@@ -111,24 +111,25 @@ export async function getBudgetProgress(db: IDatabase, scope: Scope, month: stri
 }
 
 
-// Include the month's spending in the first existing budget query to avoid an extra read.
+/** Read the same spending once for the summary, category rows, and live preview. */
 export async function getBudgetDashboard(db: IDatabase, scope: Scope, month: string) {
   const budgets = await listBudgets(db, scope);
-  const [first, ...rest] = budgets;
-  if (!first) return { rows: [], totalSpent: 0 };
   const { start, end } = monthRange(month);
-  const paise = 'COALESCE(amount_paise, CAST(ROUND(amount * 100) AS INTEGER))';
-  const result = await db.getFirstAsync<{ total: number | null; used: number | null }>(
-    `SELECT SUM(${paise}) AS total,
-            SUM(CASE WHEN ? IS NULL OR category = ? COLLATE NOCASE THEN ${paise} ELSE 0 END) AS used
+  const groups = await db.getAllAsync<{ category: string | null; used: number }>(
+    `SELECT LOWER(category) AS category, SUM(COALESCE(amount_paise, CAST(ROUND(amount * 100) AS INTEGER))) AS used
        FROM ${SPEND_VIEW}
       WHERE ${SQL_COUNTS_AS_EXPENSE} AND deleted_at IS NULL AND amount > 0 AND ${scopeWhere}
-        AND transaction_date >= ? AND transaction_date < ?`,
-    first.category, first.category, scope, scope, start, end,
+        AND transaction_date >= ? AND transaction_date < ?
+      GROUP BY LOWER(category)`,
+    scope, scope, start, end,
   );
-  const rows = [progressFor(first, result?.used ?? 0)];
-  for (const budget of rest) {
-    rows.push(progressFor(budget, budget.category === null ? result?.total ?? 0 : await spentPaise(db, scope, month, budget.category)));
-  }
-  return { rows, totalSpent: result?.total ?? 0 };
+  const byCategory = new Map(groups.map(({ category, used }) => [category, used]));
+  const totalSpent = groups.reduce((total, group) => total + group.used, 0);
+  const rows = budgets.map((budget) => progressFor(budget, budget.category === null ? totalSpent : byCategory.get(budgetCategoryKey(budget.category)) ?? 0));
+  return { rows, totalSpent, byCategory };
+}
+
+/** Matches SQLite's built-in NOCASE collation. */
+export function budgetCategoryKey(name: string) {
+  return name.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
 }

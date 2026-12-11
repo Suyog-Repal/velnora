@@ -17,7 +17,7 @@ import { createAccount, listAccounts, mergeAccounts } from '../../services/accou
 import { categoryBreakdown } from '../../services/analyticsService.ts';
 import { getBudgetDashboard, getBudgetProgress, saveBudget, spentPaise } from '../../services/budgetService.ts';
 import { getCashFlowSummary, getLedgerHealth } from '../../services/cashFlowService.ts';
-import { loadPoints } from '../../services/cashFlowSeries.ts';
+import { buildDaily, buildMonthly, buildWeekly, loadPoints, totalsOf } from '../../services/cashFlowSeries.ts';
 import { loadDayBuckets } from '../../services/calendarMarks.ts';
 import { getDaySummary } from '../../services/dailyCheckIn.ts';
 import { buildMonthlyReport } from '../../services/monthlyReportService.ts';
@@ -457,6 +457,21 @@ await test('dashboard redesign preserves all Home, Analytics and individual budg
   };
   assert.deepEqual(figures, { home: [130000, 100000, 8000, 35000], analytics: 100000,
     categories: [['Food & Dining', 60000, 600], ['Groceries', 40000, 400]], budgets: [['Food & Dining', 60000], ['Groceries', 40000]] });
+  const points = await loadPoints(db, scope, MONTH, MONTH);
+  const daily = buildDaily(points, MONTH);
+  const weekly = buildWeekly(points, MONTH);
+  const monthly = buildMonthly(points, MONTH);
+  const visibleMonthly = buildMonthly(points, MONTH, 6, true);
+  const panel = (bucket: (typeof daily)[number]) => [bucket.incomePaise, bucket.expensePaise, bucket.netPaise];
+  assert.deepEqual(totalsOf(daily), totalsOf(weekly));
+  assert.deepEqual(totalsOf(monthly), totalsOf(visibleMonthly));
+  assert.deepEqual(panel(daily[2]), [0, 60000, -60000]);
+  assert.deepEqual(panel(weekly[0]), [130000, 100000, 30000]);
+  assert.deepEqual(panel(visibleMonthly[5]), [130000, 100000, 30000]);
+  assert.equal(home.netPaise - visibleMonthly[5].netPaise, home.monthRefundPaise);
+  console.log('Chart parity fixture (paise):', JSON.stringify({
+    selectedDay: panel(daily[2]), selectedWeek: panel(weekly[0]), selectedMonth: panel(visibleMonthly[5]), refunds: home.monthRefundPaise,
+  }));
   console.log('Dashboard parity fixture (paise, percentage tenths):', JSON.stringify(figures));
 });
 

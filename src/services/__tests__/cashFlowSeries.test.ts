@@ -78,6 +78,11 @@ const add = (direction: Direction, amount: number, transaction_date: string, s: 
   const monthly = buildMonthly(mpts, '2026-11');
   assert.deepEqual(monthly.map((b) => b.key), ['2026-10', '2026-11']);
   assert.equal(monthly[0].expensePaise, 7700); assert.equal(monthly[1].expensePaise, 30800);
+  const sixSlots = buildMonthly(mpts, '2026-11', 6, true);
+  assert.deepEqual(sixSlots.map((bucket) => bucket.label), ['Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov']);
+  assert.deepEqual(sixSlots.slice(-2), monthly);
+  assert.ok(sixSlots.slice(0, 4).every((bucket) => !bucket.incomePaise && !bucket.expensePaise));
+  assert.deepEqual(totalsOf(sixSlots), totalsOf(monthly));
   // Scope isolation.
   const a = await loadPoints(db, A.user.id, '2026-11', '2026-11');
   assert.equal(totalsOf(buildDaily(a, '2026-11')).expensePaise, 1100);

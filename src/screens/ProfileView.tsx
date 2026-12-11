@@ -4,7 +4,8 @@ import { ACCENTS, palette, type AccentId, type ThemeMode } from '../../theme';
 import { Check, FileText, LogOut, MessageSquare, ReceiptIcon, Settings, Landmark, ShieldCheck, Sliders, TagIcon as Tag, TrendingUp, UserRound } from '../../icons';
 import { isSmsDetectionAvailable } from '../../sms';
 import { CaptureHealthSheet } from './CaptureHealthView';
-import { formatPaise, Sheet, type Colors } from '../ui/common';
+import { Sheet, type Colors } from '../ui/common';
+import { AmountText } from '../ui/display';
 import { readableOn } from '../ui/common';
 import { Group, NavRow, Tap } from '../ui/rows';
 import { PaymentDetailsSheet } from './PaymentDetails';
@@ -54,10 +55,11 @@ export function Swatch({ id, main, label, active, onPress, colors }: { id: Accen
   </Pressable>;
 }
 
-function Stat({ label, value, colors }: { label: string; value: string; colors: Colors }) {
+function Stat({ label, value }: { label: string; value: ReactNode }) {
   return <View style={{ flex: 1, backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: 14, paddingVertical: 10, paddingHorizontal: 12 }}>
-    <Text style={{ color: palette.onNavyMuted, fontSize: 12, fontWeight: '600', letterSpacing: 0.6 }}>{label}</Text>
-    <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '600', marginTop: 4 }} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+    <Text style={{ color: palette.onNavyMuted, fontSize: 12, fontWeight: '500' }}>{label}</Text>
+    <View style={{ marginTop: 4 }}>{typeof value === 'string' ?
+      <Text style={{ color: palette.onNavy, fontSize: 16, fontWeight: '600' }} numberOfLines={1} adjustsFontSizeToFit>{value}</Text> : value}</View>
   </View>;
 }
 
@@ -116,8 +118,8 @@ export function ProfileView({ session, displayName, photoUri, colors, transactio
           </View>
         </View>
         <View style={{ flexDirection: 'row', gap: 10, marginTop: 18 }}>
-          <Stat label="TRANSACTIONS" value={String(cash.transactionCount)} colors={colors} />
-          <Stat label="SPENT THIS MONTH" value={formatPaise(cash.spentPaise)} colors={colors} />
+          <Stat label="Transactions" value={String(cash.transactionCount)} />
+          <Stat label="Spent this month" value={<AmountText fit paise={-cash.spentPaise} colors={colors} style={{ color: palette.onNavy, fontSize: 16 }} />} />
         </View>
       </View>
     </Reveal>

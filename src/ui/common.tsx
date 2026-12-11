@@ -306,8 +306,8 @@ export const ui = StyleSheet.create({
  * out) and the row scrolls sideways when they do not all fit, so a label is never cut off at any width or font size.
  * `badges` puts a dot beside a label; its text is only spoken ("Expected, 1 pending").
  */
-export function Segmented<T extends string>({ options, value, onChange, colors, fitContent, badges, purple = false }: {
-  options: readonly (readonly [T, string])[]; value: T; onChange: (v: T) => void; colors: Colors; fitContent?: boolean; purple?: boolean; badges?: Partial<Record<T, string>>;
+export function Segmented<T extends string>({ options, value, onChange, colors, fitContent, badges, disabled, purple = false }: {
+  options: readonly (readonly [T, string])[]; value: T; onChange: (v: T) => void; colors: Colors; fitContent?: boolean; purple?: boolean; badges?: Partial<Record<T, string>>; disabled?: readonly T[];
 }) {
   // The highlight is ONE view that slides between the segments (transform only, native driver); with reduce-motion it jumps.
   const reduce = useReduceMotion();
@@ -333,10 +333,10 @@ export function Segmented<T extends string>({ options, value, onChange, colors, 
   const track = { backgroundColor: tint(purple ? palette.report : palette.emerald, 0.1), borderRadius: radius.pill } as const;
   const highlight = size > 0 ? <Animated.View pointerEvents="none" style={{ position: 'absolute', top: 3, bottom: 3, left: fitContent ? 0 : 3, width: size, borderRadius: radius.pill, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, transform: [{ translateX: x }] }} /> : null;
   const segments = options.map(([k, label]) => {
-    const on = value === k; const badge = badges?.[k];
-    return <Pressable key={k} onPress={() => onChange(k)} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={badge ? `${label}, ${badge}` : label}
+    const on = value === k; const badge = badges?.[k]; const unavailable = disabled?.includes(k);
+    return <Pressable key={k} disabled={unavailable} onPress={() => onChange(k)} accessibilityRole="tab" accessibilityState={{ selected: on, disabled: unavailable }} accessibilityLabel={badge ? `${label}, ${badge}` : label}
       onLayout={fitContent ? (e) => { const { x: left, width: w } = e.nativeEvent.layout; setBoxes((b) => (b[k]?.x === left && b[k]?.width === w ? b : { ...b, [k]: { x: left, width: w } })); } : undefined}
-      style={[{ minHeight: 44, borderRadius: radius.pill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6, backgroundColor: size > 0 ? 'transparent' : on ? colors.card : 'transparent', borderWidth: size > 0 ? 0 : on ? 1 : 0, borderColor: colors.border }, fitContent ? { flexGrow: 1, flexShrink: 0 } : { flex: 1 }]}>
+      style={[{ opacity: unavailable ? 0.4 : 1, minHeight: 44, borderRadius: radius.pill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6, backgroundColor: size > 0 ? 'transparent' : on ? colors.card : 'transparent', borderWidth: size > 0 ? 0 : on ? 1 : 0, borderColor: colors.border }, fitContent ? { flexGrow: 1, flexShrink: 0 } : { flex: 1 }]}>
       <Text style={{ ...type.chip, color: on ? (purple ? palette.report : palette.accentText) : colors.muted }} numberOfLines={1}>{label}</Text>
       {badge ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: purple ? palette.report : palette.emerald, marginLeft: space.xs }} /> : null}
     </Pressable>;

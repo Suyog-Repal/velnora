@@ -1,15 +1,45 @@
-import { memo, type ReactNode } from 'react';
+import { memo, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type TextStyle } from 'react-native';
 import { Pencil } from '../../icons';
 import { palette, radius, tint } from '../../theme';
-import { amountDisplay } from './displayModel';
+import { amountDisplay, compactAmount } from './displayModel';
 import type { Colors } from './common';
 
-export const AmountText = memo(function AmountText({ paise, colors, sign, muted, style }: {
-  paise: number; colors: Colors; sign?: 'signed' | 'plain'; muted?: boolean; style?: TextStyle;
+export const AmountText = memo(function AmountText({ paise, colors, sign, muted, style, fit }: {
+  paise: number; colors: Colors; sign?: 'signed' | 'plain'; muted?: boolean; style?: TextStyle; fit?: boolean;
 }) {
+  const [width, setWidth] = useState(0);
+  const [measurement, setMeasurement] = useState<{ value: string; width: number } | null>(null);
+  const [compactMeasure, setCompactMeasure] = useState<{ value: string; width: number } | null>(null);
   const value = amountDisplay(paise, sign);
-  return <Text style={[{ fontWeight: '500', fontVariant: ['tabular-nums'], color: muted ? colors.muted : value.tone === 'success' ? palette.incomeText : colors.text }, style]}>{value.text}</Text>;
+  const textStyle: TextStyle = {
+    fontWeight: '500', fontVariant: ['tabular-nums'],
+    color: muted ? colors.muted : value.tone === 'success' ? palette.incomeText : colors.text,
+    ...style,
+  };
+  const compact = fit && width > 0 && measurement?.value === value.text && measurement.width * 0.8 > width;
+  const display = compact ? compactAmount(paise, sign) : value.text;
+  // Preserve the exact paise even when a compact amount is unusually long at large font scales.
+  const compactWidth = compactMeasure?.value === display ? compactMeasure.width : 0;
+  const compactScale = compact && compactWidth > 0 ? Math.min(1, (width - 1) / (compactWidth * 0.8)) : 1;
+  const displayStyle = compactScale < 1 ? { ...textStyle, fontSize: Math.max(1, (textStyle.fontSize ?? 14) * compactScale) } : textStyle;
+  const text = <Text numberOfLines={1} ellipsizeMode="clip" adjustsFontSizeToFit minimumFontScale={0.8}
+    accessibilityLabel={value.text} style={displayStyle}>{Array.from(display).join('\u2060')}</Text>;
+  if (!fit) return text;
+  return <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+    {text}
+    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+      style={{ position: 'absolute', left: 0, width: 2000, opacity: 0, alignItems: 'flex-start' }}>
+      <Text numberOfLines={1} style={textStyle} onLayout={(event) => {
+        const measured = event.nativeEvent.layout.width;
+        setMeasurement((old) => old?.value === value.text && old.width === measured ? old : { value: value.text, width: measured });
+      }}>{value.text}</Text>
+      {compact && <Text numberOfLines={1} style={textStyle} onLayout={(event) => {
+        const measured = event.nativeEvent.layout.width;
+        setCompactMeasure((old) => old?.value === display && old.width === measured ? old : { value: display, width: measured });
+      }}>{display}</Text>}
+    </View>
+  </View>;
 });
 
 export const SectionLabel = memo(function SectionLabel({ children, colors }: { children: ReactNode; colors: Colors }) {
@@ -38,11 +68,11 @@ export const DetailsCard = memo(function DetailsCard({ rows, colors, footer }: {
   </View>;
 });
 
-export const SheetHero = memo(function SheetHero({ title, art, amount, caption, chips, colors, titleSize = 19 }: {
-  title: string; art?: ReactNode; amount?: ReactNode; caption?: string; chips?: ReactNode; colors: Colors; titleSize?: number;
+export const SheetHero = memo(function SheetHero({ title, art, amount, caption, chips, colors, titleSize = 19, titleLines }: {
+  title: string; art?: ReactNode; amount?: ReactNode; caption?: string; chips?: ReactNode; colors: Colors; titleSize?: number; titleLines?: number;
 }) {
   return <View style={{ alignItems: 'center', gap: 6, marginBottom: 16 }}>
-    {art}<Text accessibilityRole="header" style={{ color: colors.text, fontSize: titleSize, fontWeight: '500', textAlign: 'center' }}>{title}</Text>
+    {art}<Text accessibilityRole="header" numberOfLines={titleLines} style={{ color: colors.text, fontSize: titleSize, fontWeight: '500', textAlign: 'center' }}>{title}</Text>
     {amount}{caption && <Text style={{ color: colors.muted, fontSize: 13, textAlign: 'center' }}>{caption}</Text>}
     {chips && <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 6 }}>{chips}</View>}
   </View>;

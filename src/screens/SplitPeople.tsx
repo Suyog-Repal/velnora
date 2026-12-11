@@ -1,9 +1,9 @@
-import { AtSign, Banknote, CalendarClock, CalendarDays, CircleCheck, Link, Phone, Receipt, Smartphone, UserPlus, Users } from 'lucide-react-native';
+import { Archive, Tag, Trash2, UserRound, AtSign, Banknote, CalendarClock, CalendarDays, CircleCheck, Link, Phone, Receipt, Smartphone, UserPlus, Users } from 'lucide-react-native';
 import { CATEGORY_ICON_MAP, ChevronRight } from '../../icons';
 import { PayeeAvatar } from '../components/PayeeAvatar';
 import { WhatsAppIcon } from '../ui/WhatsAppIcon';
 import { AmountText, cardSurface, DetailsCard, IconTile, PillButton, SectionLabel as Section, SheetEditButton, SheetHero, StatusChip } from '../ui/display';
-import { balancesWithMe, expenseDebts } from '../services/splitBalances';
+import { balancesWithMe, expenseDebts, netBalances } from '../services/splitBalances';
 import { friendExpenseEffect } from '../ui/splitDisplay';
 import type { CategoryView } from '../services/categoryService';
 import { categoryLabel, toTitleCase } from '../utils/format';
@@ -13,9 +13,11 @@ import { palette, radius } from '../../theme';
 import { Button, Chip, Input, Labeled, SearchField, Sheet, formatPaise, type Colors } from '../ui/common';
 import { hapticLight, hapticSuccess } from '../ui/haptics';
 import { ChangeText } from '../ui/motion';
+import { validGroupDraft, validPersonName } from '../ui/formModel';
+import { FormField, DeviceNote } from '../ui/formFields';
 import { showToast } from '../ui/Toast';
 import { Reveal } from './ProfileView';
-import { AddPerson, SPLIT_LOCAL_NOTE, SplitSheet } from './SplitEditor';
+import { AddPerson, PersonChip, SPLIT_LOCAL_NOTE, SplitSheet } from './SplitEditor';
 import { SettleSheet, type SettleTarget } from './SettleSheet';
 import { getServiceDb } from '../services/transactionService';
 import { SELF, SplitError } from '../services/splitMath';
@@ -64,15 +66,15 @@ function BalanceText({ balancePaise, colors, settledLabel = 'Settled' }: { balan
     icon={word === 'settled' ? <CircleCheck size={13} color={palette.incomeText} /> : undefined} />;
 }
 
-const Row = memo(function Row({ label, caption, balancePaise, colors, onPress, last, group, phone, rowId, onOpen }: {
-  label: string; caption?: string; balancePaise: number; colors: Colors; onPress?: () => void; last?: boolean; group?: boolean; phone?: boolean; rowId?: string; onOpen?: (id: string) => void;
+const Row = memo(function Row({ label, caption, balancePaise, colors, onPress, last, group, phone, rowId, onOpen, avatarSize = 42 }: {
+  label: string; caption?: string; balancePaise: number; colors: Colors; onPress?: () => void; last?: boolean; group?: boolean; phone?: boolean; rowId?: string; avatarSize?: number; onOpen?: (id: string) => void;
 }) {
   const name = toTitleCase(label);
   const activate = onOpen && rowId ? () => onOpen(rowId) : onPress;
   return <Pressable onPress={activate} disabled={!activate} accessibilityRole={activate ? 'button' : undefined}
     style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingVertical: 7, gap: 8, borderBottomWidth: last ? 0 : StyleSheet.hairlineWidth, borderBottomColor: colors.border, opacity: pressed ? 0.7 : 1 })}>
     {group ? <IconTile color={palette.report}><Users size={19} color={palette.report} /></IconTile>
-      : <PayeeAvatar name={name} size={42} dark={colors.canvas === palette.darkCanvas} />}
+      : <PayeeAvatar name={name} size={avatarSize} dark={colors.canvas === palette.darkCanvas} />}
     <View style={{ flex: 1, minWidth: 0 }}>
       <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '500', fontSize: 15 }}>{name}</Text>
       {caption && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
@@ -107,18 +109,22 @@ function FriendForm({ visible, edit, scope, colors, onClose, onSaved }: { visibl
       hapticSuccess(); onSaved(); onClose();
     } catch (e) { setError(messageOf(e, 'Could not save.')); } finally { setBusy(false); }
   };
-  return <Sheet visible={visible} onClose={onClose} title={edit ? 'Edit friend' : 'Add a friend'} colors={colors} footer={<>
-    {error ? <Text style={{ color: palette.expenseText, marginBottom: 8 }} accessibilityLiveRegion="polite">{error}</Text> : null}
-    <Button purple title={edit ? 'Save changes' : 'Add friend'} onPress={() => void save()} busy={busy} />
-  </>}>
-    <Labeled sentence label="Name" colors={colors}><Input purple colors={colors} value={name} onChangeText={(t) => { setName(t); setError(''); }} placeholder="e.g. Rohan" autoCapitalize="words" maxLength={80} accessibilityLabel="Name" /></Labeled>
-    <Labeled sentence label="Phone (optional)" colors={colors} hint="Used only to open a WhatsApp chat when you remind them. Stays on this device.">
-      <Input purple colors={colors} value={phone} onChangeText={(t) => { setPhone(t); setError(''); }} placeholder="+91 98765 43210" keyboardType="phone-pad" maxLength={20} accessibilityLabel="Phone number" />
-    </Labeled>
-    <Labeled sentence label="Their upi id (optional)" colors={colors} hint="For paying them back. Stays on this device.">
-      <Input purple colors={colors} value={upi} onChangeText={(t) => { setUpi(t); setError(''); }} placeholder="name@bank" autoCapitalize="none" autoCorrect={false} maxLength={80} accessibilityLabel="UPI ID" />
-    </Labeled>
-    <Text style={{ color: colors.muted, fontSize: 12 }}>Friends are just entries in your own ledger. They do not need Velnora. {SPLIT_LOCAL_NOTE}</Text>
+  const errorField = /phone/i.test(error) ? 'phone' : /upi/i.test(error) ? 'upi' : 'name';
+  const showError = (field: string) => error && errorField === field ?
+    <Text style={{ color: palette.expenseText, fontSize: 12, marginTop: -8, marginBottom: 8 }} accessibilityLiveRegion="polite">{error}</Text> : null;
+  const title = edit ? 'Edit friend' : 'Add friend';
+  return <Sheet visible={visible} onClose={onClose} title={title} handlesOnly colors={colors}
+    footer={<PillButton kind="filled" height={50} label={edit ? 'Save changes' : 'Add friend'} colors={colors} onPress={() => void save()} disabled={busy || !validPersonName(name)} />}>
+    <SheetHero title={title} titleSize={20} colors={colors} art={name.trim() ?
+      <PayeeAvatar name={toTitleCase(name)} size={60} dark={colors.canvas === palette.darkCanvas} /> :
+      <IconTile color={colors.muted} size={60} circle><UserPlus size={25} color={colors.muted} /></IconTile>} />
+    <FormField label="Name" colors={colors} icon={<UserRound size={17} color={colors.muted} />} value={name} onChangeText={(text) => { setName(text); setError(''); }} placeholder="For example, Rohan" autoFocus={visible && !edit} autoCapitalize="words" maxLength={80} />
+    {showError('name')}
+    <FormField label="Phone · optional" colors={colors} icon={<Phone size={17} color={colors.muted} />} value={phone} onChangeText={(text) => { setPhone(text); setError(''); }} placeholder="+91 98765 43210" keyboardType="phone-pad" maxLength={20} />
+    {showError('phone')}
+    <FormField label="UPI ID · optional" colors={colors} icon={<AtSign size={17} color={colors.muted} />} value={upi} onChangeText={(text) => { setUpi(text); setError(''); }} placeholder="name@bank" autoCapitalize="none" autoCorrect={false} maxLength={80} />
+    {showError('upi')}
+    <DeviceNote colors={colors} icon={<Smartphone size={14} color={colors.muted} />}>Contact details stay on this device.</DeviceNote>
   </Sheet>;
 }
 
@@ -193,9 +199,8 @@ const ExpenseRow = memo(function ExpenseRow({ expense, labels, categories, frien
   expense: SplitExpense; labels: Map<string, string>; categories: CategoryView[]; friendId?: string; colors: Colors;
   onOpen: (e: SplitExpense) => void; last: boolean;
 }) {
-  const mine = expense.rows.find((row) => row.party === SELF)?.sharePaise ?? 0;
   const payers = expense.rows.filter((row) => row.paidPaise > 0).map((row) => toTitleCase(labels.get(row.party)) || 'Removed person');
-  const effect = friendId ? friendExpenseEffect(expense.rows, friendId) : expense.total_paise;
+  const effect = friendId ? friendExpenseEffect(expense.rows, friendId) : netBalances([{ id: expense.id, groupId: expense.group_id, rows: expense.rows }], []).get(SELF) ?? 0;
   return <Pressable onPress={() => onOpen(expense)} accessibilityRole="button"
     style={{ flexDirection: 'row', alignItems: 'center', minHeight: 58, gap: 8, paddingVertical: 8, borderBottomWidth: last ? 0 : StyleSheet.hairlineWidth, borderBottomColor: colors.border }}>
     <CategoryArt name={expense.category} categories={categories} size={40} />
@@ -204,8 +209,8 @@ const ExpenseRow = memo(function ExpenseRow({ expense, labels, categories, frien
       <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 12 }}>{fmtDate(expense.expense_date)}{payers.length ? ' · ' + payers.join(' and ') + ' paid' : ''}</Text>
     </View>
     <View style={{ alignItems: 'flex-end' }}>
-      <AmountText paise={effect} sign={friendId ? 'signed' : 'plain'} colors={colors} />
-      <Text style={{ color: colors.muted, fontSize: 11 }}>{friendId ? 'of ' + formatPaise(expense.total_paise) : 'Your share ' + formatPaise(mine)}</Text>
+      <AmountText paise={effect} colors={colors} />
+      <Text style={{ color: colors.muted, fontSize: 11 }}>of {formatPaise(expense.total_paise)}</Text>
     </View>
   </Pressable>;
 });
@@ -276,10 +281,11 @@ function FriendSheet({ friendId, data, categories, expected, scope, colors, onCl
 // ------------------------------------------------------------------------------------------------------- group create
 function CreateGroupSheet({ visible, friends, scope, colors, onClose, onCreated }: { visible: boolean; friends: Contact[]; scope: string | null; colors: Colors; onClose: () => void; onCreated: () => void }) {
   const [name, setName] = useState(''); const [picked, setPicked] = useState<string[]>([]); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  const [search, setSearch] = useState('');
   const [extra, setExtra] = useState<Contact[]>([]);
-  useEffect(() => { if (visible) { setName(''); setPicked([]); setError(''); setBusy(false); setExtra([]); } }, [visible]);
+  useEffect(() => { if (visible) { setName(''); setPicked([]); setError(''); setBusy(false); setExtra([]); setSearch(''); } }, [visible]);
   const all = [...friends, ...extra.filter((c) => !friends.some((f) => f.id === c.id))];
-  const toggle = (id: string) => { hapticLight(); setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id])); setError(''); };
+  const toggle = (id: string) => { setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id])); setError(''); };
   const save = async () => {
     setBusy(true); setError('');
     try {
@@ -288,17 +294,23 @@ function CreateGroupSheet({ visible, friends, scope, colors, onClose, onCreated 
       hapticSuccess(); onCreated(); onClose();
     } catch (e) { setError(messageOf(e, 'Could not create the group.')); } finally { setBusy(false); }
   };
-  return <Sheet visible={visible} onClose={onClose} title="New group" colors={colors} footer={<>
-    {error ? <Text style={{ color: palette.expenseText, marginBottom: 8 }} accessibilityLiveRegion="polite">{error}</Text> : null}
-    <Button purple title="Create group" onPress={() => void save()} busy={busy} />
-  </>}>
-    <Labeled sentence label="Group name" colors={colors}><Input purple colors={colors} value={name} onChangeText={(t) => { setName(t); setError(''); }} placeholder="e.g. Goa trip" autoCapitalize="words" maxLength={80} accessibilityLabel="Group name" /></Labeled>
-    <Section colors={colors}>Members</Section>
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-      {all.map((c) => <Chip color={palette.purpleFill} key={c.id} label={toTitleCase(c.name)} active={picked.includes(c.id)} onPress={() => toggle(c.id)} colors={colors} />)}
+  return <Sheet visible={visible} onClose={onClose} title="New group" handlesOnly colors={colors}
+    footer={<PillButton kind="filled" height={50} label="Create group" colors={colors} onPress={() => void save()} disabled={busy || !validGroupDraft(name, picked.length)} />}>
+    <Text style={{ color: colors.text, fontSize: 20, fontWeight: '500' }}>New group</Text>
+    <View style={{ alignSelf: 'center', marginVertical: 14 }}><IconTile color={palette.report} size={56}><Users size={24} color={palette.report} /></IconTile></View>
+    <FormField label="Group name" colors={colors} icon={<Tag size={17} color={colors.muted} />} value={name} onChangeText={(text) => { setName(text); setError(''); }} placeholder="For example, Goa trip" autoFocus={visible} autoCapitalize="words" maxLength={80} />
+    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+      <Section colors={colors}>Members</Section><Text style={{ color: colors.muted, fontSize: 12 }}>{picked.length ? (picked.length + 1) + ' selected' : 'Just you'}</Text>
     </View>
-    <AddPerson colors={colors} onAdd={async (n, p) => { const c = await createContact(getServiceDb(), scope, { name: n, phone: p }); setExtra((x) => [...x, c]); setPicked((x) => [...x, c.id]); onCreated(); }} />
-    <Text style={{ color: colors.muted, fontSize: 12, marginTop: 8 }}>You are always in the group. {SPLIT_LOCAL_NOTE}</Text>
+    {all.length > 6 && <FormField label="Find a friend" colors={colors} value={search} onChangeText={setSearch} placeholder="Search friends" />}
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+      <PersonChip label="You" active locked onPress={() => undefined} colors={colors} />
+      {all.filter((contact) => toTitleCase(contact.name).toLowerCase().includes(search.trim().toLowerCase())).map((contact) =>
+        <PersonChip key={contact.id} label={toTitleCase(contact.name)} active={picked.includes(contact.id)} onPress={() => toggle(contact.id)} colors={colors} />)}
+      <AddPerson colors={colors} onAdd={async (n, phone) => { const contact = await createContact(getServiceDb(), scope, { name: n, phone }); setExtra((list) => [...list, contact]); setPicked((list) => [...list, contact.id]); setSearch(''); onCreated(); }} />
+    </View>
+    {!!error && <Text style={{ color: palette.expenseText, fontSize: 12 }} accessibilityLiveRegion="polite">{error}</Text>}
+    <DeviceNote colors={colors} icon={<Smartphone size={14} color={colors.muted} />}>You're always in the group. Splits stay on this device for now.</DeviceNote>
   </Sheet>;
 }
 
@@ -342,8 +354,8 @@ function GroupSheet({ groupId, data, categories, scope, colors, onClose, onChang
   };
 
   const rename = !archived && !renaming ? <SheetEditButton label="Rename group" onPress={() => { setNewName(group.name); setRenaming(true); }} /> : null;
-  return <Sheet visible onClose={onClose} title={toTitleCase(group.name)} handlesOnly headerAction={rename} colors={colors} footer={archived ? undefined : <Button purple title="Add expense" onPress={() => onAddExpense(group)} />}>
-    <SheetHero title={toTitleCase(group.name)} colors={colors} art={<IconTile size={56} color={palette.report}><Users size={24} color={palette.report} /></IconTile>}
+  return <Sheet visible onClose={onClose} title={toTitleCase(group.name)} handlesOnly headerAction={rename} colors={colors} footer={archived ? undefined : <PillButton kind="filled" height={50} label="Add expense" colors={colors} onPress={() => onAddExpense(group)} />}>
+    <SheetHero title={toTitleCase(group.name)} titleLines={2} colors={colors} art={<IconTile size={56} color={palette.report}><Users size={24} color={palette.report} /></IconTile>}
       caption={(group.memberIds.length + 1) + (group.memberIds.length ? ' members' : ' member') + (archived ? ' · archived' : '')} />
     {renaming ? <View style={{ marginBottom: 12 }}>
       <Input purple colors={colors} value={newName} onChangeText={setNewName} autoCapitalize="words" maxLength={80} accessibilityLabel="Group name" />
@@ -352,20 +364,28 @@ function GroupSheet({ groupId, data, categories, scope, colors, onClose, onChang
         <View style={{ flex: 1 }}><Button purple title="Save name" onPress={() => { void renameGroup(getServiceDb(), scope, group.id, newName).then(() => { setRenaming(false); onChanged(); }).catch(fail('Could not rename')); }} /></View>
       </View>
     </View> : null}
-    <Reveal index={0}><BalanceCard netPaise={detail.netPaise} owedPaise={detail.owedToMePaise} owePaise={detail.iOwePaise} colors={colors} /></Reveal>
+    <Card colors={colors} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 }}>
+      <IconTile color={detail.settled ? palette.income : palette.report}><CircleCheck size={21} color={detail.settled ? palette.incomeText : palette.report} /></IconTile>
+      <View style={{ flex: 1 }}><Text style={{ fontSize: 17, fontWeight: '500', color: detail.netPaise > 0 ? palette.incomeText : colors.text }}>
+        {detail.settled ? "You're all settled up" : detail.netPaise === 0 ? 'Net balance is zero' : (detail.netPaise > 0 ? "You're owed " : 'You owe ') + formatPaise(Math.abs(detail.netPaise))}
+      </Text>{!detail.settled && <Text style={{ fontSize: 12, color: colors.muted }}>Across {group.memberIds.length + 1} members</Text>}</View>
+    </Card>
 
-    <Reveal index={1}><Section colors={colors}>Members</Section>
+    <Reveal index={1}><View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+      <Section colors={colors}>Members · {group.memberIds.length + 1}</Section>
+      {!archived && <PillButton label={manage ? 'Done' : 'Manage'} colors={colors} onPress={() => setManage((value) => !value)} icon={<Users size={15} color={palette.report} />} />}
+    </View>
     <Card colors={colors}>
       <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 52, borderBottomWidth: detail.members.length ? 1 : 0, borderBottomColor: colors.border }}>
-        <PayeeAvatar name="You" size={32} dark={colors.canvas === palette.darkCanvas} /><Text style={{ color: colors.text, marginLeft: 10, fontWeight: '600' }}>You</Text>
+        <PayeeAvatar name="You" initials="YO" chip="selected" size={38} dark={colors.canvas === palette.darkCanvas} /><Text style={{ color: colors.text, marginLeft: 10, fontWeight: '600' }}>You</Text>
       </View>
       {detail.members.map((m, i) => <View key={m.id} style={{ flexDirection: 'row', alignItems: 'center' }}>
-        <View style={{ flex: 1 }}><Row label={toTitleCase(m.label)} caption={manage ? 'Remove from group' : undefined} balancePaise={m.balancePaise} colors={colors} last={i === detail.members.length - 1}
+        <View style={{ flex: 1 }}><Row label={toTitleCase(m.label)} avatarSize={38} caption={manage ? 'Remove from group' : undefined} balancePaise={m.balancePaise} colors={colors} last={i === detail.members.length - 1}
           onPress={manage || archived ? undefined : () => onSettle(settleTarget(data, m.id, m.balancePaise, { groupId: group.id, context: group.name }))} /></View>
         {manage ? <Pressable onPress={() => { void removeGroupMember(getServiceDb(), scope, group.id, m.id).then(onChanged).catch(fail('Cannot remove yet')); }} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Remove ${toTitleCase(m.label)}`} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={{ color: palette.expenseText, fontWeight: '700', paddingLeft: 8 }}>Remove</Text></Pressable> : null}
       </View>)}
     </Card>
-    {!archived ? <View style={{ marginTop: 10 }}><Button purple title={manage ? 'Done' : 'Manage members'} kind="ghost" onPress={() => setManage((v) => !v)} /></View> : null}</Reveal>
+    </Reveal>
     {manage && !archived ? <View style={{ marginTop: 10 }}>
       {nonMembers.length ? <><Text style={{ color: colors.muted, fontSize: 12, marginBottom: 6 }}>Add a friend to this group</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>{nonMembers.map((f) => <Chip color={palette.purpleFill} key={f.contact.id} label={`+ ${toTitleCase(f.label)}`} active={false} colors={colors} onPress={() => { void addGroupMember(getServiceDb(), scope, group.id, f.contact.id).then(onChanged).catch(fail('Could not add')); }} />)}</View></> : null}
@@ -389,16 +409,24 @@ function GroupSheet({ groupId, data, categories, scope, colors, onClose, onChang
       </Card>
     </Reveal> : null}
 
-    <Reveal index={3}><Section colors={colors}>Recent expenses</Section>
-    {expenses.length === 0 && !archived ? <Text style={{ color: colors.muted, fontSize: 13 }}>No expenses yet.</Text>
-      : <ExpenseRows expenses={expenses} labels={labels} categories={categories} colors={colors} onOpen={onOpenExpense} />}
-    {!showAll && expenses.length >= 6 ? <Pressable onPress={() => setShowAll(true)} accessibilityRole="button"><Text style={{ color: palette.report, fontWeight: '700', textAlign: 'center', paddingVertical: 12 }}>Show all expenses</Text></Pressable> : null}</Reveal>
-
-    <View style={{ flexDirection: 'row', gap: 10, marginTop: 18 }}>
-      <View style={{ flex: 1 }}><Button purple title={archived ? 'Unarchive' : 'Archive'} kind="ghost" onPress={toggleArchive} /></View>
-      <View style={{ flex: 1 }}><Button purple title="Delete group" kind="danger" onPress={confirmDelete} /></View>
+    <Reveal index={3}><View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+      <Section colors={colors}>Recent expenses</Section>
+      {!showAll && expenses.length > 5 && <PillButton label="See all" colors={colors} onPress={() => setShowAll(true)} />}
     </View>
-    <Text style={{ color: colors.muted, fontSize: 12, marginTop: 10 }}>A group can be archived or deleted once everyone is settled up. {SPLIT_LOCAL_NOTE}</Text>
+    {expenses.length === 0 ? <Card colors={colors} style={{ paddingVertical: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+      <Receipt size={21} color={colors.muted} /><View><Text style={{ color: colors.text, fontSize: 14, fontWeight: '500' }}>No expenses yet</Text>
+      {!archived && <Text style={{ color: colors.muted, fontSize: 12 }}>Add the first one below</Text>}</View>
+    </Card> : <ExpenseRows expenses={showAll ? expenses : expenses.slice(0, 5)} labels={labels} categories={categories} colors={colors} onOpen={onOpenExpense} />}</Reveal>
+    <View style={{ flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', gap: 12, marginTop: 12 }}>
+      <Pressable disabled={!archived && !detail.settled} accessibilityRole="button" accessibilityState={{ disabled: !archived && !detail.settled }} onPress={toggleArchive} style={{ minHeight: 44, flexDirection: 'row', gap: 6, alignItems: 'center', opacity: archived || detail.settled ? 1 : 0.4 }}>
+        <Archive size={15} color={palette.report} /><Text style={{ color: palette.report, fontSize: 13, fontWeight: '500' }}>{archived ? 'Unarchive group' : 'Archive group'}</Text>
+      </Pressable>
+      <Pressable disabled={!detail.settled} accessibilityRole="button" accessibilityState={{ disabled: !detail.settled }} onPress={confirmDelete} style={{ minHeight: 44, flexDirection: 'row', gap: 6, alignItems: 'center', opacity: detail.settled ? 1 : 0.4 }}>
+        <Trash2 size={15} color={palette.expenseText} /><Text style={{ color: palette.expenseText, fontSize: 13, fontWeight: '500' }}>Delete group</Text>
+      </Pressable>
+    </View>
+    <Text style={{ color: detail.settled ? colors.muted : colors.text, fontSize: 12, textAlign: 'center' }}>A group can be archived or deleted once everyone is settled up.</Text>
+    <DeviceNote colors={colors} icon={<Smartphone size={14} color={colors.muted} />}>Splits stay on this device for now.</DeviceNote>
   </Sheet>;
 }
 

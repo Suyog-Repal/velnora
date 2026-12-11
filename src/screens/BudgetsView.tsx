@@ -1,16 +1,17 @@
 import { CircleCheck, Info, Plus } from 'lucide-react-native';
-import { AmountText, PillButton, StatusChip } from '../ui/display';
+import { AmountText, PillButton, SectionLabel, StatusChip } from '../ui/display';
 import { budgetBarPercent, summarizeBudgets } from '../ui/dashboardModel';
 import { categoryLabel } from '../utils/format';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, ScrollView, Text, View } from 'react-native';
+import { Alert, Pressable, Text, View } from 'react-native';
 import { SkeletonDashboard } from '../ui/motion';
 import { palette, tint } from '../../theme';
 import { type } from '../../typography';
-import { Button, Card, CategoryIcon, Chip, EmptyBlock, Input, Labeled, Segmented, Sheet, currencySymbol, formatPaise, type Colors } from '../ui/common';
-import { currentMonth, deleteBudget, getBudgetDashboard, saveBudget, type BudgetProgress, type BudgetState } from '../services/budgetService';
+import { Button, Card, CategoryIcon, Chip, EmptyBlock, Segmented, Sheet, formatPaise, type Colors } from '../ui/common';
+import { budgetCategoryKey, currentMonth, deleteBudget, getBudgetDashboard, progressFor, saveBudget, type BudgetProgress, type BudgetState } from '../services/budgetService';
 import { previousMonth } from '../services/analyticsService';
 import { getServiceDb } from '../services/transactionService';
+import { FormField } from '../ui/formFields';
 import type { CategoryView } from '../services/categoryService';
 
 const STATE_TEXT: Record<BudgetState, string> = { within: 'On track', near: 'Near limit', exceeded: 'Over budget' };
@@ -36,15 +37,24 @@ export function BudgetsView({ scope, categories, colors, refreshKey, onSeeSpendi
   onSeeSpending: (period: 'this' | 'prev') => void;
 }) {
   const [month, setMonth] = useState(currentMonth());
-  const [{ rows, totalSpent }, setDashboard] = useState<{ rows: BudgetProgress[]; totalSpent: number }>({ rows: [], totalSpent: 0 });
+  const [dashboard, setDashboard] = useState<Awaited<ReturnType<typeof getBudgetDashboard>> | null>(null);
+  const [currentDashboard, setCurrentDashboard] = useState<typeof dashboard>(null);
+  const rows = dashboard?.rows ?? [];
+  const totalSpent = dashboard?.totalSpent ?? 0;
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [editing, setEditing] = useState<{ id?: string; category: string | null; amount: string } | null>(null);
+  const [target, setTarget] = useState<'overall' | 'category'>('overall');
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
     setLoadError('');
-    try { setDashboard(await getBudgetDashboard(getServiceDb(), scope, month)); }
+    try {
+      const result = await getBudgetDashboard(getServiceDb(), scope, month);
+      setDashboard(result);
+      if (month === currentMonth()) setCurrentDashboard(result);
+    }
     catch { setLoadError('Your budgets could not be loaded. Please try again.'); }
     finally { setLoading(false); }
   }, [scope, month]);
@@ -54,16 +64,37 @@ export function BudgetsView({ scope, categories, colors, refreshKey, onSeeSpendi
   const label = new Date(Number(month.slice(0, 4)), Number(month.slice(5)) - 1, 1).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
   const overall = rows.find((p) => p.budget.category === null) ?? null;
   const summary = useMemo(() => summarizeBudgets(rows, totalSpent), [rows, totalSpent]);
-  const add = () => { setError(''); setEditing({ category: null, amount: '' }); };
-  const edit = (p: BudgetProgress) => setEditing({ id: p.budget.id, category: p.budget.category, amount: String(p.budget.amount_paise / 100) });
+  const savedRows = (currentDashboard ?? dashboard)?.rows ?? [];
+  const otherOverall = savedRows.some((row) => row.budget.category === null && row.budget.id !== editing?.id);
+  const usedCategories = new Set(savedRows.filter((row) => row.budget.category && row.budget.id !== editing?.id)
+    .map((row) => budgetCategoryKey(row.budget.category!)));
+  const add = () => {
+    setError(''); setTarget(otherOverall ? 'category' : 'overall');
+    setEditing({ category: null, amount: '' });
+  };
+  const edit = (row: BudgetProgress) => {
+    setError(''); setTarget(row.budget.category === null ? 'overall' : 'category');
+    setEditing({ id: row.budget.id, category: row.budget.category, amount: String(row.budget.amount_paise / 100) });
+  };
+  const limit = Math.round(Number(editing?.amount ?? '') * 100);
+  const valid = Number.isFinite(limit) && limit > 0 && (target === 'overall' ? !otherOverall : !!editing?.category);
+  const preview = valid && currentDashboard && editing ? progressFor({
+    ...(savedRows.find((row) => row.budget.id === editing.id)?.budget ?? {}),
+    category: target === 'overall' ? null : editing.category, amount_paise: limit,
+  } as BudgetProgress['budget'], target === 'overall' ? currentDashboard.totalSpent : currentDashboard.byCategory.get(budgetCategoryKey(editing.category ?? '')) ?? 0) : null;
 
   const save = async () => {
-    if (!editing) return;
+    if (!editing || !valid || busy) return;
     setError('');
     const rupees = Number(editing.amount);
     if (!Number.isFinite(rupees) || rupees <= 0) { setError('Enter an amount greater than zero.'); return; }
-    try { await saveBudget(getServiceDb(), scope, { id: editing.id, category: editing.category, amountPaise: Math.round(rupees * 100) }); setEditing(null); await load(); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not save the budget.'); }
+    setBusy(true);
+    try {
+      await saveBudget(getServiceDb(), scope, { id: editing.id, category: target === 'overall' ? null : editing.category, amountPaise: limit });
+      setEditing(null); await load();
+      if (month !== currentMonth()) setCurrentDashboard(await getBudgetDashboard(getServiceDb(), scope, currentMonth()));
+    }
+    catch (e) { setError(e instanceof Error ? e.message : 'Could not save the budget.'); } finally { setBusy(false); }
   };
 
   return <View>
@@ -75,12 +106,12 @@ export function BudgetsView({ scope, categories, colors, refreshKey, onSeeSpendi
     : <>
       {summary && <Card colors={colors} style={{ marginTop: 12, gap: 9 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-          <Text style={{ color: colors.muted, fontSize: 13 }}>{label} · Budgets</Text>
-          <StatePill colors={colors} state={summary.state} label={summary.stateCount + ' ' + STATE_TEXT[summary.state].toLowerCase()} />
+          <Text style={{ color: colors.muted, fontSize: 13 }}>{label} · {summary.overall ? 'Overall budget' : 'Budgets'}</Text>
+          <StatePill colors={colors} state={summary.state} label={summary.overall ? undefined : summary.stateCount + ' ' + STATE_TEXT[summary.state].toLowerCase()} />
         </View>
         <AmountText paise={summary.used} colors={colors} sign="plain" style={{ fontSize: 30 }} />
-        <Text style={{ color: colors.muted, fontSize: 12 }}>used of {formatPaise(summary.limit)} across {summary.count} {summary.count === 1 ? 'budget' : 'budgets'}</Text>
-        <Bar percent={budgetBarPercent(summary.used, summary.limit)} state={summary.state} label="Category budgets used" />
+        <Text style={{ color: colors.muted, fontSize: 12 }}>used of {formatPaise(summary.limit)}{summary.overall ? '' : ' across ' + summary.count + (summary.count === 1 ? ' budget' : ' budgets')}</Text>
+        <Bar percent={budgetBarPercent(summary.used, summary.limit)} state={summary.state} label={summary.overall ? "Overall budget used" : "Category budgets used"} />
         {summary.outside > 0 && <View style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: colors.canvas2 ?? colors.canvas, borderRadius: 14, paddingHorizontal: 8 }}>
           <Info size={15} color={colors.muted} />
           <Text style={{ flex: 1, color: colors.muted, fontSize: 12 }}>{formatPaise(summary.outside)} was spent in categories without a budget</Text>
@@ -91,7 +122,8 @@ export function BudgetsView({ scope, categories, colors, refreshKey, onSeeSpendi
         <Text style={{ fontSize: 15, fontWeight: '500', color: colors.text }}>Category budgets</Text>
         <PillButton label="Add budget" colors={colors} onPress={add} icon={<Plus size={15} color={palette.report} />} />
       </View>
-      {rows.map((p) => {
+      {overall && <PillButton label="Edit overall budget" colors={colors} onPress={() => edit(overall)} />}
+      {rows.filter((row) => row !== overall).map((p) => {
         const cat = iconOf.get((p.budget.category ?? '').toLowerCase());
         const name = p === overall ? 'Overall monthly budget' : categoryLabel(p.budget.category);
         return <Card key={p.budget.id} colors={colors} style={{ marginBottom: 10, padding: 14 }} accessibilityLabel={`${name}, ${STATE_TEXT[p.state]}, ${formatPaise(p.spentPaise)} of ${formatPaise(p.budget.amount_paise)}`} onPress={() => edit(p)}>
@@ -112,17 +144,55 @@ export function BudgetsView({ scope, categories, colors, refreshKey, onSeeSpendi
       })}
     </>}
 
-    <Sheet visible={editing !== null} onClose={() => setEditing(null)} title={editing?.id ? 'Edit budget' : 'New monthly budget'} colors={colors}>
-      <Labeled sentence label="Applies to" colors={colors}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          <Chip color={palette.purpleFill} label="Overall" active={editing?.category == null} onPress={() => editing && setEditing({ ...editing, category: null })} colors={colors} />
-          {categories.filter((c) => c.type === 'expense').map((c) => <Chip key={c.id} label={categoryLabel(c.name)} color={palette.purpleFill} active={editing?.category?.toLowerCase() === c.name.toLowerCase()} onPress={() => editing && setEditing({ ...editing, category: c.name })} colors={colors} />)}
-        </ScrollView>
-      </Labeled>
-      <Labeled sentence label={`Monthly limit (${currencySymbol()})`} colors={colors}><Input purple colors={colors} value={editing?.amount ?? ''} onChangeText={(t) => editing && setEditing({ ...editing, amount: t })} keyboardType="decimal-pad" placeholder="e.g. 5000" /></Labeled>
-      {error ? <Text style={{ color: palette.expenseText, marginBottom: 8 }}>{error}</Text> : null}
-      <Button purple title="Save budget" onPress={() => void save()} />
-      {editing?.id ? <Button purple title="Delete budget" kind="danger" onPress={() => Alert.alert('Delete budget?', 'Your transactions are not affected.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Delete', style: 'destructive', onPress: () => { void deleteBudget(getServiceDb(), scope, editing.id!).then(() => { setEditing(null); return load(); }); } }])} /> : null}
+    <Sheet visible={editing !== null} onClose={() => setEditing(null)} title={editing?.id ? 'Edit budget' : 'New budget'} handlesOnly colors={colors}
+      footer={<PillButton height={50} kind="filled" label="Save budget" colors={colors} disabled={!valid || busy} onPress={() => void save()} />}>
+      <Text style={{ fontSize: 20, fontWeight: '500', color: colors.text }}>{editing?.id ? 'Edit budget' : 'New budget'}</Text>
+      <Text style={{ fontSize: 13, color: colors.muted, marginBottom: 12 }}>Resets every month</Text>
+      <Segmented purple colors={colors} options={[[ 'overall', 'Overall'], ['category', 'Category']] as const}
+        value={target} onChange={setTarget} disabled={otherOverall ? ['overall'] : undefined} />
+      {otherOverall && <Text style={{ fontSize: 12, color: colors.muted, marginTop: 6 }}>You already have an overall budget</Text>}
+      {target === 'category' && <>
+        <SectionLabel colors={colors}>Category</SectionLabel>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {categories.filter((category) => category.type === 'expense' && !['investment', 'credit card payment'].includes(category.name.toLowerCase())).map((category) => {
+            const unavailable = usedCategories.has(budgetCategoryKey(category.name));
+            const selected = budgetCategoryKey(editing?.category ?? '') === budgetCategoryKey(category.name);
+            return <Pressable key={category.id} accessibilityRole="button" accessibilityState={{ selected, disabled: unavailable }}
+              disabled={unavailable} onPress={() => editing && setEditing({ ...editing, category: category.name })}
+              style={{ minHeight: 44, borderRadius: 22, paddingHorizontal: 9, flexDirection: 'row', alignItems: 'center', gap: 5,
+                opacity: unavailable ? 0.5 : 1, backgroundColor: selected ? palette.purpleFill : colors.card, borderWidth: 0.5, borderColor: colors.border }}>
+              {unavailable ? <CircleCheck size={16} color={colors.muted} /> :
+                <CategoryIcon icon={category.icon} color={selected ? palette.onNavy : category.color} label={category.name} size={22} />}
+              <Text style={{ color: selected ? palette.onNavy : colors.text, fontSize: 13 }}>{categoryLabel(category.name)}</Text>
+            </Pressable>;
+          })}
+        </View>
+      </>}
+      <View style={{ marginTop: 12 }}><FormField amount label="Monthly limit" colors={colors} value={editing?.amount ?? ''}
+        onChangeText={(amount) => editing && setEditing({ ...editing, amount })} keyboardType="decimal-pad" placeholder="0" /></View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>{[500, 1000, 2500, 5000].map((amount) => <Chip key={amount}
+        label={formatPaise(amount * 100)} active={Number(editing?.amount) === amount} color={palette.purpleFill} colors={colors}
+        onPress={() => editing && setEditing({ ...editing, amount: String(amount) })} />)}</View>
+      {preview && <Card colors={colors} style={{ marginTop: 10, gap: 9 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
+          <Text style={{ fontWeight: '500', color: colors.text }}>{target === 'overall' ? 'Total spending' : categoryLabel(editing?.category)} this month</Text>
+          <StatePill state={preview.state} colors={colors} />
+        </View>
+        <Bar percent={preview.percentUsed} state={preview.state} label="Budget preview used" />
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+          <Text style={{ color: colors.muted, fontSize: 12 }}>{formatPaise(preview.spentPaise)} spent · {preview.percentUsed}% of {formatPaise(limit)}</Text>
+          <Text style={{ color: preview.remainingPaise < 0 ? palette.expenseText : colors.text, fontSize: 12 }}>{formatPaise(Math.abs(preview.remainingPaise))} {preview.remainingPaise < 0 ? 'over' : 'left'}</Text>
+        </View>
+      </Card>}
+      {!!error && <Text style={{ color: palette.expenseText, fontSize: 12 }} accessibilityLiveRegion="polite">{error}</Text>}
+      {editing?.id && <Pressable accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center', alignItems: 'center' }}
+        onPress={() => Alert.alert('Delete budget?', 'Your transactions are not affected.', [{ text: 'Cancel', style: 'cancel' },
+          { text: 'Delete', style: 'destructive', onPress: () => { void deleteBudget(getServiceDb(), scope, editing.id!).then(async () => {
+            setEditing(null); await load();
+            if (month !== currentMonth()) setCurrentDashboard(await getBudgetDashboard(getServiceDb(), scope, currentMonth()));
+          }).catch((reason) => setError(reason instanceof Error ? reason.message : 'Could not delete the budget.')); } }])}>
+        <Text style={{ color: palette.expenseText, fontSize: 13, fontWeight: '500' }}>Delete budget</Text>
+      </Pressable>}
     </Sheet>
   </View>;
 }

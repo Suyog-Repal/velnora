@@ -1,3 +1,4 @@
+import { LockKeyhole } from 'lucide-react-native';
 import { ArrowDownLeft, ArrowUpRight, Phone, UserRoundX, Users } from 'lucide-react-native';
 import { SwitchRow } from '../ui/rows';
 import { cardSurface, IconTile } from '../ui/display';
@@ -56,13 +57,14 @@ export function useSplitDraft(scope: string | null, active: boolean): SplitContr
 
 const MODES: readonly (readonly [SplitMode, string])[] = [['equal', 'Equal'], ['exact', 'Exact'], ['percent', '%'], ['shares', 'Shares']];
 
-function PersonChip({ label, active, onPress, colors, trailing, group, locked }: { label: string; active: boolean; onPress: () => void; colors: Colors; trailing?: string; group?: boolean; locked?: boolean }) {
+export function PersonChip({ label, active, onPress, colors, trailing, group, locked }: { label: string; active: boolean; onPress: () => void; colors: Colors; trailing?: string; group?: boolean; locked?: boolean }) {
   return <Pressable disabled={locked} onPress={() => { hapticLight(); onPress(); }} accessibilityRole="button" accessibilityState={{ selected: active, disabled: locked }} accessibilityLabel={`${label}${active ? ', selected' : ''}`}
     style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6, paddingLeft: 6, paddingRight: 12, marginRight: 8, marginBottom: 8, borderRadius: 22, borderWidth: 1.5,
       borderColor: active ? palette.report : colors.border, backgroundColor: active ? tint(palette.report, 0.14) : colors.card, opacity: pressed ? 0.8 : 1, minHeight: 44 })}>
     {group ? (trailing ? <Users size={16} color={palette.report} /> : <UserRoundX size={16} color={palette.report} />)
       : <PayeeAvatar name={toTitleCase(label)} size={26} dark={colors.canvas === palette.darkCanvas} chip={active ? 'selected' : 'neutral'} />}
     <Text numberOfLines={1} style={{ color: colors.text, fontWeight: active ? '500' : '400', maxWidth: 150, fontSize: 13 }}>{label}{trailing ? ' · ' + trailing : ''}</Text>
+    {locked && <LockKeyhole size={13} color={palette.report} />}
   </Pressable>;
 }
 

@@ -18,6 +18,9 @@ export function budgetBarPercent(used: number, limit: number) {
 }
 
 export function summarizeBudgets(rows: BudgetProgress[], totalSpent: number) {
+  const overall = rows.find((row) => row.budget.category === null);
+  if (overall) return { overall: true, used: overall.spentPaise, limit: overall.budget.amount_paise,
+    count: 1, state: overall.state, stateCount: 1, outside: 0 };
   const categories = rows.filter((row) => row.budget.category !== null);
   if (!categories.length) return null;
   const counts: Record<BudgetState, number> = { within: 0, near: 0, exceeded: 0 };
@@ -31,6 +34,17 @@ export function summarizeBudgets(rows: BudgetProgress[], totalSpent: number) {
   }
   const used = [...spending.values()].reduce((sum, amount) => sum + amount, 0);
   const state: BudgetState = counts.exceeded ? 'exceeded' : counts.near ? 'near' : 'within';
-  return { used, limit, count: categories.length, state, stateCount: counts[state],
+  return { overall: false, used, limit, count: categories.length, state, stateCount: counts[state],
     outside: Math.max(0, totalSpent - used) };
+}
+
+export function overviewAxis(largestPaise: number) {
+  const largest = Math.max(100, largestPaise);
+  const unit = 10 ** Math.floor(Math.log10(largest));
+  const stops = [1, 2, 2.5, 4, 5, 6, 8, 10, 12.5];
+  // The approved 580 → 600 example needs slightly less than 5% headroom.
+  const expected = stops.find((stop) => stop * unit >= largest * 1.05);
+  const tighter = stops.find((stop) => stop * unit >= largest * 1.03);
+  const max = (tighter === 6 ? tighter : expected ?? 12.5) * unit;
+  return { max, ticks: Array.from({ length: 5 }, (_, index) => index * max / 4) };
 }

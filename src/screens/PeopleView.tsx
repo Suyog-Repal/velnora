@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { palette, radius } from '../../theme';
-import { ArrowDownUp, CalendarDays, NotebookPen, ArrowLeftRight } from 'lucide-react-native';
+import { ArrowDownUp, CalendarDays, Search, NotebookPen, ArrowLeftRight } from 'lucide-react-native';
 import { Check } from '../../icons';
 import { Chip, EmptyBlock, Input, Labeled, SearchField, Segmented, Sheet, currencySymbol, formatPaise, type Colors } from '../ui/common';
-import { DateField } from '../ui/CalendarDatePicker';
+import { DatePickerModal } from '../ui/CalendarDatePicker';
 import { PayeeRow } from '../components/PayeeRow';
 import { toTitleCase } from '../utils/format';
 import { SummaryCard, SummaryVisibility } from '../components/SummaryCard';
@@ -22,6 +22,12 @@ import {
   type ExpectedDirection, type ExpectedPayment,
 } from '../services/expectedPaymentService';
 import { getServiceDb, syncPendingTransactions } from '../services/transactionService';
+import { PersonChip } from './SplitEditor';
+import { validExpectedDraft } from '../ui/formModel';
+import { FormField } from '../ui/formFields';
+import { showToast } from '../ui/Toast';
+import { localYmd } from '../services/dateUtils';
+import { listContacts } from '../services/splitService';
 import { SplitPeople } from './SplitPeople';
 import { useExpectedReminder } from './ExpectedReminder';
 import type { SplitGroup } from '../services/splitService';
@@ -121,17 +127,19 @@ export function PeopleView({ transactions, categories, session, colors, refreshK
     {person && <PayeeDetailSheet key={person.key} payee={person} transactions={transactions} categories={categories} expected={expected} scope={scope} colors={colors}
       onClose={closePayee} onOpenTx={onOpenTx} onRetryTx={onRetryTx}
       onOpenExpected={openExpected} onAddExpected={addExpectedForPayee} />}
-    <ExpectedForm state={form} people={people} scope={scope} colors={colors} onClose={() => setForm(null)} onSaved={async () => { setForm(null); await changed(); }} />
+    <ExpectedForm state={form} people={people} history={expected} scope={scope} colors={colors} onClose={() => setForm(null)} onSaved={async () => { setForm(null); await changed(); }} />
     <ExpectedDetail item={detail} scope={scope} colors={colors} onClose={() => setDetailId(null)} onChanged={changed} onEdit={(e) => { setDetailId(null); setForm({ edit: e }); }} />
   </View></SummaryVisibility>;
 }
 
-function ExpectedForm({ state, people, scope, colors, onClose, onSaved }: {
-  state: { edit?: ExpectedPayment; person?: string; direction?: ExpectedDirection } | null; people: PersonAggregate[]; scope: string | null; colors: Colors; onClose: () => void; onSaved: () => void;
+function ExpectedForm({ state, people, history, scope, colors, onClose, onSaved }: {
+  state: { edit?: ExpectedPayment; person?: string; direction?: ExpectedDirection } | null; people: PersonAggregate[]; history: ExpectedPayment[]; scope: string | null; colors: Colors; onClose: () => void; onSaved: () => void;
 }) {
   const [direction, setDirection] = useState<ExpectedDirection>('receive');
   const [person, setPerson] = useState(''); const [amount, setAmount] = useState(''); const [note, setNote] = useState(''); const [due, setDue] = useState('');
   const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  const [friends, setFriends] = useState<string[]>([]);
+  const [picker, setPicker] = useState(false);
   const open = state !== null; const edit = state?.edit;
   useEffect(() => {
     if (!state) return;
@@ -139,6 +147,24 @@ function ExpectedForm({ state, people, scope, colors, onClose, onSaved }: {
     setDirection(edit?.direction ?? state.direction ?? 'receive'); setPerson(edit?.person ?? state.person ?? ''); setAmount(edit ? String(edit.amount_paise / 100) : '');
     setNote(edit?.note ?? ''); setDue(edit?.due_date ?? '');
   }, [state, edit]);
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    setFriends([]);
+    try { void listContacts(getServiceDb(), scope).then((contacts) => { if (live) setFriends(contacts.map((contact) => contact.name)); }).catch(() => undefined); }
+    catch { /* Suggestions are optional while the local database is unavailable. */ }
+    return () => { live = false; };
+  }, [open, scope]);
+  const suggestions = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const name of [...friends, ...[...people].sort((a, b) => b.lastAt.localeCompare(a.lastAt)).map((payee) => payee.rawName)]) {
+      const key = payeeDisplayKey(name);
+      if (!names.has(key)) names.set(key, name);
+    }
+    return [...names.values()];
+  }, [friends, people]);
+  const reasons = useMemo(() => [...new Set([...history].sort((a, b) => b.created_at.localeCompare(a.created_at))
+    .map((item) => item.note?.trim()).filter((value): value is string => !!value))].slice(0, 3), [history]);
   const save = async () => {
     setError(''); setBusy(true);
     try {
@@ -148,26 +174,45 @@ function ExpectedForm({ state, people, scope, colors, onClose, onSaved }: {
       if (edit) await updateExpected(db, scope, edit.id, { person, amountPaise, note, dueDate: due.trim() || null });
       else await createExpected(db, scope, { person, amountPaise, note, dueDate: due.trim() || null, direction });
       onSaved();
+      showToast('Saved');
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); }
   };
-  return <Sheet visible={open} onClose={onClose} title={edit ? 'Edit expected payment' : 'New expected payment'} colors={colors}>
-    {!edit ? <Labeled sentence label="Who pays whom" colors={colors}><View style={{ flexDirection: 'row' }}>
-      <Chip label="They will pay me" active={direction === 'receive'} onPress={() => setDirection('receive')} colors={colors} color={palette.purpleFill} />
-      <Chip label="I will pay them" active={direction === 'pay'} onPress={() => setDirection('pay')} colors={colors} color={palette.purpleFill} /></View></Labeled> : null}
-    <Labeled sentence label="Person" colors={colors}>
-      <Input purple colors={colors} value={person} onChangeText={setPerson} placeholder="Name" maxLength={80} />
-      {!edit && people.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 8 }}>{people.slice(0, 8).map((p) => <Chip key={p.key} label={p.name} color={palette.purpleFill} active={payeeDisplayKey(person) === p.key} onPress={() => setPerson(p.rawName)} colors={colors} />)}</ScrollView> : null}
-    </Labeled>
-    <Labeled sentence label={`Amount (${currencySymbol()})`} colors={colors}><Input purple colors={colors} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="0.00" /></Labeled>
-    <Labeled sentence label="Reason / note (optional)" colors={colors}><Input purple colors={colors} value={note} onChangeText={setNote} placeholder="e.g. Dinner split, loan, rent share" maxLength={200} /></Labeled>
-    <Labeled sentence label="Expected by (optional)" colors={colors} hint="Tap to pick a date. Leave empty if there's no date.">
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <View style={{ flex: 1 }}><DateField purple value={due || null} onChange={(ymd) => setDue(ymd)} colors={colors} title="Expected by" placeholder="Select date (optional)" /></View>
-        {due ? <Pressable onPress={() => setDue('')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Clear date" style={{ padding: 6 }}><Text style={{ color: colors.muted, fontSize: 20, lineHeight: 20 }}>×</Text></Pressable> : null}
-      </View>
-    </Labeled>
-    {error ? <Text style={{ color: palette.expenseText, marginBottom: 8 }}>{error}</Text> : null}
-    <PillButton label={edit ? 'Save changes' : 'Add'} kind="filled" colors={colors} onPress={() => void save()} disabled={busy} />
+  const title = edit ? 'Edit expected payment' : 'New expected payment';
+  const key = payeeDisplayKey(person);
+  const matches = suggestions.filter((name) => payeeDisplayKey(name).includes(key)).slice(0, 12);
+  const newName = !!key && !suggestions.some((name) => payeeDisplayKey(name) === key);
+  const quickDates = ([['Today', 0], ['Tomorrow', 1], ['In a week', 7]] as const).map(([label, offset]) => {
+    const date = new Date(); date.setDate(date.getDate() + offset);
+    return [label, localYmd(date)] as const;
+  });
+  return <Sheet visible={open} onClose={onClose} title={title} handlesOnly colors={colors}
+    footer={<PillButton kind="filled" height={50} label={edit ? 'Save changes' : 'Add expected payment'} colors={colors} onPress={() => void save()} disabled={busy || !validExpectedDraft(person, amount)} />}>
+    <Text style={{ color: colors.text, fontSize: 20, fontWeight: '500', marginBottom: 12 }}>{title}</Text>
+    {!edit && <View style={{ marginBottom: 12 }}><Segmented purple colors={colors} value={direction} onChange={setDirection}
+      options={[[ 'receive', 'They will pay me'], ['pay', 'I will pay them']] as const} /></View>}
+    <FormField label={direction === 'receive' ? 'From' : 'To'} colors={colors} value={person} onChangeText={setPerson}
+      icon={<Search size={17} color={colors.muted} />} placeholder="Search or type a name" maxLength={80} />
+    {!edit && (matches.length > 0 || newName) && <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false}>
+      {newName && <PersonChip label={'Add “' + toTitleCase(person) + '” as a new person'} active={false} onPress={() => { setPerson(person.trim()); Keyboard.dismiss(); }} colors={colors} />}
+      {matches.map((name) => <PersonChip key={payeeDisplayKey(name)} label={toTitleCase(name)} active={key === payeeDisplayKey(name)} onPress={() => { setPerson(name); Keyboard.dismiss(); }} colors={colors} />)}
+    </ScrollView>}
+    <FormField label="Amount" amount colors={colors} amountSign={Number(amount) > 0 ? (direction === 'receive' ? '+' : '−') : undefined} tone={direction === 'receive' ? palette.incomeText : colors.text}
+      value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="0" />
+    <FormField label="Reason · optional" colors={colors} value={note} onChangeText={setNote}
+      icon={<NotebookPen size={17} color={colors.muted} />} placeholder="For example, Dinner split or rent share" maxLength={200} />
+    {!edit && reasons.length > 0 && <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+      {reasons.map((reason) => <Chip key={reason} label={reason} color={palette.purpleFill} active={note === reason} onPress={() => setNote(reason)} colors={colors} />)}
+    </View>}
+    <SectionLabel colors={colors}>Expected by · optional</SectionLabel>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+      {quickDates.map(([label, date]) => <Chip key={date} label={label} active={due === date} onPress={() => setDue(date)} colors={colors} color={palette.purpleFill} />)}
+      <PillButton label="Pick a date" colors={colors} icon={<CalendarDays size={15} color={palette.report} />} onPress={() => { Keyboard.dismiss(); setPicker(true); }} />
+      <Chip label="No date" active={!due} onPress={() => setDue('')} colors={colors} color={palette.purpleFill} />
+    </View>
+    {!!due && <PillButton label={new Date(due + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + ' ×'} colors={colors} onPress={() => setDue('')} />}
+    {!!error && <Text style={{ color: palette.expenseText, fontSize: 12 }} accessibilityLiveRegion="polite">{error}</Text>}
+    <DatePickerModal visible={open && picker} value={due || null} colors={colors} purple title="Expected by"
+      onCancel={() => setPicker(false)} onConfirm={(date) => { setDue(date); setPicker(false); }} />
   </Sheet>;
 }
 

@@ -132,7 +132,7 @@ export function buildWeekly(points: TxnPoint[], month: string): SeriesBucket[] {
  * (nothing was recorded, so nothing is shown); the selected month is always present. Months after that with no
  * transactions are genuine zeros.
  */
-export function buildMonthly(points: TxnPoint[], endMonth: string, count = 6): SeriesBucket[] {
+export function buildMonthly(points: TxnPoint[], endMonth: string, count = 6, includeEmpty = false): SeriesBucket[] {
   const all: SeriesBucket[] = [];
   for (let i = count - 1; i >= 0; i -= 1) {
     const key = shiftMonth(endMonth, -i);
@@ -147,6 +147,7 @@ export function buildMonthly(points: TxnPoint[], endMonth: string, count = 6): S
     const i = index.get(formatMonthKey(dt.getFullYear(), dt.getMonth()));
     if (i !== undefined) add(all[i], p);
   }
+  if (includeEmpty) return all;
   const firstWithData = all.findIndex((b) => b.incomePaise > 0 || b.expensePaise > 0);
   const from = firstWithData === -1 ? all.length - 1 : Math.min(firstWithData, all.length - 1);
   return all.slice(from);

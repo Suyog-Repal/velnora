@@ -1,4 +1,6 @@
-import { budgetBarPercent, flowProportions, showChartTick, summarizeBudgets, toggleCategory } from '../../ui/dashboardModel.ts';
+import { budgetBarPercent, flowProportions, overviewAxis, showChartTick, summarizeBudgets, toggleCategory } from '../../ui/dashboardModel.ts';
+import { compactAmount } from '../../ui/displayModel.ts';
+import { validExpectedDraft, validGroupDraft, validPersonName } from '../../ui/formModel.ts';
 import { progressFor, NEAR_LIMIT_PERCENT, type Budget } from '../../services/budgetService.ts';
 import { summarize } from '../../services/cashFlowService.ts';
 import { isNonSpending } from '../../services/ledgerRules.ts';
@@ -298,9 +300,45 @@ test('budget summary preserves the existing threshold, avoids duplicate spending
   assert.equal(budgetBarPercent(100, 0), 0);
   assert.equal(summarizeBudgets([], 10000), null);
   assert.deepEqual(summarizeBudgets([progressFor(food, 11000), progressFor(fuel, 1000)], 15000),
-    { used: 12000, limit: 30000, count: 2, state: 'exceeded', stateCount: 1, outside: 3000 });
+    { overall: false, used: 12000, limit: 30000, count: 2, state: 'exceeded', stateCount: 1, outside: 3000 });
   assert.deepEqual(summarizeBudgets([progressFor(food, 8000), progressFor(budget('FOOD', 12000), 8000)], 8000),
-    { used: 8000, limit: 22000, count: 2, state: 'near', stateCount: 1, outside: 0 });
+    { overall: false, used: 8000, limit: 22000, count: 2, state: 'near', stateCount: 1, outside: 0 });
+});
+
+
+test('overview axis uses the approved examples and four intervals', () => {
+  assert.deepEqual(overviewAxis(3300500), { max: 4000000, ticks: [0, 1000000, 2000000, 3000000, 4000000] });
+  assert.equal(overviewAxis(58000).max, 60000);
+  assert.ok(overviewAxis(0).max > 0);
+});
+
+test('compact money keeps sign and fractional paise', () => {
+  assert.equal(compactAmount(-30300 * 100), '−₹30.3K');
+  assert.equal(compactAmount(12345678), '+₹1.2345678L');
+  assert.equal(compactAmount(0), '₹0');
+});
+
+test('overall budget takes precedence over category budgets', () => {
+  const overall = progressFor({ category: null, amount_paise: 50000 } as Budget, 39500);
+  const category = progressFor({ category: 'Food', amount_paise: 10000 } as Budget, 11000);
+  assert.equal(overall.percentUsed, 79);
+  assert.equal(overall.remainingPaise, 10500);
+  assert.equal(overall.state, 'within');
+  const summary = { overall: true, used: 39500, limit: 50000, count: 1, state: 'within', stateCount: 1, outside: 0 };
+  assert.deepEqual(summarizeBudgets([overall], 39500), summary);
+  assert.deepEqual(summarizeBudgets([category, overall], 39500), summary);
+});
+
+test('sheet submit buttons require a name, participants or an amount as appropriate', () => {
+  assert.equal(validPersonName('  '), false);
+  assert.equal(validPersonName('Mira'), true);
+  assert.equal(validGroupDraft('Goa trip', 0), false);
+  assert.equal(validGroupDraft('  ', 2), false);
+  assert.equal(validGroupDraft('Goa trip', 2), true);
+  assert.equal(validExpectedDraft('Mira', '1.23'), true);
+  assert.equal(validExpectedDraft('Mira', 'Infinity'), false);
+  assert.equal(validExpectedDraft('Mira', '0.001'), false);
+  assert.equal(validExpectedDraft('', '1'), false);
 });
 
 console.log(`\n${passed} format tests passed`);

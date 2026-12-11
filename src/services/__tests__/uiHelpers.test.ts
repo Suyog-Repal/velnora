@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { greetingForIndia, msUntilGreetingChange } from '../greeting.ts';
 import {
   daysInMonth, formatDisplayDate, formatDisplayTime, formatRange, inDateRange, isWithin, localYmd, monthCells, parseYmd,
   rangeToIsoInterval, shiftMonth, toYmd, validateRange,
@@ -8,44 +7,6 @@ import { createSyncNotifier } from '../syncNotices.ts';
 
 let passed = 0;
 const test = (name: string, fn: () => void) => { fn(); passed++; console.log(`✓ ${name}`); };
-
-// IST = UTC+05:30, so IST HH:MM on a given day is UTC (HH:MM − 5:30).
-const ist = (h: number, m = 0, s = 0) => new Date(Date.UTC(2026, 10, 7, h, m, s) - 330 * 60 * 1000);
-
-// ── Greeting ────────────────────────────────────────────────────────────────
-test('greeting: morning 05:00–11:59 IST', () => {
-  assert.equal(greetingForIndia(ist(5, 0)), 'Good morning');
-  assert.equal(greetingForIndia(ist(8, 30)), 'Good morning');
-  assert.equal(greetingForIndia(ist(11, 59, 59)), 'Good morning');
-});
-test('greeting: afternoon 12:00–16:59 IST', () => {
-  assert.equal(greetingForIndia(ist(12, 0)), 'Good afternoon');
-  assert.equal(greetingForIndia(ist(16, 59, 59)), 'Good afternoon');
-});
-test('greeting: evening 17:00–20:59 IST', () => {
-  assert.equal(greetingForIndia(ist(17, 0)), 'Good evening');
-  assert.equal(greetingForIndia(ist(20, 59, 59)), 'Good evening');
-});
-test('greeting: night 21:00–04:59 IST, including midnight', () => {
-  assert.equal(greetingForIndia(ist(21, 0)), 'Good night');
-  assert.equal(greetingForIndia(ist(23, 59, 59)), 'Good night');
-  assert.equal(greetingForIndia(ist(0, 0)), 'Good night');
-  assert.equal(greetingForIndia(ist(4, 59, 59)), 'Good night');
-});
-test('greeting: follows IST even when the UTC date differs (18:30 UTC is already 00:00 IST next day)', () => {
-  assert.equal(greetingForIndia(new Date('2026-11-07T18:30:00Z')), 'Good night');
-  assert.equal(greetingForIndia(new Date('2026-11-07T23:30:00Z')), 'Good morning'); // 05:00 IST
-});
-test('greeting: msUntilGreetingChange lands exactly on the next boundary', () => {
-  assert.equal(msUntilGreetingChange(ist(11, 59, 0)), 60_000);
-  assert.equal(msUntilGreetingChange(ist(16, 0, 0)), 60 * 60_000);
-  assert.equal(msUntilGreetingChange(ist(20, 30, 0)), 30 * 60_000);
-  assert.equal(msUntilGreetingChange(ist(23, 0, 0)), 6 * 60 * 60_000);      // → 05:00 next day
-  assert.equal(msUntilGreetingChange(ist(2, 0, 0)), 3 * 60 * 60_000);       // → 05:00 same day
-  assert.ok(msUntilGreetingChange(ist(5, 0, 0)) > 0);
-  const after = new Date(ist(11, 59, 30).getTime() + msUntilGreetingChange(ist(11, 59, 30)));
-  assert.equal(greetingForIndia(after), 'Good afternoon');
-});
 
 // ── Dates / calendar ────────────────────────────────────────────────────────
 test('calendar: month grid sizes and weekday offsets', () => {

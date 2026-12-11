@@ -1,10 +1,25 @@
-import { formatMinor } from './currency.ts';
+import { activeCurrency, formatMinor } from './currency.ts';
 
 export function amountDisplay(paise: number, sign: 'signed' | 'plain' = 'signed') {
   return {
     text: (paise < 0 ? '−' : paise > 0 && sign === 'signed' ? '+' : '') + formatMinor(Math.abs(paise)),
     tone: paise > 0 && sign === 'signed' ? 'success' : 'neutral',
   };
+}
+
+/** Abbreviate large values without discarding fractional minor units. */
+export function compactAmount(paise: number, sign: 'signed' | 'plain' = 'signed') {
+  const amount = Math.abs(paise);
+  const { symbol, locale, code } = activeCurrency();
+  const lakh = code === 'INR' && amount >= 10_000_000;
+  if (amount < 100_000) return amountDisplay(paise, sign).text;
+  const unit = lakh ? 10_000_000 : 100_000;
+  const number = (amount / unit).toLocaleString(locale, {
+    maximumFractionDigits: amount % 100 ? (lakh ? 7 : 5) : 1,
+    useGrouping: false,
+  });
+  const prefix = paise < 0 ? '−' : sign === 'signed' ? '+' : '';
+  return prefix + symbol + number + (lakh ? 'L' : 'K');
 }
 
 function daysUntil(due: string | null, now: Date): number | null {

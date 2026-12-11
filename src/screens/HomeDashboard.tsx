@@ -34,8 +34,8 @@ export const HIDE_BALANCE_STORAGE_KEY = 'velnora.home.hideBalance.v1';
 const HIDDEN_AMOUNT = '••••••';
 
 // ---------------------------------------------------------------------------------------------------------------- Header
-export function HomeHeader({ greeting, initial, name, photoUri, reviewCount, colors, dark, onProfile, onSearch, onNotifications }: {
-  greeting: string; initial: string; name?: string; photoUri?: string | null; reviewCount: number; colors: Colors; dark: boolean;
+export function HomeHeader({ initial, name, photoUri, reviewCount, colors, dark, onProfile, onSearch, onNotifications }: {
+  initial: string; name?: string; photoUri?: string | null; reviewCount: number; colors: Colors; dark: boolean;
   onProfile: () => void; onSearch: () => void; onNotifications: () => void;
 }) {
   const round = (pressed: boolean) => [s.headerBtn, { backgroundColor: pressed ? tint(palette.report, 0.16) : colors.card, borderColor: colors.border }];
@@ -47,7 +47,7 @@ export function HomeHeader({ greeting, initial, name, photoUri, reviewCount, col
     </Pressable>
     <View style={s.headerText}>
       <Text style={[type.overline, { color: palette.report }]}>VELNORA</Text>
-      <Text style={{ fontSize: 18, fontWeight: '500', color: colors.text, marginTop: 2 }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>{greeting}</Text>
+      <Text style={{ fontSize: 20, fontWeight: '500', color: colors.text, marginTop: 2 }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>Home</Text>
     </View>
     <Pressable onPress={onSearch} accessibilityRole="button" accessibilityLabel="Search transactions" hitSlop={4} style={({ pressed }) => round(pressed)}>
       <Search color={colors.text} size={20} strokeWidth={2} />
@@ -114,14 +114,17 @@ export const RecordedBalanceCard = memo(function RecordedBalanceCard({ balancePa
     : 'Based on transactions recorded in Velnora.';
   const note = fromAccounts ? (accounts.estimated ? 'Estimated from your balances and payments since.' : 'From the balances you entered.') : 'Add your bank balances to see their total.';
   const white = palette.onNavy;
-  return <View style={[s.balance, { borderRadius: 24, overflow: 'hidden', backgroundColor: palette.purpleHeroStart, borderWidth: 0 }]}>
-    <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" pointerEvents="none">
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  return <View onLayout={({ nativeEvent: { layout: { width, height } } }) => setSize((old) => old.width === width && old.height === height ? old : { width, height })} style={[s.balance, { borderRadius: 24, overflow: 'hidden', backgroundColor: palette.purpleHeroStart, borderWidth: 0 }]}>
+    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+    <Svg width={size.width} height={size.height}>
       <Defs><LinearGradient id="recordedBalance" x1="0%" y1="0%" x2="100%" y2="100%">
         <Stop offset="0%" stopColor={dark ? shade(palette.purpleHeroStart, 0.25) : palette.purpleHeroStart} />
         <Stop offset="100%" stopColor={dark ? shade(palette.purpleFill, 0.25) : palette.purpleFill} />
       </LinearGradient></Defs>
-      <Rect width="100%" height="100%" fill="url(#recordedBalance)" />
+      <Rect width={size.width} height={size.height} fill="url(#recordedBalance)" />
     </Svg>
+    </View>
     <View style={s.balanceTop}>
       <Pressable onPress={explain} accessibilityRole="button" accessibilityLabel="What is the recorded balance?" style={[s.balanceTitle, { minHeight: 44 }]}>
         <Text style={{ color: white, fontSize: 13, fontWeight: '500' }}>Recorded balance</Text><Info color={white} size={16} />
@@ -160,6 +163,7 @@ export const MonthlySummary = memo(function MonthlySummary({ cashFlow, colors, o
       <FlowColumn label="Income" paise={cashFlow.monthIncomePaise} colors={colors} onPress={onIncome} />
       <FlowColumn label="Spent" paise={-cashFlow.monthExpensePaise} colors={colors} onPress={onExpenses} />
     </View>
+    {cashFlow.monthRefundPaise > 0 && <Text style={{ color: colors.muted, fontSize: 12 }}>Net includes {formatMinor(cashFlow.monthRefundPaise)} in refunds.</Text>}
     {flow && <View style={{ flexDirection: 'row', height: 6, gap: 3 }}>
       {flow.income > 0 && <View style={{ flex: flow.income, backgroundColor: palette.income, borderRadius: 3 }} />}
       {flow.spent > 0 && <View style={{ flex: flow.spent, backgroundColor: palette.report, borderRadius: 3 }} />}
@@ -195,7 +199,7 @@ export const NeedsReviewBanner = memo(function NeedsReviewBanner({ paise, onRevi
 
 // ------------------------------------------------------------------------------------------------------------ Quick Access
 const QUICK_ICON: Record<QuickAccessId, typeof Plus> = { add: Plus, split: Users, expected: CalendarDays, report: FileChart, investments: TrendingUp };
-/** Two-line tile captions (the Customize list uses the single-line QUICK_ACCESS_LABELS). */
+/** Shortcut captions can be shorter than their Customize labels. */
 const TILE_LABEL: Record<QuickAccessId, string> = {
   add: 'Add transaction', split: 'Split', expected: 'Expected', report: 'Reports', investments: 'Investments',
 };
@@ -209,7 +213,7 @@ function QuickAccessTile({ id, colors, onPress, fixed }: { id: QuickAccessId; co
   return <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={QUICK_ACCESS_LABELS[id]} android_ripple={{ color: tint(color, 0.14), borderless: false }}
     style={({ pressed }) => [s.tile, fixed && s.tileFixed, { backgroundColor: 'transparent', borderWidth: 0, opacity: pressed ? 0.88 : 1, transform: [{ scale: pressed ? 0.97 : 1 }] }]}>
     <View style={[s.tileIcon, { width: 54, height: 54, borderRadius: 27, backgroundColor: tint(color, 0.16) }]}><Icon color={color} size={20} strokeWidth={2} /></View>
-    <Text style={[s.tileLabel, { color: colors.text }]} numberOfLines={1}>{TILE_LABEL[id]}</Text>
+    <Text style={[s.tileLabel, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{TILE_LABEL[id]}</Text>
   </Pressable>;
 }
 
