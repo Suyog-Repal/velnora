@@ -27,7 +27,7 @@ export function KeepAlive({ active, children }: { active: boolean; children: Rea
 }
 const HIDDEN = { display: 'none' as const };
 
-/** "The main scroll view is near its end": lists grow only then, so a screen never holds hundreds of unseen rows. */
+/** The main scroll view is nearing the end of its currently rendered content. */
 const nearEndListeners = new Set<() => void>();
 export function notifyNearEnd(): void { nearEndListeners.forEach((l) => l()); }
 
@@ -38,7 +38,7 @@ export function notifyNearEnd(): void { nearEndListeners.forEach((l) => l()); }
  * Inside a hidden KeepAlive tab the list stops growing and, once the switch away has finished, shrinks back to
  * `initial`, so hiding or re-showing a tab never has to lay out hundreds of rows in the frame after the tap.
  */
-export function useProgressiveCount(total: number, resetKey: string, initial = 24, step = 36, eager = 48): number {
+export function useProgressiveCount(total: number, resetKey: string, initial = 24, step = 12, eager = 48): number {
   const active = useTabActive();
   const [state, setState] = useState({ key: resetKey, count: Math.min(total, initial) });
   let count = state.count;
@@ -53,15 +53,24 @@ export function useProgressiveCount(total: number, resetKey: string, initial = 2
       return () => clearTimeout(t);
     }
     if (count >= Math.min(total, eager)) return;
-    const t = setTimeout(() => setState((s) => (s.key === resetKey ? { key: s.key, count: Math.min(total, eager, s.count + step) } : s)), 16);
+    const t = setTimeout(() => setState((s) => (
+      s.key === resetKey && s.count < Math.min(total, eager)
+        ? { key: s.key, count: Math.min(total, eager, s.count + step) }
+        : s
+    )), 16);
     return () => clearTimeout(t);
   }, [active, count, total, resetKey, step, initial, eager]);
   useEffect(() => {
     if (!active || count >= total) return;
-    const grow = () => setState((s) => (s.key === resetKey ? { key: s.key, count: Math.min(total, Math.max(s.count, eager) + step) } : s));
+    // Several scroll events can arrive before React commits the next batch.
+    const grow = () => setState((s) => (
+      s.key === resetKey && s.count === count
+        ? { key: s.key, count: Math.min(total, count + step) }
+        : s
+    ));
     nearEndListeners.add(grow);
     return () => { nearEndListeners.delete(grow); };
-  }, [active, count, total, resetKey, step, eager]);
+  }, [active, count, total, resetKey, step]);
   return Math.min(count, total);
 }
 
