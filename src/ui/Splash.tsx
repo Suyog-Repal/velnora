@@ -1,58 +1,105 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Dimensions, Easing, Image, StyleSheet, useColorScheme } from 'react-native';
+import { Animated, Easing, Image, StyleSheet, Text, View } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
-import { WELCOME_TOKENS } from '../screens/WelcomeScreen';
-import { MOTION, useReduceMotion } from './motion';
+import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
+import { palette } from '../../theme';
+import { useReduceMotion } from './motion';
 
-// Keep the native splash up from process start. It is hidden only once the app is ready (see below).
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
-/** Same width as app.json's expo-splash-screen imageWidth (200dp canvas); the mark fills 560/1024 of it. Tune on a device if the hand-off shows a jump. */
-const MARK_WIDTH = Math.round(200 * 560 / 1024);
-const MARK_HEIGHT = Math.round(MARK_WIDTH * 209 / 232);
-const EXIT_MS = 350;
+// Match the native image's 200dp canvas and keep the logo centered for the handoff.
+const MARK_CANVAS = 200;
+const REVEAL_MS = 430;
+const EXIT_MS = 180;
 const SAFETY_MS = 6000;
 
-/**
- * The one launch splash. The native splash (neutral background + the Velnora mark, set in app.json) shows from the first frame.
- * This overlay sits beneath it with the same colour and mark. When `ready` (local database + stored-session read done, never the
- * network) the native splash is hidden and this overlay slides up and fades out (350ms). With "remove animations" on it just goes.
- */
 export function Splash({ ready, onFinish }: { ready: boolean; onFinish?: () => void }) {
-  const dark = useColorScheme() === 'dark';
   const reduce = useReduceMotion();
-  const progress = useRef(new Animated.Value(0)).current;
+  const reveal = useRef(new Animated.Value(0)).current;
+  const opacity = useRef(new Animated.Value(1)).current;
   const [done, setDone] = useState(false);
-  const started = useRef(false);
   const [forced, setForced] = useState(false);
-  useEffect(() => { const t = setTimeout(() => setForced(true), SAFETY_MS); return () => clearTimeout(t); }, []); // never stall launch
+  const [logoLoaded, setLogoLoaded] = useState(false);
+  const latest = useRef({ reduce, onFinish });
+  latest.current = { reduce, onFinish };
+  const canExit = forced || (ready && logoLoaded);
 
   useEffect(() => {
-    if ((!ready && !forced) || started.current) return;
-    started.current = true;
-    let raf = 0;
-    let anim: Animated.CompositeAnimation | null = null;
-    const finish = () => { setDone(true); onFinish?.(); };
-    // Let the app's first frame draw under the overlay, then reveal it by hiding the native splash.
-    raf = requestAnimationFrame(() => {
+    if (done) return;
+    const timer = setTimeout(() => setForced(true), SAFETY_MS);
+    return () => clearTimeout(timer);
+  }, [done]);
+
+  useEffect(() => {
+    if (!canExit) return;
+    let active = true;
+    let animation: Animated.CompositeAnimation | undefined;
+    const finish = () => {
+      if (!active) return;
+      setDone(true);
+      latest.current.onFinish?.();
+    };
+    const frame = requestAnimationFrame(() => {
       void SplashScreen.hideAsync().catch(() => undefined).then(() => {
-        if (reduce) { finish(); return; }
-        anim = Animated.timing(progress, { toValue: 1, duration: EXIT_MS, easing: MOTION.easeOut, useNativeDriver: true });
-        anim.start(({ finished }) => { if (finished) finish(); });
+        if (!active) return;
+        if (latest.current.reduce || forced) { finish(); return; }
+        animation = Animated.sequence([
+          Animated.timing(reveal, { toValue: 1, duration: REVEAL_MS, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+          Animated.timing(opacity, { toValue: 0, duration: EXIT_MS, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+        ]);
+        animation.start(({ finished }) => { if (finished) finish(); });
       });
     });
-    return () => { cancelAnimationFrame(raf); anim?.stop(); };
-  }, [ready, forced, reduce, progress]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => {
+      active = false;
+      cancelAnimationFrame(frame);
+      animation?.stop();
+    };
+  }, [canExit, forced, opacity, reveal]);
 
   if (done) return null;
-  const { height } = Dimensions.get('window');
-  return <Animated.View pointerEvents={ready || forced ? 'none' : 'auto'} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-    style={[StyleSheet.absoluteFill, {
-      backgroundColor: dark ? WELCOME_TOKENS.dark.background : WELCOME_TOKENS.light.background,
-      alignItems: 'center', justifyContent: 'center', zIndex: 999,
-      opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
-      transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [0, -height * 0.06] }) }],
-    }]}>
-    <Image source={require('../../assets/velnora-mark.png')} style={{ width: MARK_WIDTH, height: MARK_HEIGHT }} resizeMode="contain" fadeDuration={0} />
+  const ring = reveal.interpolate({ inputRange: [0, 0.35, 1], outputRange: [0, 0.75, 0.16] });
+  return <Animated.View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+    style={[StyleSheet.absoluteFill, styles.surface, { opacity }]}>
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: reveal }]}>
+      <Svg width="100%" height="100%">
+        <Defs><RadialGradient id="launchGlow" cx="50%" cy="48%" rx="65%" ry="60%">
+          <Stop offset="0%" stopColor={palette.purpleFill} />
+          <Stop offset="52%" stopColor={palette.purpleHeroStart} />
+          <Stop offset="100%" stopColor={palette.splashBase} />
+        </RadialGradient></Defs>
+        <Rect width="100%" height="100%" fill="url(#launchGlow)" />
+      </Svg>
+    </Animated.View>
+    <View style={styles.center}>
+      <Animated.View style={[styles.orbit, {
+        opacity: ring,
+        transform: [{ scale: reveal.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1.45] }) }],
+      }]} />
+      <Animated.View style={{
+        transform: [
+          { translateY: reveal.interpolate({ inputRange: [0, 1], outputRange: [0, -22] }) },
+          { scale: reveal.interpolate({ inputRange: [0, 0.65, 1], outputRange: [1, 1.13, 1.06] }) },
+        ],
+      }}>
+        <Image source={require('../../assets/splash-purple-mark.png')} style={styles.mark} resizeMode="contain"
+          fadeDuration={0} onLoadEnd={() => setLogoLoaded(true)} />
+      </Animated.View>
+      <Animated.View style={[styles.label, {
+        opacity: reveal.interpolate({ inputRange: [0, 0.28, 0.85, 1], outputRange: [0, 0, 1, 1] }),
+        transform: [{ translateY: reveal.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }],
+      }]}>
+        <Text style={styles.wordmark} maxFontSizeMultiplier={1.4}>VELNORA</Text>
+      </Animated.View>
+    </View>
   </Animated.View>;
 }
+
+const styles = StyleSheet.create({
+  surface: { backgroundColor: palette.splashBase, alignItems: 'center', justifyContent: 'center', zIndex: 999 },
+  center: { alignItems: 'center', justifyContent: 'center' },
+  mark: { width: MARK_CANVAS, height: MARK_CANVAS },
+  orbit: { position: 'absolute', width: 138, height: 138, borderRadius: 69, borderWidth: 1, borderColor: palette.onNavy },
+  label: { position: 'absolute', top: 142, alignItems: 'center' },
+  wordmark: { color: palette.onNavy, fontSize: 19, fontWeight: '600', letterSpacing: 5 },
+});
