@@ -4,7 +4,14 @@ import { palette } from '../../theme';
 import { resolvePaymentAppLogo } from './paymentAppLogoModel';
 import type { Colors } from './common';
 
-const ASSETS: Readonly<Record<string, ImageSourcePropType>> = {};
+const ASSETS: Readonly<Record<string, ImageSourcePropType>> = {
+  'com.google.android.apps.nbu.paisa.user': require('../../assets/payment-apps/google-pay.png'),
+  'com.phonepe.app': require('../../assets/payment-apps/phonepe.png'),
+  'net.one97.paytm': require('../../assets/payment-apps/paytm.png'),
+  'in.org.npci.upiapp': require('../../assets/payment-apps/bhim.png'),
+  'com.dreamplug.androidapp': require('../../assets/payment-apps/cred.png'),
+  'com.truecaller': require('../../assets/payment-apps/truecaller.png'),
+};
 export const hasPaymentAppLogo = (appId: string) => resolvePaymentAppLogo(appId, ASSETS).asset !== undefined;
 
 export const PaymentAppLogo = memo(function PaymentAppLogo({ appId, size, colors }: { appId: string; size: number; colors: Colors }) {
