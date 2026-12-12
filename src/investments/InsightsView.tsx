@@ -1,10 +1,16 @@
+import { ActivityIndicator, Alert } from 'react-native';
+import { ArrowDownRight, ArrowUpRight, CalendarDays, CalendarSearch, Info } from 'lucide-react-native';
+import { AmountText } from '../ui/display';
+import { FundTile, NoteCard, investmentStyles as ds, surface } from './display';
+import { ContributionBars as Bars } from './ContributionBars';
+import { AllocationChart } from './AllocationChart';
+import { comparisonParts } from './displayModel';
 /**
  * Investments > Insights: contributions over time, allocation, month and year analysis, and exports, all from what
  * the person recorded. No valuation data exists, so no value, return or performance chart is drawn; the screen says so.
  */
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
-import Svg, { Circle } from 'react-native-svg';
 import { palette, radius, space, tint } from '../../theme';
 import { type } from '../../typography';
 import { ChevronLeft, ChevronRight, FileText } from '../../icons';
@@ -18,15 +24,13 @@ import { formatDisplayDate, type Ymd } from '../services/dateUtils';
 import { moneyFormatFor } from './alarmMirror';
 import {
   RANGE_LABELS, allocation, analyzePeriod, compareContributions, monthKey, monthPeriod, monthTitle, monthlySeries, rangeFor, shiftMonth, yearOf, yearPeriod, yearTitle,
-  type AllocationBy, type InvestData, type MonthBucket, type Period, type PeriodAnalysis, type RangePreset, type YearKind,
+  type AllocationBy, type InvestData, type Period, type PeriodAnalysis, type RangePreset, type YearKind,
 } from './analytics';
 import { exportInvestments } from './investExport';
 
-const SERIES = ['#7951E5', '#BD9EF7', '#76C8AC', '#DBA04E', '#D87EAD'];
-const PLOT = 120;
-const pctText = (tenths: number) => `${(tenths / 10).toFixed(1)}%`;
 
-export function InsightsView({ data, accounts, today, colors }: { data: InvestData; accounts: Map<string, string>; today: Ymd; colors: Colors }) {
+
+export function InsightsView({ data, accounts, today, colors, onOpenPlan }: { onOpenPlan: (id: string) => void; data: InvestData; accounts: Map<string, string>; today: Ymd; colors: Colors }) {
   const [preset, setPreset] = useState<RangePreset>('6m');
   const [custom, setCustom] = useState<Period>({ from: monthPeriod(monthKey(today)).from, to: today });
   const [by, setBy] = useState<AllocationBy>('plan');
@@ -40,7 +44,6 @@ export function InsightsView({ data, accounts, today, colors }: { data: InvestDa
   const range = useMemo(() => analyzePeriod(data, period, today), [data, period.from, period.to, today]); // eslint-disable-line react-hooks/exhaustive-deps
   const series = useMemo(() => monthlySeries(data.txns, period), [data, period.from, period.to]); // eslint-disable-line react-hooks/exhaustive-deps
   const slices = useMemo(() => allocation(data, period, by), [data, period.from, period.to, by]); // eslint-disable-line react-hooks/exhaustive-deps
-  const allocatedPaise = slices.reduce((sum, slice) => sum + slice.paise, 0);
   const monthA = useMemo(() => analyzePeriod(data, monthPeriod(month), today), [data, month, today]);
   const prevMonthA = useMemo(() => analyzePeriod(data, monthPeriod(shiftMonth(month, -1)), today), [data, month, today]);
   const yearP = yearPeriod(year, yearKind);
@@ -50,27 +53,31 @@ export function InsightsView({ data, accounts, today, colors }: { data: InvestDa
   const thisYear = yearOf(today, yearKind);
 
   const doExport = async (kind: 'pdf' | 'csv') => {
+    if (exporting) return;
     setExporting(kind); setSaveable(null);
     const cur = activeCurrency();
+    try {
     const r = await exportInvestments(expoReportExportPort, { data, period, today, currencyCode: cur.code, money: moneyFormatFor(cur), accounts, generatedAt: new Date() }, kind);
     setExporting(null);
     if (r.ok) return;
     if (!r.cancelled) showToast(r.error, 'warning', 'invest-export');
     if (r.file) setSaveable(r.file);
+    } catch (e) { showToast(e instanceof Error ? e.message : 'Export failed', 'warning'); }
+    finally { setExporting(null); }
   };
 
   return <View>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingVertical: 4 }}>
-      {(Object.keys(RANGE_LABELS) as RangePreset[]).map((p) => <Chip key={p} label={RANGE_LABELS[p]} active={preset === p} colors={colors} onPress={() => setPreset(p)} />)}
+      {(Object.keys(RANGE_LABELS) as RangePreset[]).map((p) => <Chip color={palette.purpleFill} key={p} label={RANGE_LABELS[p]} active={preset === p} colors={colors} onPress={() => setPreset(p)} />)}
     </ScrollView>
     {preset === 'custom' ? <View style={{ flexDirection: 'row', gap: 10, marginTop: space.sm }}>
-      <View style={{ flex: 1 }}><Labeled label="From" colors={colors}><DateField value={custom.from} max={custom.to} onChange={(from) => setCustom((c) => ({ ...c, from }))} colors={colors} title="From" /></Labeled></View>
-      <View style={{ flex: 1 }}><Labeled label="To" colors={colors}><DateField value={custom.to} min={custom.from} onChange={(to) => setCustom((c) => ({ ...c, to }))} colors={colors} title="To" /></Labeled></View>
+      <View style={{ flex: 1 }}><Labeled sentence label="From" colors={colors}><DateField purple value={custom.from} max={custom.to} onChange={(from) => setCustom((c) => ({ ...c, from }))} colors={colors} title="From" /></Labeled></View>
+      <View style={{ flex: 1 }}><Labeled sentence label="To" colors={colors}><DateField purple value={custom.to} min={custom.from} onChange={(to) => setCustom((c) => ({ ...c, to }))} colors={colors} title="To" /></Labeled></View>
     </View> : null}
-    <Text style={{ color: colors.muted, ...type.caption, marginTop: 6 }}>{formatDisplayDate(period.from)} – {formatDisplayDate(period.to)}</Text>
+    <View style={[ds.row, { marginTop: 6 }]}><CalendarDays size={14} color={colors.muted} /><Text style={[ds.caption, { color: colors.muted }]}>{formatDisplayDate(period.from)} – {formatDisplayDate(period.to)}</Text></View>
 
     <Section title="Contributions" colors={colors}>
-      <Text style={{ color: colors.text, ...type.display, marginBottom: space.md }}>{formatPaise(range.totals.contributedPaise)}</Text>
+      <View style={{ marginBottom: 12 }}><AmountText fit colors={colors} paise={range.totals.contributedPaise} sign="plain" style={{ fontSize: 30 }} /></View>
       {series.some((b) => b.contributedPaise || b.redeemedPaise)
         ? <Bars buckets={series} selected={month} onSelect={(m) => setMonth(m)} colors={colors} />
         : <Empty text="No contributions recorded in this range." colors={colors} />}
@@ -78,65 +85,57 @@ export function InsightsView({ data, accounts, today, colors }: { data: InvestDa
     </Section>
 
     <Section title="Allocation" colors={colors}>
-      <Segmented options={[['plan', 'By plan'], ['platform', 'By platform'], ['type', 'By type']] as const} value={by} onChange={setBy} colors={colors} />
+      <Segmented purple options={[['plan', 'By plan'], ['platform', 'By platform'], ['type', 'By type']] as const} value={by} onChange={setBy} colors={colors} />
       {slices.length ? <>
-        <View style={{ alignItems: 'center', justifyContent: 'center', marginVertical: space.md }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-          <Svg width={140} height={140} viewBox="0 0 140 140">
-            {slices.map((slice, index) => {
-              const circumference = 2 * Math.PI * 57;
-              const previous = slices.slice(0, index).reduce((sum, entry) => sum + entry.paise, 0);
-              return <Circle key={slice.key} cx={70} cy={70} r={57} fill="none" stroke={SERIES[index % SERIES.length]} strokeWidth={15}
-                strokeDasharray={[circumference * slice.paise / allocatedPaise, circumference]}
-                strokeDashoffset={-circumference * previous / allocatedPaise} rotation={-90} origin="70, 70" />;
-            })}
-          </Svg>
-          <View style={{ position: 'absolute', width: 100, alignItems: 'center' }}>
-            <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: colors.text, ...type.bodyStrong }}>{formatPaise(allocatedPaise)}</Text>
-          </View>
-        </View>
-        {slices.map((s, i) => <View key={s.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 7 }} accessible accessibilityLabel={`${s.label}, ${pctText(s.tenths)}, ${formatPaise(s.paise)}`}>
-          <View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: SERIES[i % SERIES.length] }} />
-          <Text style={{ color: colors.text, ...type.body, flex: 1 }} numberOfLines={1}>{s.label}</Text>
-          <Text style={{ color: colors.muted, ...type.caption }}>{pctText(s.tenths)}</Text>
-          <Text style={{ color: colors.text, ...type.bodyStrong, minWidth: 84, textAlign: 'right' }}>{formatPaise(s.paise)}</Text>
-        </View>)}
+        <AllocationChart key={by} slices={slices} platform={by === 'platform'} colors={colors} />
         <Text style={{ color: colors.muted, ...type.caption }}>Shares of the amount contributed in this range, not of current value.</Text>
       </> : <Empty text="Nothing contributed in this range." colors={colors} />}
     </Section>
 
     <SummaryCard a={range} colors={colors} />
+    {range.notRecordedCount > 0 && <Pressable accessibilityRole="button" onPress={() => {
+      const id = range.perPlan.find(p => p.notRecorded)?.planId; if (id) onOpenPlan(id);
+    }} style={[ds.row, { backgroundColor: palette.warningBg, borderRadius: 18, padding: 14, marginTop: 12 }]}>
+      <CalendarSearch size={22} color={palette.amber} /><View style={ds.fill}>
+      <Text style={{ color: palette.amber, fontSize: 14, fontWeight: '500' }}>{range.notRecordedCount} plan dates not recorded</Text>
+      <Text style={[ds.caption, { color: palette.amber }]}>Record them if they were paid</Text></View><ChevronRight size={19} color={palette.amber} />
+    </Pressable>}
 
     <Section title="Month" colors={colors}>
       <Stepper label={monthTitle(month)} onPrev={() => setMonth((m) => shiftMonth(m, -1))} onNext={() => setMonth((m) => shiftMonth(m, 1))} canNext={month < monthKey(today)} colors={colors} />
-      <Analysis a={monthA} previous={prevMonthA} previousLabel="last month" colors={colors} />
+      <Analysis a={monthA} previous={prevMonthA} previousLabel="last month" colors={colors} data={data} />
     </Section>
 
     <Section title="Year" colors={colors}>
-      <Segmented options={[['financial', 'Financial year'], ['calendar', 'Calendar year']] as const} value={yearKind}
+      <Segmented purple options={[['financial', 'Financial year'], ['calendar', 'Calendar year']] as const} value={yearKind}
         onChange={(k) => { setYearKind(k); setYear(yearOf(today, k)); }} colors={colors} />
       <View style={{ marginTop: space.md }}>
         <Stepper label={yearTitle(year, yearKind)} onPrev={() => setYear((y) => y - 1)} onNext={() => setYear((y) => y + 1)} canNext={year < thisYear} colors={colors} />
       </View>
-      {yearSeries.some((b) => b.contributedPaise || b.redeemedPaise) ? <Bars buckets={yearSeries} selected={null} onSelect={(m) => setMonth(m)} colors={colors} /> : null}
-      <Analysis a={yearA} previous={prevYearA} previousLabel="the year before" colors={colors} />
+      <Bars panel={false} buckets={yearSeries} selected={monthKey(today)} onSelect={(m) => setMonth(m)} colors={colors} />
+      <Analysis a={yearA} previous={prevYearA} previousLabel="the year before" colors={colors} data={data} />
     </Section>
 
     <Section title="Export" colors={colors}>
       <Text style={{ color: colors.muted, ...type.caption, marginBottom: space.sm }}>For {formatDisplayDate(period.from)} – {formatDisplayDate(period.to)}. Files are created on this phone and shared only where you choose.</Text>
-      <View style={{ flexDirection: 'row', gap: 10 }}>
-        <View style={{ flex: 1 }}><Button title="PDF" icon={FileText} kind="ghost" busy={exporting === 'pdf'} disabled={!!exporting} onPress={() => void doExport('pdf')} /></View>
-        <View style={{ flex: 1 }}><Button title="CSV" icon={FileText} kind="ghost" busy={exporting === 'csv'} disabled={!!exporting} onPress={() => void doExport('csv')} /></View>
+      <View style={[ds.row, { gap: 10 }]}>
+        {(['pdf', 'csv'] as const).map(kind => <Pressable key={kind} accessibilityRole="button" accessibilityLabel={'Export ' + kind.toUpperCase()}
+          accessibilityState={{ disabled: !!exporting, busy: exporting === kind }} disabled={!!exporting} onPress={() => void doExport(kind)}
+          style={[ds.row, { flex: 1, minHeight: 46, justifyContent: 'center', backgroundColor: palette.emeraldSoft, borderRadius: 999, opacity: exporting ? 0.6 : 1 }]}>
+          {exporting === kind ? <ActivityIndicator color={palette.report} size="small" /> : <FileText size={18} color={palette.report} />}
+          <Text style={{ color: palette.report, fontSize: 15, fontWeight: '500' }}>{kind.toUpperCase()}</Text>
+        </Pressable>)}
       </View>
-      {saveable ? <Button title="Save to device instead" kind="ghost" onPress={() => void saveExportedFile(expoReportExportPort, saveable).then((r) => { if (!r.cancelled) showToast(r.message, r.ok ? 'success' : 'warning', 'invest-export'); })} /> : null}
+      {saveable ? <Button purple title="Save to device instead" kind="ghost" onPress={() => void saveExportedFile(expoReportExportPort, saveable).then((r) => { if (!r.cancelled) showToast(r.message, r.ok ? 'success' : 'warning', 'invest-export'); })} /> : null}
     </Section>
 
-    <Text style={{ color: colors.muted, ...type.caption, marginTop: space.lg }}>Portfolio value and performance charts need valuation data, which Velnora doesn’t have, so they aren’t shown.</Text>
+    <NoteCard colors={colors}>Portfolio value and performance charts need valuation data, which Velnora doesn't have, so they aren't shown. Investment records are stored on this device.</NoteCard>
   </View>;
 }
 
 function Section({ title, colors, children }: { title: string; colors: Colors; children: React.ReactNode }) {
-  return <View style={{ marginTop: space.lg, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, padding: space.lg }}>
-    <Text style={{ color: colors.text, ...type.section, marginBottom: space.md }}>{title}</Text>
+  return <View style={{ marginTop: space.lg, ...surface(colors), padding: 16 }}>
+    <Text style={{ color: title === 'Contributions' ? colors.muted : colors.text, fontSize: title === 'Contributions' ? 13 : 15, fontWeight: '500', marginBottom: 12 }}>{title}</Text>
     {children}
   </View>;
 }
@@ -145,7 +144,7 @@ const Empty = ({ text, colors }: { text: string; colors: Colors }) => <Text styl
 
 function Stepper({ label, onPrev, onNext, canNext, colors }: { label: string; onPrev: () => void; onNext: () => void; canNext: boolean; colors: Colors }) {
   const btn = (Icon: typeof ChevronLeft, onPress: () => void, enabled: boolean, a11y: string) => <Pressable onPress={onPress} disabled={!enabled} accessibilityRole="button" accessibilityLabel={a11y}
-    style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', opacity: !enabled ? 0.3 : pressed ? 0.6 : 1 })}>
+    style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', opacity: !enabled ? 0.4 : pressed ? 0.6 : 1 })}>
     <Icon color={colors.text} size={20} />
   </Pressable>;
   return <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -157,81 +156,50 @@ function Stepper({ label, onPrev, onNext, canNext, colors }: { label: string; on
 
 function SummaryCard({ a, colors }: { a: PeriodAnalysis; colors: Colors }) {
   const t = a.totals;
-  const cell = (label: string, value: string, sub?: string) => <View style={{ width: '50%', paddingVertical: 8, paddingRight: 8 }}>
-    <Text style={{ color: colors.muted, ...type.label }}>{label}</Text>
-    <Text style={{ color: colors.text, ...type.bodyStrong, marginTop: 2 }}>{value}</Text>
-    {sub ? <Text style={{ color: colors.muted, ...type.caption }}>{sub}</Text> : null}
-  </View>;
-  return <View style={{ marginTop: space.md, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, padding: space.lg, flexDirection: 'row', flexWrap: 'wrap' }}>
-    {cell('CONTRIBUTED', formatPaise(t.contributedPaise), `${t.contributionCount} recorded`)}
-    {cell('REDEEMED', formatPaise(t.redeemedPaise), `${t.redemptionCount} recorded`)}
-    {cell('REALIZED', t.redemptionCount ? (t.realizedPaise === null ? 'Unknown' : `${t.realizedPaise < 0 ? '−' : ''}${formatPaise(Math.abs(t.realizedPaise))}`) : '—', t.realizedPaise === null ? 'Cost of redeemed units missing' : undefined)}
-    {cell('CURRENT VALUE', 'Not available', 'No valuation data')}
-    {t.pendingCount ? cell('PENDING', formatPaise(t.pendingPaise), `${t.pendingCount} not confirmed`) : null}
-    {a.notRecordedCount ? cell('PLAN DATES NOT RECORDED', String(a.notRecordedCount), 'Record them if they were paid') : null}
+  const cell = (label: string, amount: number | null, sub?: string, unavailable?: string) =>
+    <View style={[surface(colors), { flex: 1, padding: 14, minWidth: 0, gap: 3 }]}>
+      <View style={ds.row}><Text style={[ds.caption, { color: colors.muted }]}>{label}</Text>
+        {label === 'Current value' && <Pressable accessibilityRole="button" accessibilityLabel="Why not available" onPress={() => Alert.alert('No valuation data', "Portfolio value and performance charts need valuation data, which Velnora doesn't have, so they aren't shown.")}
+          style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}><Info size={13} color={colors.muted} /></Pressable>}
+      </View>
+      {amount !== null ? <AmountText fit colors={colors} paise={amount} sign="plain" style={{ fontSize: 20 }} /> :
+        <Text style={{ fontSize: unavailable === 'Not available' ? 16 : 20, fontWeight: '500', color: colors.muted }}>{unavailable}</Text>}
+      {sub && <Text style={{ fontSize: 11, color: colors.muted }}>{sub}</Text>}
+    </View>;
+  return <View style={{ gap: 10, marginTop: 14 }}>
+    <View style={[ds.row, { alignItems: 'stretch' }]}>{cell('Contributed', t.contributedPaise, t.contributionCount + ' recorded')}{cell('Redeemed', t.redeemedPaise, t.redemptionCount + ' recorded')}</View>
+    <View style={[ds.row, { alignItems: 'stretch' }]}>{cell('Realised', t.redemptionCount ? t.realizedPaise : null, t.realizedPaise === null ? 'Cost of redeemed units missing' : undefined, t.redemptionCount ? 'Unknown' : '—')}{cell('Current value', null, 'No valuation data', 'Not available')}</View>
+    {t.pendingCount > 0 && cell('Pending', t.pendingPaise, t.pendingCount + ' not confirmed')}
   </View>;
 }
 
-function Analysis({ a, previous, previousLabel, colors }: { a: PeriodAnalysis; previous: PeriodAnalysis; previousLabel: string; colors: Colors }) {
+function Analysis({ a, previous, previousLabel, colors, data }: { a: PeriodAnalysis; previous: PeriodAnalysis; previousLabel: string; colors: Colors; data: InvestData }) {
   const t = a.totals;
   const cmp = compareContributions(a, previous);
-  const line = (label: string, value: string, color = colors.text) => <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6, gap: 12 }}>
-    <Text style={{ color: colors.muted, ...type.body }}>{label}</Text><Text style={{ color, ...type.bodyStrong }}>{value}</Text>
+  const line = (label: string, value: string, color = colors.text) => <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 9, gap: 12 }}>
+    <Text style={{ color: colors.muted, fontSize: 14, flex: 1 }}>{label}</Text><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ color, fontSize: 14, fontWeight: '500', flexShrink: 1, textAlign: 'right', fontVariant: ['tabular-nums'] }}>{value}</Text>
   </View>;
   const empty = !t.contributionCount && !t.redemptionCount && !t.pendingCount && !a.failedCount && !a.notRecordedCount;
   if (empty) return <Empty text="Nothing recorded and no plan dates in this period." colors={colors} />;
-  return <View style={{ marginTop: space.sm }}>
-    {line('Contributed', `${formatPaise(t.contributedPaise)} (${t.contributionCount})`)}
-    {a.recordedDates || a.notRecordedCount ? line('Plan dates recorded', `${a.recordedDates} of ${a.recordedDates + a.notRecordedCount}`) : null}
-    {t.pendingCount ? line('Pending', `${formatPaise(t.pendingPaise)} (${t.pendingCount})`, palette.warning) : null}
+  const parts = cmp ? comparisonParts(cmp.changePaise, cmp.changeTenths) : null;
+  const Arrow = parts?.arrow === 'down' ? ArrowDownRight : ArrowUpRight;
+  return <View style={{ marginTop: 8 }}>
+    {line('Contributed', formatPaise(t.contributedPaise) + ' (' + t.contributionCount + ')')}
+    {a.recordedDates || a.notRecordedCount ? line('Plan dates recorded', a.recordedDates + ' of ' + (a.recordedDates + a.notRecordedCount)) : null}
+    {t.pendingCount ? line('Pending', formatPaise(t.pendingPaise) + ' (' + t.pendingCount + ')', palette.amber) : null}
     {a.failedCount ? line('Failed', String(a.failedCount), palette.expenseText) : null}
     {a.cancelledCount ? line('Cancelled', String(a.cancelledCount), colors.muted) : null}
     {t.redemptionCount ? line('Redeemed', formatPaise(t.redeemedPaise)) : null}
-    {t.redemptionCount ? line('Realized', t.realizedPaise === null ? 'Unknown' : `${t.realizedPaise >= 0 ? 'Gain' : 'Loss'} ${formatPaise(Math.abs(t.realizedPaise))}`) : null}
-    {cmp ? line(`Compared with ${previousLabel}`, `${cmp.changePaise >= 0 ? '+' : '−'}${formatPaise(Math.abs(cmp.changePaise))}${cmp.changeTenths !== null ? ` (${cmp.changeTenths >= 0 ? '+' : '−'}${pctText(Math.abs(cmp.changeTenths))})` : ''}`) : null}
-    {a.perPlan.length ? <View style={{ marginTop: space.sm, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: space.sm }}>
-      {a.perPlan.map((r) => <View key={r.planId} style={{ paddingVertical: 6 }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
-          <Text style={{ color: colors.text, ...type.body, flex: 1 }} numberOfLines={1}>{r.name}</Text>
-          <Text style={{ color: colors.text, ...type.bodyStrong }}>{formatPaise(r.contributedPaise)}</Text>
-        </View>
-        <Text style={{ color: colors.muted, ...type.caption }}>{[r.platform, `${r.contributions} contribution${r.contributions === 1 ? '' : 's'}`, r.redeemedPaise ? `redeemed ${formatPaise(r.redeemedPaise)}` : '', r.notRecorded ? `${r.notRecorded} date${r.notRecorded === 1 ? '' : 's'} not recorded` : ''].filter(Boolean).join(' · ')}</Text>
-      </View>)}
-    </View> : null}
+    {t.redemptionCount ? line('Realised', t.realizedPaise === null ? 'Unknown' : (t.realizedPaise >= 0 ? 'Gain ' : 'Loss ') + formatPaise(Math.abs(t.realizedPaise))) : null}
+    {cmp && parts && <View style={[ds.row, { paddingVertical: 9 }]}>
+      <Text style={{ flex: 1, color: colors.muted, fontSize: 14 }}>Compared with {previousLabel}</Text><Arrow size={16} color={colors.text} />
+      <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 14, fontWeight: '500', color: colors.text, flexShrink: 1, fontVariant: ['tabular-nums'] }}>{parts.sign + formatPaise(Math.abs(cmp.changePaise)) + parts.percent}</Text>
+    </View>}
+    {a.perPlan.map(r => <View key={r.planId} style={[ds.row, { paddingVertical: 12, borderTopWidth: 0.5, borderColor: colors.border }]}>
+      <FundTile size={40} platform={r.platform} colors={colors} /><View style={ds.fill}>
+        <Text style={{ color: colors.text, fontSize: 14, fontWeight: '500' }}>{r.name}</Text>
+        <Text style={[ds.caption, { color: colors.muted }]}>{[r.platform, r.contributions + ' contribution' + (r.contributions === 1 ? '' : 's'), r.redeemedPaise ? 'redeemed ' + formatPaise(r.redeemedPaise) : '', r.notRecorded ? r.notRecorded + ' date' + (r.notRecorded === 1 ? '' : 's') + ' not recorded' : ''].filter(Boolean).join(' · ')}</Text>
+      </View><View style={{ maxWidth: '30%' }}><AmountText colors={colors} paise={r.contributedPaise} sign="plain" style={{ fontSize: 15 }} /></View>
+    </View>)}
   </View>;
 }
-
-/** Contributions per month (and redemptions, when any). Tapping a month selects it. Every bar has a spoken label. */
-function Bars({ buckets, selected, onSelect, colors }: { buckets: MonthBucket[]; selected: string | null; onSelect: (month: string) => void; colors: Colors }) {
-  const max = Math.max(1, ...buckets.map((b) => Math.max(b.contributedPaise, b.redeemedPaise)));
-  const hasRedeemed = buckets.some((b) => b.redeemedPaise);
-  const h = (p: number) => (p ? Math.max(3, Math.round((p / max) * PLOT)) : 0);
-  const shown = buckets.find((b) => b.month === selected) ?? null;
-  return <View>
-    <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 6, minWidth: '100%' }}>
-        {buckets.map((b) => {
-          const on = b.month === selected;
-          return <Pressable key={b.month} onPress={() => onSelect(b.month)} accessibilityRole="button" accessibilityState={{ selected: on }}
-            accessibilityLabel={`${b.label}: contributed ${formatPaise(b.contributedPaise)}${b.redeemedPaise ? `, redeemed ${formatPaise(b.redeemedPaise)}` : ''}`}
-            style={{ alignItems: 'center', minWidth: 40, flex: 1, borderRadius: 8, paddingTop: 6, backgroundColor: on ? tint(SERIES[0], 0.12) : 'transparent' }}>
-            <View style={{ height: PLOT, flexDirection: 'row', alignItems: 'flex-end', gap: 2 }}>
-              <View style={{ width: hasRedeemed ? 10 : 18, height: h(b.contributedPaise), backgroundColor: on ? SERIES[0] : SERIES[1], borderTopLeftRadius: 4, borderTopRightRadius: 4 }} />
-              {hasRedeemed ? <View style={{ width: 10, height: h(b.redeemedPaise), backgroundColor: palette.info, borderTopLeftRadius: 3, borderTopRightRadius: 3 }} /> : null}
-            </View>
-            <Text style={{ color: on ? colors.text : colors.muted, ...type.caption, marginTop: 4 }}>{b.label.slice(0, 3)}</Text>
-          </Pressable>;
-        })}
-      </View>
-    </ScrollView>
-    <View style={{ flexDirection: 'row', gap: 14, marginTop: 8 }}>
-      <Legend color={SERIES[0]} label="Contributed" colors={colors} />
-      {hasRedeemed ? <Legend color={palette.info} label="Redeemed" colors={colors} /> : null}
-    </View>
-    {shown ? <Text style={{ color: colors.text, ...type.caption, marginTop: 6 }}>{shown.label}: {formatPaise(shown.contributedPaise)} contributed{shown.redeemedPaise ? `, ${formatPaise(shown.redeemedPaise)} redeemed` : ''}</Text> : null}
-  </View>;
-}
-
-const Legend = ({ color, label, colors }: { color: string; label: string; colors: Colors }) => <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-  <View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: color }} /><Text style={{ color: colors.muted, ...type.caption }}>{label}</Text>
-</View>;

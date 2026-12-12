@@ -47,7 +47,7 @@ export function RemindersSection({ scope, colors, hasActivePlans, refreshKey }: 
 
   if (!available) {
     return <View style={{ marginTop: space.xl }}>
-      <Text style={{ color: colors.text, ...type.section, marginBottom: space.sm }}>Reminders</Text>
+      <Text style={{ color: colors.text, fontSize: 16, fontWeight: '500', marginBottom: space.sm }}>Reminders</Text>
       <Text style={{ color: colors.muted, ...type.caption }}>Balance checks and reminders run in the Velnora Android app. Your plans are saved either way.</Text>
     </View>;
   }
@@ -56,7 +56,7 @@ export function RemindersSection({ scope, colors, hasActivePlans, refreshKey }: 
   const next = status?.nextAtMs ? new Date(status.nextAtMs) : null;
 
   return <View style={{ marginTop: space.xl }}>
-    <Text style={{ color: colors.text, ...type.section, marginBottom: space.sm }}>Reminders</Text>
+    <Text style={{ color: colors.text, fontSize: 16, fontWeight: '500', marginBottom: space.sm }}>Reminders</Text>
     {hasActivePlans ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: space.md }}>
       <Bell color={colors.muted} size={16} />
       <Text style={{ color: colors.muted, ...type.caption, flex: 1 }}>
@@ -78,6 +78,6 @@ export function RemindersSection({ scope, colors, hasActivePlans, refreshKey }: 
       <SwitchRow title="Remind me even when the balance is enough" subtitle="Smart check plans are otherwise silent when there is enough money" value={prefs.generalReminder} onValueChange={(v) => change('generalReminder', v)} colors={colors} />
       <SwitchRow title="Also check the day before" subtitle="Same time, one day earlier, so there is time to add money" value={prefs.advanceReminder} onValueChange={(v) => change('advanceReminder', v)} colors={colors} last />
     </Group>
-    <Text style={{ color: colors.muted, ...type.caption, marginTop: space.sm }}>Reminders only remind. Velnora never makes or confirms a payment, and a reminder being shown doesn’t mean the investment went through.</Text>
+
   </View>;
 }

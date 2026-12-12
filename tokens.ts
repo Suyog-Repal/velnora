@@ -43,6 +43,9 @@ export const palette = {
   dangerBg: '#FDE8EA',
   infoBg: '#E8ECFF',
   neutralBg: '#F1EFF8',
+  chartBar: '#C9B8FA',
+  calendarGreenFill: '#DDF3E7',
+  calendarRing: '#6C4CF161',
   divider: '#F0EEF6',
   purpleFormCanvas: '#F5F3F9',
   purpleFormBorder: '#E1DDED',
@@ -115,6 +118,9 @@ export function applyScheme(dark: boolean): void {
   palette.dangerBg = dark ? '#3A1820' : '#FDE8EA';
   palette.infoBg = dark ? '#1E2447' : '#E8ECFF';
   palette.neutralBg = dark ? '#25222F' : '#F1EFF8';
+  palette.chartBar = dark ? '#4A3F8F' : '#C9B8FA';
+  palette.calendarGreenFill = dark ? '#173B33' : '#DDF3E7';
+  palette.calendarRing = dark ? '#7B5CF680' : '#6C4CF161';
   palette.divider = dark ? '#25222F' : '#F0EEF6';
   palette.heroStart = dark ? '#2D174E' : '#42247F';
   palette.heroEnd = dark ? '#1E1239' : '#5032B0';

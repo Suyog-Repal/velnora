@@ -1,5 +1,5 @@
+import { PurpleGradient } from '../ui/PurpleGradient';
 import { ACCOUNT_BALANCE_EXPLANATION } from '../ui/profileDisplayModel';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { CircleAlert } from 'lucide-react-native';
 import { AmountText, cardSurface, IconTile, StatusChip } from '../ui/display';
 import { amountDisplay } from '../ui/displayModel';
@@ -14,7 +14,7 @@ import { PayeeAvatar } from '../components/PayeeAvatar';
 import { memo, useEffect, useState } from 'react';
 import { Alert, Image, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { palette, radius, shade, space, tint } from '../../theme';
+import { palette, radius, space, tint } from '../../theme';
 import { type } from '../../typography';
 import {
   ArrowDownLeft, ArrowUpRight, Bell, CalendarDays, ChevronDown, ChevronRight, ChevronUp, Eye, EyeOff,
@@ -118,16 +118,8 @@ export const RecordedBalanceCard = memo(function RecordedBalanceCard({ onHiddenC
   const note = fromAccounts ? (accounts.estimated ? 'Estimated from your balances and payments since.' : 'From the balances you entered.') : 'Add your bank balances to see their total.';
   const white = palette.onNavy;
   const [size, setSize] = useState({ width: 0, height: 0 });
-  return <View onLayout={({ nativeEvent: { layout: { width, height } } }) => setSize((old) => old.width === width && old.height === height ? old : { width, height })} style={[s.balance, { borderRadius: 24, overflow: 'hidden', backgroundColor: palette.purpleHeroStart, borderWidth: 0 }]}>
-    <View style={StyleSheet.absoluteFill} pointerEvents="none">
-    <Svg width={size.width} height={size.height}>
-      <Defs><LinearGradient id="recordedBalance" x1="0%" y1="0%" x2="100%" y2="100%">
-        <Stop offset="0%" stopColor={dark ? shade(palette.purpleHeroStart, 0.25) : palette.purpleHeroStart} />
-        <Stop offset="100%" stopColor={dark ? shade(palette.purpleFill, 0.25) : palette.purpleFill} />
-      </LinearGradient></Defs>
-      <Rect width={size.width} height={size.height} fill="url(#recordedBalance)" />
-    </Svg>
-    </View>
+  return <View onLayout={({ nativeEvent: { layout } }) => setSize(old => old.width === layout.width && old.height === layout.height ? old : { width: layout.width, height: layout.height })} style={[s.balance, { borderRadius: 24, overflow: 'hidden', backgroundColor: palette.purpleHeroStart, borderWidth: 0 }]}>
+    <PurpleGradient dark={dark} width={size.width} height={size.height} />
     <View style={s.balanceTop}>
       <Pressable onPress={explain} accessibilityRole="button" accessibilityLabel="What is the recorded balance?" style={[s.balanceTitle, { minHeight: 44 }]}>
         <Text style={{ color: white, fontSize: 13, fontWeight: '500' }}>Recorded balance</Text><Info color={white} size={16} />
