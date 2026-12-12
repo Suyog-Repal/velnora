@@ -1,12 +1,18 @@
+import { CircleCheck, Store, QrCode, ChevronRight } from 'lucide-react-native';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
+import { BankLogo } from '../ui/BankLogo';
+import { payeeInitials } from '../components/payeeRowModel';
+import { toTitleCase } from '../utils/format';
+import { useCaptureOverview } from './CaptureHealthView';
+import { useAccountsTotal } from './HomeDashboard';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Alert, Animated, Easing, Image, Pressable, Text, View } from 'react-native';
-import { ACCENTS, palette, type AccentId, type ThemeMode } from '../../theme';
-import { Check, FileText, LogOut, MessageSquare, ReceiptIcon, Settings, Landmark, ShieldCheck, Sliders, TagIcon as Tag, TrendingUp, UserRound } from '../../icons';
+import { Alert, Animated, Easing, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { palette, type ThemeMode } from '../../theme';
+import { FileText, LogOut, ReceiptIcon, Settings, Landmark, ShieldCheck, TagIcon as Tag, TrendingUp, UserRound } from '../../icons';
 import { isSmsDetectionAvailable } from '../../sms';
 import { CaptureHealthSheet } from './CaptureHealthView';
-import { Sheet, type Colors } from '../ui/common';
-import { AmountText } from '../ui/display';
-import { readableOn } from '../ui/common';
+import { Segmented, Sheet, type Colors } from '../ui/common';
+import { AmountText, cardSurface, StatusChip } from '../ui/display';
 import { Group, NavRow, Tap } from '../ui/rows';
 import { PaymentDetailsSheet } from './PaymentDetails';
 import { useReduceMotion } from '../ui/motion';
@@ -28,50 +34,35 @@ export function Reveal({ index, children }: { index: number; children: ReactNode
   return <Animated.View style={{ opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) }] }}>{children}</Animated.View>;
 }
 
-const MODES: { id: ThemeMode; label: string }[] = [{ id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }, { id: 'system', label: 'System' }];
+const MODES = [['light', 'Light'], ['dark', 'Dark'], ['system', 'System']] as const;
 
-export function ModeSwitch({ mode, setMode, colors }: { mode: ThemeMode; setMode: (m: ThemeMode) => void; colors: Colors }) {
-  const [width, setWidth] = useState(0);
-  const x = useRef(new Animated.Value(0)).current;
-  const index = MODES.findIndex((m) => m.id === mode);
-  const inner = Math.max(0, width - 8);
-  useEffect(() => { if (inner) Animated.spring(x, { toValue: index * (inner / MODES.length), friction: 9, tension: 120, useNativeDriver: true }).start(); }, [index, inner, x]);
-  return <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ flexDirection: 'row', backgroundColor: colors.canvas, borderRadius: 14, padding: 4, borderWidth: 1, borderColor: colors.border }}>
-    {inner > 0 ? <Animated.View pointerEvents="none" style={{ position: 'absolute', top: 4, left: 4, width: inner / MODES.length, bottom: 4, borderRadius: 11, backgroundColor: palette.emerald, transform: [{ translateX: x }] }} /> : null}
-    {MODES.map((m) => <Pressable key={m.id} onPress={() => setMode(m.id)} accessibilityRole="button" accessibilityState={{ selected: mode === m.id }} style={{ flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ fontWeight: '600', fontSize: 13, color: mode === m.id ? readableOn(palette.emerald) : colors.muted }}>{m.label}</Text>
-    </Pressable>)}
+export function ProfileAvatar({ name, photoUri, size }: { name: string | null; photoUri: string | null; size: number }) {
+  return <View style={{ width: size, height: size, borderRadius: size / 2, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: palette.purpleFill }}>
+    {photoUri ? <Image source={{ uri: photoUri }} style={{ width: size, height: size }} accessibilityIgnoresInvertColors /> : <>
+      <View style={StyleSheet.absoluteFill} pointerEvents="none"><Svg width={size} height={size}>
+        <Defs><LinearGradient id="avatarGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+          <Stop offset="0%" stopColor={palette.purpleFill} /><Stop offset="100%" stopColor={palette.purpleHeroStart} />
+        </LinearGradient></Defs><Rect width={size} height={size} fill="url(#avatarGradient)" />
+      </Svg></View>
+      {name ? <Text allowFontScaling={false} style={{ color: palette.onNavy, fontSize: size * 0.33, fontWeight: '600' }}>{payeeInitials(name)}</Text>
+        : <UserRound size={size * 0.45} color={palette.onNavy} />}
+    </>}
   </View>;
 }
 
-export function Swatch({ id, main, label, active, onPress, colors }: { id: AccentId; main: string; label: string; active: boolean; onPress: () => void; colors: Colors }) {
-  const s = useRef(new Animated.Value(active ? 1 : 0)).current;
-  useEffect(() => { Animated.spring(s, { toValue: active ? 1 : 0, friction: 6, tension: 150, useNativeDriver: true }).start(); }, [active, s]);
-  return <Pressable key={id} onPress={onPress} accessibilityRole="button" accessibilityLabel={`${label} theme`} accessibilityState={{ selected: active }} style={{ alignItems: 'center', flex: 1 }}>
-    <Animated.View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: main, alignItems: 'center', justifyContent: 'center', transform: [{ scale: s.interpolate({ inputRange: [0, 1], outputRange: [1, 1.14] }) }], borderWidth: 3, borderColor: active ? colors.text : 'transparent' }}>
-      <Animated.View style={{ opacity: s }}><Check size={18} color="#FFFFFF" /></Animated.View>
-    </Animated.View>
-    <Text style={{ color: active ? colors.text : colors.muted, fontSize: 12, fontWeight: '700', marginTop: 6 }}>{label}</Text>
-  </Pressable>;
-}
-
-function Stat({ label, value }: { label: string; value: ReactNode }) {
-  return <View style={{ flex: 1, backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: 14, paddingVertical: 10, paddingHorizontal: 12 }}>
-    <Text style={{ color: palette.onNavyMuted, fontSize: 12, fontWeight: '500' }}>{label}</Text>
-    <View style={{ marginTop: 4 }}>{typeof value === 'string' ?
-      <Text style={{ color: palette.onNavy, fontSize: 16, fontWeight: '600' }} numberOfLines={1} adjustsFontSizeToFit>{value}</Text> : value}</View>
+function Stat({ label, value, colors, divided }: { label: string; value: ReactNode; colors: Colors; divided?: boolean }) {
+  return <View style={{ flex: 1, minWidth: 0, gap: 4, paddingLeft: divided ? 14 : 0, borderLeftWidth: divided ? StyleSheet.hairlineWidth : 0, borderLeftColor: colors.border }}>
+    <Text style={{ color: colors.muted, fontSize: 12 }}>{label}</Text>
+    {typeof value === 'string' ? <Text style={{ color: colors.text, fontSize: 18, fontWeight: '500' }}>{value}</Text> : value}
   </View>;
 }
 
-export function AppearanceCard({ mode, setMode, accent, setAccent, colors }: { mode: ThemeMode; setMode: (m: ThemeMode) => void; accent: AccentId; setAccent: (a: AccentId) => void; colors: Colors }) {
-  return <Group title="Appearance" colors={colors}>
-    <View style={{ padding: 14 }}>
-      <Text style={{ color: colors.text, fontWeight: '700', marginBottom: 10 }}>Theme</Text>
-      <ModeSwitch mode={mode} setMode={setMode} colors={colors} />
-      <Text style={{ color: colors.text, fontWeight: '700', marginTop: 18, marginBottom: 12 }}>Accent colour</Text>
-      <View style={{ flexDirection: 'row' }}>{ACCENTS.map((a) => <Swatch key={a.id} id={a.id} main={a.main} label={a.label} active={accent === a.id} onPress={() => setAccent(a.id)} colors={colors} />)}</View>
-    </View>
-  </Group>;
+export function AppearanceCard({ mode, setMode, colors }: { mode: ThemeMode; setMode: (m: ThemeMode) => void; colors: Colors }) {
+  return <Group title="Appearance" colors={colors}><View style={{ padding: 14, gap: 10 }}>
+    <Text style={{ color: colors.text, fontSize: 15, fontWeight: '500' }}>Theme</Text>
+    <Segmented purple colors={colors} value={mode} onChange={setMode} options={MODES} />
+    <Text style={{ color: colors.muted, fontSize: 12 }}>Saved on this phone. System follows your phone’s setting.</Text>
+  </View></Group>;
 }
 
 /** Sync status of the loaded rows. Money and the transaction total are not worked out here: see profileCashFigures. */
@@ -85,41 +76,36 @@ export function profileStats(transactions: TransactionEntity[]) {
   return { pending, failed };
 }
 
-export function ProfileView({ session, displayName, photoUri, colors, transactions, cashFlow, health, online, onOpenSettings, onOpenPrivacy, onOpenCategories, onOpenAliases, onOpenReview, onOpenAccounts, onOpenInvestments, onOpenImport, onOpenImportPdf, reviewCount, onSignIn, onCreate, onLogout }: {
+export function ProfileView({ refreshKey, active, onEditProfile, session, displayName, photoUri, colors, transactions, cashFlow, health, online, onOpenSettings, onOpenPrivacy, onOpenCategories, onOpenAliases, onOpenReview, onOpenAccounts, onOpenInvestments, onOpenImport, onOpenImportPdf, reviewCount, onSignIn, onCreate, onLogout }: {
   /** Name and photo are changed in Settings › Profile. */
-  session: Session | null; displayName: string | null; photoUri: string | null; colors: Colors;
+  refreshKey: number; active: boolean; onEditProfile: () => void; session: Session | null; displayName: string | null; photoUri: string | null; colors: Colors;
   transactions: TransactionEntity[]; cashFlow: CashFlowSummary; health: LedgerHealth; online: boolean; onOpenSettings: () => void; onOpenPrivacy: () => void; onOpenCategories: () => void; onOpenAliases: () => void; onOpenReview: () => void; onOpenAccounts: () => void; onOpenInvestments: () => void; onOpenImport: () => void; onOpenImportPdf: () => void; reviewCount: number; onSignIn: () => void; onCreate: () => void; onLogout: () => void;
 }) {
   const cash = profileCashFigures(cashFlow, health);
-  const avatarPulse = useRef(new Animated.Value(0)).current;
-  useEffect(() => { Animated.timing(avatarPulse, { toValue: 1, duration: 700, delay: 120, easing: Easing.out(Easing.back(1.6)), useNativeDriver: true }).start(); }, [avatarPulse]);
+  const accounts = useAccountsTotal(session?.user.id ?? null, refreshKey, active, true);
   let i = 0;
   const [importChoice, setImportChoice] = useState(false);
   const [showPay, setShowPay] = useState(false);
   const [showHealth, setShowHealth] = useState(false);
+  const capture = useCaptureOverview(active && !showHealth);
   // Close the choice first, then open the chosen import flow (both are modal sheets).
   const chooseImport = (open: () => void) => { setImportChoice(false); open(); };
 
   return <View>
     <Reveal index={i++}>
-      <View style={{ backgroundColor: palette.navy, borderRadius: 28, padding: 20, overflow: 'hidden' }}>
-        <View style={{ position: 'absolute', right: -40, top: -50, width: 180, height: 180, borderRadius: 90, backgroundColor: palette.emerald, opacity: 0.22 }} />
-        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-          <Animated.View style={{ width: 68, height: 68, borderRadius: 34, backgroundColor: palette.emerald, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', borderWidth: 3, borderColor: 'rgba(255,255,255,0.35)', transform: [{ scale: avatarPulse.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1] }) }], opacity: avatarPulse }}>
-            {photoUri ? <Image source={{ uri: photoUri }} style={{ width: '100%', height: '100%' }} accessibilityLabel="Your profile photo" />
-              : displayName ? <Text style={{ color: '#FFFFFF', fontSize: 28, fontWeight: '700' }}>{Array.from(displayName)[0].toUpperCase()}</Text> : <UserRound size={30} color="#FFFFFF" />}
-          </Animated.View>
-          <View style={{ flex: 1, marginLeft: 14 }}>
-            {displayName ? <Text style={{ color: '#FFFFFF', fontSize: 20, fontWeight: '700' }} numberOfLines={1}>{displayName}</Text>
-              : <Pressable onPress={onOpenSettings} accessibilityRole="button" accessibilityLabel="Add your name in Settings" hitSlop={6} style={{ justifyContent: 'center', minHeight: 44 }}>
-                <Text style={{ color: palette.onNavySoft, fontSize: 13 }}>Add your name in Settings</Text>
-              </Pressable>}
-            <Text style={{ color: palette.onNavySoft, fontSize: 13, marginTop: 2 }} numberOfLines={1}>{session?.user.email ?? 'Not signed in'}</Text>
+      <View style={[cardSurface(colors), { borderRadius: 20, padding: 16 }]}>
+        <Pressable onPress={onEditProfile} accessibilityRole="button" accessibilityLabel="Edit profile"
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 60 }}>
+          <ProfileAvatar name={displayName} photoUri={photoUri} size={60} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={{ color: colors.text, fontSize: 18, fontWeight: '500' }}>{toTitleCase(displayName) || 'Add your name'}</Text>
+            <Text style={{ color: colors.muted, fontSize: 13 }} numberOfLines={1}>{session?.user.email ?? 'Not signed in'}</Text>
           </View>
-        </View>
-        <View style={{ flexDirection: 'row', gap: 10, marginTop: 18 }}>
-          <Stat label="Transactions" value={String(cash.transactionCount)} />
-          <Stat label="Spent this month" value={<AmountText fit paise={-cash.spentPaise} colors={colors} style={{ color: palette.onNavy, fontSize: 16 }} />} />
+          <ChevronRight size={19} color={colors.muted} />
+        </Pressable>
+        <View style={{ flexDirection: 'row', gap: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, marginTop: 14, paddingTop: 14 }}>
+          <Stat colors={colors} label="Transactions" value={String(cash.transactionCount)} />
+          <Stat divided colors={colors} label="Spent this month" value={<AmountText fit paise={-cash.spentPaise} colors={colors} style={{ fontSize: 18 }} />} />
         </View>
       </View>
     </Reveal>
@@ -128,35 +114,39 @@ export function ProfileView({ session, displayName, photoUri, colors, transactio
       <View style={{ marginTop: 16, backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: 20, padding: 16 }}>
         <Text style={{ color: colors.text, fontWeight: '600', fontSize: 16 }}>Sync across devices</Text>
         <Text style={{ color: colors.muted, marginTop: 4, marginBottom: 12 }}>Your data is stored only on this device. Create a free account to back it up and sync. You choose what to import.</Text>
-        <Tap onPress={onCreate} style={{ backgroundColor: palette.emerald, borderRadius: 14, minHeight: 48, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: readableOn(palette.emerald), fontWeight: '700' }}>Create an account</Text></Tap>
+        <Tap onPress={onCreate} style={{ backgroundColor: palette.emerald, borderRadius: 14, minHeight: 48, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: palette.onNavy, fontWeight: '700' }}>Create an account</Text></Tap>
         <Tap onPress={onSignIn} style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center', marginTop: 4 }}><Text style={{ color: palette.accentText, fontWeight: '700' }}>I already have an account</Text></Tap>
       </View>
     </Reveal> : null}
 
     <Reveal index={i++}>
       <Group title="Your data" colors={colors}>
-        <NavRow icon={<Tag size={18} color={palette.emerald} />} title="Categories" subtitle="Create, edit and organise" colors={colors} onPress={onOpenCategories} />
-        <NavRow icon={<Sliders size={18} color={palette.emerald} />} title="Merchant names" subtitle="Corrections Velnora remembers" colors={colors} onPress={onOpenAliases} />
-        <NavRow icon={<Check size={18} color={palette.emerald} />} title="Review transactions" subtitle="Payments that need a category or details" badge={reviewCount} colors={colors} onPress={onOpenReview} />
-        <NavRow icon={<Landmark size={18} color={palette.emerald} />} title="Accounts & balances" subtitle="Bank accounts and their balances" colors={colors} onPress={onOpenAccounts} />
-        <NavRow icon={<TrendingUp size={18} color={palette.emerald} />} title="Investments" subtitle="SIPs and recurring investment plans" colors={colors} onPress={onOpenInvestments} />
-        <NavRow icon={<ReceiptIcon size={18} color={palette.emerald} />} title="Payment details" subtitle="Your UPI ID and QR for payment requests" colors={colors} onPress={() => setShowPay(true)} />
-        <NavRow icon={<FileText size={18} color={palette.emerald} />} title="Import" subtitle="From a CSV file or a PDF statement" colors={colors} onPress={() => setImportChoice(true)} last />
+        <NavRow icon={<Tag size={18} color={palette.report} />} title="Categories" subtitle="Create, edit and organise" colors={colors} onPress={onOpenCategories} />
+        <NavRow iconColor={palette.info} icon={<Store size={18} color={palette.info} />} title="Merchant names" subtitle="Corrections Velnora remembers" colors={colors} onPress={onOpenAliases} />
+        <NavRow iconColor={palette.incomeText} icon={<CircleCheck size={18} color={palette.incomeText} />} title="Review transactions" subtitle="Payments that need a category or details" badge={reviewCount} colors={colors} onPress={onOpenReview} />
+        <NavRow iconColor={palette.investmentText} icon={<Landmark size={18} color={palette.investmentText} />} title="Accounts and balances"
+          trailing={accounts?.logos.length ? <View style={{ flexDirection: 'row', alignItems: 'center', marginRight: 6 }}>
+            {accounts.logos.map((bank, index) => <View key={bank.id} style={{ marginLeft: index ? -7 : 0, borderRadius: 13, borderWidth: 1, borderColor: palette.onNavy }}><BankLogo bankKey={bank.bank_key} name={bank.bank_name} shape="circle" size={24} colors={colors} /></View>)}
+            {accounts.accounts > 3 && <Text style={{ marginLeft: 4, fontSize: 11, color: colors.muted }}>+{accounts.accounts - 3}</Text>}
+          </View> : undefined} subtitle="Bank accounts and their balances" colors={colors} onPress={onOpenAccounts} />
+        <NavRow iconColor={palette.investmentText} icon={<TrendingUp size={18} color={palette.investmentText} />} title="Investments" subtitle="SIPs and recurring investment plans" colors={colors} onPress={onOpenInvestments} />
+        <NavRow iconColor={palette.amber} icon={<QrCode size={18} color={palette.amber} />} title="Payment details" subtitle="Your UPI ID and QR for payment requests" colors={colors} onPress={() => setShowPay(true)} />
+        <NavRow iconColor={colors.muted} icon={<FileText size={18} color={colors.muted} />} title="Import statements" subtitle="From a CSV file or a PDF statement" colors={colors} onPress={() => setImportChoice(true)} last />
       </Group>
     </Reveal>
 
     <Reveal index={i++}>
-      <Group colors={colors}>
-        {isSmsDetectionAvailable() ? <NavRow icon={<MessageSquare size={18} color={palette.emerald} />} title="Capture health" subtitle="Why a payment might not be captured" colors={colors} onPress={() => setShowHealth(true)} /> : null}
-        <NavRow icon={<Settings size={18} color={palette.emerald} />} title="Settings" subtitle="Profile, sync, appearance, notifications" colors={colors} onPress={onOpenSettings} last={!session} />
-        {session ? <NavRow icon={<ShieldCheck size={18} color={palette.emerald} />} title="Privacy & data" subtitle="Delete local data, how messages are read" colors={colors} onPress={onOpenPrivacy} last /> : null}
+      <Group title="Capture and app" colors={colors}>
+        {isSmsDetectionAvailable() ? <NavRow iconColor={palette.incomeText} icon={<ShieldCheck size={18} color={palette.incomeText} />} title="Capture health" subtitle="SMS and payment-app capture" trailing={capture ? <StatusChip label={capture.chip} tone={capture.tone} colors={colors} /> : undefined} colors={colors} onPress={() => setShowHealth(true)} /> : null}
+        <NavRow iconColor={colors.muted} icon={<Settings size={18} color={colors.muted} />} title="Settings" subtitle="Appearance, sync and reminders" colors={colors} onPress={onOpenSettings} last />
       </Group>
+      {session ? <Group title="Account" colors={colors}><NavRow icon={<ShieldCheck size={18} color={palette.emerald} />} title="Privacy and data" subtitle="Delete local data, how messages are read" colors={colors} onPress={onOpenPrivacy} last /></Group> : null}
     </Reveal>
 
     {session ? <Reveal index={i++}>
       <View style={{ marginTop: 22 }}>
         <Tap onPress={() => Alert.alert('Sign out?', 'Your data stays on this device and syncs again when you sign back in.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign out', style: 'destructive', onPress: onLogout }])}
-          label="Sign out" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', minHeight: 52, borderRadius: 16, borderWidth: 1, borderColor: `${palette.danger}66`, backgroundColor: `${palette.danger}10` }}>
+          label="Sign out" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', minHeight: 44 }}>
           <LogOut size={18} color={palette.danger} /><Text style={{ color: palette.expenseText, fontWeight: '700', marginLeft: 8 }}>Sign out</Text>
         </Tap>
       </View>
@@ -171,7 +161,7 @@ export function ProfileView({ session, displayName, photoUri, colors, transactio
       </Group>
     </Sheet>
 
-    <Text style={{ color: colors.muted, textAlign: 'center', marginTop: 24, fontSize: 12 }}>Velnora · Personal Finance & Expense Tracker</Text>
+    <Text style={{ color: colors.muted, textAlign: 'center', marginTop: 24, fontSize: 12 }}>Velnora · Personal finance and expense tracker</Text>
     <Text selectable style={{ color: colors.muted, textAlign: 'center', marginTop: 4, fontSize: 12, fontVariant: ['tabular-nums'] }}>{APP_BUILD_LABEL}</Text>
   </View>;
 }

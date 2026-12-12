@@ -33,7 +33,7 @@ import { LocalDataSection } from './src/components/LocalDataSection';
 import { SmsStagingStatusSection } from './src/components/SmsStagingStatusSection';
 import { DEFAULT_SMS_RULE, parseSmsTransaction } from './transactionParser';
 import { type } from './typography';
-import { applyAccent, applyScheme, elevation, isDarkScheme, radius, tint, palette, useAccent, useCurrency, useResolvedScheme, useThemeMode, type ThemeMode } from './theme';
+import { applyScheme, elevation, isDarkScheme, radius, tint, palette, useCurrency, useResolvedScheme, useThemeMode, type ThemeMode } from './theme';
 import { ProfileView, profileStats } from './src/screens/ProfileView';
 import { PeopleView } from './src/screens/PeopleView';
 import { FloatingNav, floatingControls, floatingFabOffset } from './src/components/FloatingNav';
@@ -206,6 +206,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
   const [drillCategory, setDrillCategory] = useState<string | null>(null);
   const [dataTick, setDataTick] = useState(0);
   const [investLinked, setInvestLinked] = useState<Set<string>>(() => new Set());
+  const [editProfileName, setEditProfileName] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showPrivacy, setShowPrivacy] = useState(false);
   const online = useOnline();
@@ -284,11 +285,10 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
     Animated.timing(enter, { toValue: 1, duration: TAB_ENTER.ms, easing: MOTION.easeOut, useNativeDriver: true }).start();
   };
   const [mode, setMode, themeReady] = useThemeMode();
-  const [accent, setAccent] = useAccent();
   const [currency, setCurrency] = useCurrency(setActiveCurrency);
   const scheme = useResolvedScheme(mode);
   // The accent colour is baked into StyleSheet objects: rebuild them whenever the accent changes (before children render).
-  if (stylesAccent !== `${accent}-${scheme}`) { applyAccent(accent); applyScheme(scheme === 'dark'); styles = buildStyles(); stylesAccent = `${accent}-${scheme}`; }
+  if (stylesScheme !== scheme) { applyScheme(scheme === 'dark'); styles = buildStyles(); stylesScheme = scheme; }
 
   const dark = scheme === 'dark';
   const insets = useSafeAreaInsets();
@@ -304,7 +304,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
     return () => clearTimeout(t);
   }, [keyboard]);
   const narrow = useWindowDimensions().width < 360; // small phones: tighter gutters so amounts keep room
-  const colors = useMemo(() => themeColors(dark), [dark, accent]); // stable object: memoised rows rely on it
+  const colors = useMemo(() => themeColors(dark), [dark]); // stable object: memoised rows rely on it
   const contacts = useMemo(() => {
     const map = new Map<string, Contact>();
     transactions.forEach((item) => { const current = map.get(item.counterparty) ?? { name: item.counterparty, received: 0, paid: 0, count: 0 }; current.count += 1; if (item.direction === 'income') current.received += item.amount; else current.paid += item.amount; map.set(item.counterparty, current); });
@@ -812,10 +812,10 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
     <ScrollView ref={scrollRef} onScroll={(e) => { const n = e.nativeEvent; scrollY.current[tab] = n.contentOffset.y; if (n.contentSize.height - (n.contentOffset.y + n.layoutMeasurement.height) < 1200) notifyNearEnd(); }} scrollEventThrottle={64} keyboardDismissMode="on-drag"
       contentContainerStyle={[styles.content, narrow && { padding: 16 }, { paddingBottom: keyboard ? keyboard + 24 : insets.bottom + floatingFabOffset + floatingControls.fabSize + floatingControls.contentGap }]} keyboardShouldPersistTaps="handled"><View ref={contentRef} collapsable={false}>
       {tab === 'home' ? <HomeHeader initial={initialOf(shownName)} name={shownName ?? undefined} photoUri={photoUri} reviewCount={ledgerHealth.needsReviewCount} colors={colors} dark={dark} onProfile={() => navTo('profile')} onSearch={() => { navTo('transactions'); setTxSearchRequest((r) => ({ n: r.n + 1, open: true })); }} onNotifications={() => setShowReview(true)} />
-      : <View style={styles.header}><View><Text style={[styles.overline, { color: ['people', 'analytics', 'budgets'].includes(tab) ? palette.report : palette.accentText }]}>VELNORA</Text><Text style={[styles.title, { color: colors.text }]}>{tab.charAt(0).toUpperCase() + tab.slice(1)}</Text></View><View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>{tab === 'transactions' ? <>
+      : <View style={styles.header}><View><Text style={[styles.overline, { color: ['people', 'analytics', 'budgets'].includes(tab) ? palette.report : palette.accentText }]}>VELNORA</Text><Text style={[styles.title, { color: colors.text }, tab === 'profile' && { fontSize: 26, fontWeight: '500' }]}>{tab.charAt(0).toUpperCase() + tab.slice(1)}</Text></View><View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>{tab === 'transactions' ? <>
         <Pressable style={[styles.iconButton, { width: 44, height: 44, borderRadius: 22, backgroundColor: txHeader.dateActive ? tint(palette.emerald, 0.14) : colors.card, borderColor: txHeader.dateActive ? palette.emerald : colors.border }]} onPress={() => setTxDateRequest((n) => n + 1)} accessibilityRole="button" accessibilityLabel={txHeader.dateActive ? 'Change date filter' : 'Filter by date'}><CalendarDays size={19} color={txHeader.dateActive ? palette.accentText : colors.text} /></Pressable>
         <Pressable style={[styles.iconButton, { width: 44, height: 44, borderRadius: 22, backgroundColor: txHeader.searchOpen ? tint(palette.emerald, 0.14) : colors.card, borderColor: txHeader.searchOpen ? palette.emerald : colors.border }]} onPress={() => setTxSearchRequest((r) => ({ n: r.n + 1 }))} accessibilityRole="button" accessibilityLabel={txHeader.searchOpen ? 'Close search' : 'Search transactions'} accessibilityState={{ expanded: txHeader.searchOpen }}><Search size={19} color={txHeader.searchOpen ? palette.accentText : colors.text} /></Pressable>
-      </> : null}{tab !== 'profile' ? <Pressable style={[styles.iconButton, { backgroundColor: colors.card, borderColor: colors.border }]} onPress={() => changeTab('profile')} accessibilityRole="button" accessibilityLabel="Open profile"><Text style={[styles.avatarText, { color: colors.text }]}>{initialOf(shownName)}</Text></Pressable> : null}</View></View>}
+      </> : null}{tab === 'profile' ? <Pressable style={[styles.iconButton, { backgroundColor: colors.card, borderColor: colors.border }]} onPress={() => setShowSettings(true)} accessibilityRole="button" accessibilityLabel="Open settings" hitSlop={4}><Settings size={20} color={colors.muted} /></Pressable> : <Pressable style={[styles.iconButton, { backgroundColor: colors.card, borderColor: colors.border }]} onPress={() => changeTab('profile')} accessibilityRole="button" accessibilityLabel="Open profile"><Text style={[styles.avatarText, { color: colors.text }]}>{initialOf(shownName)}</Text></Pressable>}</View></View>}
       {!session && <Text style={[styles.caption, { color: colors.muted, marginBottom: 12 }]}>Stored on this device only</Text>}
       {importNotice ? <Text style={styles.noticeText}>{importNotice}</Text> : null}
       {session && verifyProblem ? <SignInCheckNotice colors={colors} busy={verifyBusy} onRetry={() => void retrySignInCheck()} onSignInAgain={() => void signInAgainFromNotice()} /> : null}
@@ -830,12 +830,12 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
       {visited.has('budgets') && <KeepAlive active={tab === 'budgets'}><BudgetsView onSeeSpending={(period) => { navTo('analytics'); setAnalyticsPeriod(period); }} scope={scope} categories={catViews} colors={colors} refreshKey={dataTick} /></KeepAlive>}
             {visited.has('people') && <KeepAlive active={tab === 'people'}><PeopleView key={`${peoplePreset}:${payTarget?.nonce ?? 0}`} initialTab={peoplePreset} initialFilter={payTarget ? 'pay' : undefined} initialExpectedId={payTarget?.itemId} transactions={transactions} categories={catViews} session={session} colors={colors} refreshKey={dataTick} onOpenTx={setOpenTx} onRetryTx={retrySync} onChanged={() => void reloadData()} onAddTransaction={() => openForm('expense')}
               onAddSplit={(g) => { openForm('expense'); split.reset(g ? setGroup({ ...emptyDraft(), enabled: true }, g.id, g.memberIds) : { ...emptyDraft(), enabled: true }); }} /></KeepAlive>}
-      {visited.has('profile') && <KeepAlive active={tab === 'profile'}><ProfileView session={session} displayName={shownName} photoUri={photoUri} colors={colors} transactions={transactions} cashFlow={cashFlow} health={ledgerHealth} online={online} onOpenSettings={() => setShowSettings(true)} onOpenPrivacy={() => setShowPrivacy(true)}
+      {visited.has('profile') && <KeepAlive active={tab === 'profile'}><ProfileView refreshKey={dataTick} active={tab === 'profile' && !showSettings} onEditProfile={() => { setEditProfileName(true); setShowSettings(true); }} session={session} displayName={shownName} photoUri={photoUri} colors={colors} transactions={transactions} cashFlow={cashFlow} health={ledgerHealth} online={online} onOpenSettings={() => setShowSettings(true)} onOpenPrivacy={() => setShowPrivacy(true)}
         onOpenCategories={() => setShowCats(true)} onOpenAliases={() => setShowAliases(true)} reviewCount={ledgerHealth.needsReviewCount} onOpenReview={() => setShowReview(true)} onOpenAccounts={() => setShowAccounts(true)} onOpenInvestments={() => setShowInvestments(true)} onOpenImport={() => setShowImport('csv')} onOpenImportPdf={() => setShowImport('pdf')} onSignIn={() => openAuth('signin')} onCreate={() => openAuth('signup')}
         onLogout={async () => { if (!session) return; await clearReviewNotifications(getServiceDb(), session.user.id).catch(() => undefined); await logout(session); setSession(null); setSessionStale(false); setTransactions([]); setAuthScreen('welcome'); setShowAuth(true); }} /></KeepAlive>}
       </Animated.View>
     </View></ScrollView>
-    {tab !== 'profile' && !keyboard && <Pressable style={({ pressed }) => [styles.fab, { bottom: insets.bottom + floatingFabOffset, backgroundColor: palette.purpleFill }, pressed && { opacity: 0.9, transform: [{ scale: 0.96 }] }]} onPress={() => openForm('expense')} accessibilityRole="button" accessibilityLabel="Add transaction"><Plus color={palette.onNavy} size={24} strokeWidth={2.4} /></Pressable>}
+    {!keyboard && <Pressable style={({ pressed }) => [styles.fab, { bottom: insets.bottom + floatingFabOffset, backgroundColor: palette.purpleFill }, pressed && { opacity: 0.9, transform: [{ scale: 0.96 }] }]} onPress={() => openForm('expense')} accessibilityRole="button" accessibilityLabel="Add transaction"><Plus color={palette.onNavy} size={24} strokeWidth={2.4} /></Pressable>}
     <ToastHost bottom={insets.bottom + floatingFabOffset + floatingControls.fabSize + 8} />
     {!keyboard && <FloatingNav active={tab} onSelect={navTo} colors={colors} />}
   </View>
@@ -904,11 +904,11 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
     }} />
   </Sheet>
   <TransactionSheet key={openTx?.id ?? 'none'} tx={openTx} initialMode={openTxMode} onRetry={retrySync} session={session} categories={catViews} colors={colors} onClose={() => setOpenTx(null)} onChanged={() => void reloadData()} />
-  <SettingsPage visible={showSettings} onClose={() => setShowSettings(false)} colors={colors} mode={mode} setMode={setMode} accent={accent} setAccent={setAccent} scope={scope} currency={currency} setCurrency={setCurrency}
+  <SettingsPage visible={showSettings} editNameOnOpen={editProfileName} onClose={() => { setEditProfileName(false); setShowSettings(false); }} colors={colors} mode={mode} setMode={setMode} scope={scope} currency={currency} setCurrency={setCurrency}
     name={shownName} onSaveName={saveName} photoUri={photoUri} onPhotoChange={setPhotoUri}
     sync={{ signedIn: !!session, online, ...profileStats(transactions) }}
     onSyncNow={async () => { if (!session) return { pushed: 0, errors: [] }; const r = await syncPendingTransactions(session); await reloadData(); return r; }}
-    onSignIn={() => { setShowSettings(false); openAuth('signin'); }} />
+    onSignIn={() => { setEditProfileName(false); setShowSettings(false); openAuth('signin'); }} />
   <PrivacyPage visible={showPrivacy && !!session} onClose={() => setShowPrivacy(false)} colors={colors}
     deleteSection={session ? <LocalDataSection userId={session.user.id} colors={colors} onDeleted={() => { setTransactions([]); setSmsStatusTick((n) => n + 1); }} /> : null}
     smsSection={session ? <SmsStagingStatusSection userId={session.user.id} colors={colors} refreshKey={smsStatusTick} /> : null} />
@@ -999,4 +999,4 @@ const buildStyles = () => StyleSheet.create({
 });
 
 let styles = buildStyles();
-let stylesAccent: string = 'emerald';
+let stylesScheme: string | undefined;

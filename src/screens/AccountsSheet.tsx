@@ -1,12 +1,15 @@
+import { ACCOUNT_BALANCE_EXPLANATION } from '../ui/profileDisplayModel';
+import { Info, Plus, RefreshCw } from 'lucide-react-native';
+import { AmountText, PillButton, StatusChip, cardSurface } from '../ui/display';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Alert, Pressable, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { ensureContrast, palette, radius, space } from '../../theme';
 import { ChevronLeft, Search, X } from '../../icons';
 import { Button, Chip, IconButton, Input, Labeled, Sheet, formatPaise, type Colors } from '../ui/common';
 import { useAnimateNext } from '../ui/rows';
 import { BankLogo } from '../ui/BankLogo';
 import { getServiceDb } from '../services/transactionService';
-import { accountLabel, confirmAccount, createAccount, deleteArchivedAccount, listAccounts, mergeAccounts, setAccountArchived, updateAccount, type AccountView } from '../services/accountService';
+import { accountLabel, confirmAccount, createAccount, deleteArchivedAccount, listAccounts, mergeAccounts, setAccountArchived, updateAccount, summarizeAccounts, type AccountView } from '../services/accountService';
 import {
   SOURCE_LABELS, balanceHistory, balanceStatus, deleteManualBalance, getStaleHours, parseBalanceInput, recordBalance, relativeAge,
   balanceFreshness, type BalanceSnapshot, type FreshnessState,
@@ -20,6 +23,7 @@ type Mode = { kind: 'list' } | { kind: 'add' } | { kind: 'edit'; id: string } | 
  * the person types or a bank SMS clearly states, never worked out from transactions. Local only: nothing here syncs.
  */
 export function AccountsSheet({ visible, scope, colors, onClose, onChanged }: { visible: boolean; scope: string | null; colors: Colors; onClose: () => void; onChanged: () => void }) {
+  const [explanation, setExplanation] = useState(false);
   const [mode, setMode] = useState<Mode>({ kind: 'list' });
   const [rows, setRows] = useState<AccountView[]>([]);
   const [loading, setLoading] = useState(true);
@@ -37,7 +41,7 @@ export function AccountsSheet({ visible, scope, colors, onClose, onChanged }: { 
   };
   useEffect(() => {
     if (!visible) return;
-    setMode({ kind: 'list' }); setError(''); setMergeFrom(null); setLoading(true);
+    setMode({ kind: 'list' }); setExplanation(false); setError(''); setMergeFrom(null); setLoading(true);
     void load().catch(() => { setLoading(false); setError('Could not load accounts.'); });
   }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -60,23 +64,38 @@ export function AccountsSheet({ visible, scope, colors, onClose, onChanged }: { 
   };
 
   const active = rows.filter((r) => !r.archived_at);
+  const total = summarizeAccounts(active);
+  const allEstimated = total.estimated && active.filter((account) => account.balance?.reliable).every((account) => account.balance?.estimated);
   const archived = rows.filter((r) => r.archived_at);
   const current = mode.kind === 'edit' || mode.kind === 'balance' ? rows.find((r) => r.id === mode.id) ?? null : null;
-  const title = mode.kind === 'add' ? 'Add account' : mode.kind === 'edit' ? 'Edit account' : mode.kind === 'balance' ? 'Update balance' : 'Accounts & balances';
+  const title = mode.kind === 'add' ? 'Add account' : mode.kind === 'edit' ? 'Edit account' : mode.kind === 'balance' ? 'Update balance' : 'Accounts and balances';
   const back = mode.kind !== 'list' ? <IconButton label="Back" colors={colors} size={36} onPress={() => go({ kind: 'list' })}><ChevronLeft size={20} color={colors.text} /></IconButton> : undefined;
   const errorLine = error ? <Text style={{ color: palette.expenseText, marginBottom: space.sm }} accessibilityLiveRegion="polite">{error}</Text> : null;
 
-  return <Sheet visible={visible} onClose={onClose} title={title} colors={colors} headerAction={back}
-    footer={mode.kind === 'list' ? <>{errorLine}<Button title="Add account" onPress={() => go({ kind: 'add' })} /></> : undefined}>
+  return <Sheet visible={visible} onClose={onClose} title={title} colors={colors} handlesOnly headerAction={back}
+    footer={mode.kind === 'list' ? <>{errorLine}<PillButton label="Add account" colors={colors} kind="filled" height={50} icon={<Plus size={18} color={palette.onNavy} />} onPress={() => go({ kind: 'add' })} /></> : undefined}>
+    <Text style={{ color: colors.text, fontSize: 20, fontWeight: '500', marginBottom: 10 }}>{title}</Text>
     {mode.kind === 'list' ? <>
-      <Text style={{ color: colors.muted, marginBottom: space.md, lineHeight: 19 }}>Accounts are found from your bank messages or added here. Velnora never connects to your bank. A balance starts from what you enter or a bank SMS states, then moves with each payment tagged to that bank. It stays on this phone.</Text>
+      <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 19 }}>
+        Balances start from what you enter or a bank SMS states, then move with each payment. They stay on this phone.{' '}
+        <Text accessibilityRole="button" onPress={() => setExplanation((shown) => !shown)} style={{ color: palette.report, fontWeight: '500' }}>How it works</Text>
+      </Text>
+      {explanation && <Text style={{ color: colors.muted, marginTop: 8, fontSize: 13, lineHeight: 19 }}>Accounts are found from your bank messages or added here. Velnora never connects to your bank. A balance starts from what you enter or a bank SMS states, then moves with each payment tagged to that bank. It stays on this phone.</Text>}
+      {!loading && total.counted > 0 && <View style={[cardSurface(colors), { padding: 14, flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 12 }]}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={{ color: colors.muted, fontSize: 12 }}>Total of {total.counted} {total.counted === 1 ? 'account' : 'accounts'}</Text>
+          <AmountText fit paise={total.totalPaise} sign="plain" colors={colors} style={{ fontSize: 28 }} />
+        </View>
+        {total.estimated && <StatusChip colors={colors} tone="warning" label="Estimated" icon={<Info size={14} color={palette.amber} />}
+          onPress={() => Alert.alert('Recorded balance', ACCOUNT_BALANCE_EXPLANATION)} />}
+      </View>}
       {loading ? <Text style={{ color: colors.muted }}>Loading accounts…</Text> : null}
       {!loading && active.length === 0 ? <View style={{ alignItems: 'center', paddingVertical: space.xl }}>
         <BankLogo bankKey="generic" size={52} colors={colors} />
         <Text style={{ color: colors.text, fontWeight: '700', marginTop: space.md }}>No accounts yet</Text>
         <Text style={{ color: colors.muted, textAlign: 'center', marginTop: 4 }}>Add a bank account, or they will appear here as your bank messages arrive.</Text>
       </View> : null}
-      {active.map((a) => <AccountRow key={a.id} account={a} staleHours={staleHours} colors={colors} mergeFrom={mergeFrom}
+      {active.map((a) => <AccountRow key={a.id} account={a} showEstimate={!allEstimated} staleHours={staleHours} colors={colors} mergeFrom={mergeFrom}
         onBalance={() => go({ kind: 'balance', id: a.id })} onEdit={() => go({ kind: 'edit', id: a.id })} onMerge={() => pressMerge(a)}
         onConfirm={() => void act(() => confirmAccount(getServiceDb(), scope, a.id))} />)}
       {archived.length ? <Pressable onPress={() => { animate(); setShowArchived((v) => !v); }} accessibilityRole="button" style={{ paddingVertical: space.md }}>
@@ -121,31 +140,38 @@ function StatusBadge({ state, text, colors }: { state: FreshnessState; text: str
   </View>;
 }
 
-function AccountRow({ account: a, staleHours, colors, mergeFrom, onBalance, onEdit, onMerge, onConfirm }: {
-  account: AccountView; staleHours: number; colors: Colors; mergeFrom: string | null; onBalance: () => void; onEdit: () => void; onMerge: () => void; onConfirm: () => void;
+function AccountRow({ account: a, showEstimate, staleHours, colors, mergeFrom, onBalance, onEdit, onMerge, onConfirm }: {
+  account: AccountView; showEstimate: boolean; staleHours: number; colors: Colors; mergeFrom: string | null; onBalance: () => void; onEdit: () => void; onMerge: () => void; onConfirm: () => void;
 }) {
   const bank = bankIdentity(a.bank_key, a.bank_name);
   const status = balanceStatus(a.balance, new Date(), staleHours);
-  const sub = [a.label ? bank.name : null, a.last4 ? `··${a.last4}` : 'Exact account unknown'].filter(Boolean).join(' ');
-  return <View style={{ borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, borderRadius: radius.lg, padding: space.md, marginBottom: space.md }}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
-      <BankLogo bankKey={a.bank_key} name={a.bank_name} size={44} colors={colors} />
-      <View style={{ flex: 1 }}>
-        <Text style={{ color: colors.text, fontWeight: '700', fontSize: 15 }} numberOfLines={1}>{a.label || bank.name}</Text>
-        <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }} numberOfLines={1}>{sub}{a.status === 'suggested' ? ' · Suggested' : ''}</Text>
+  const sub = [a.last4 ? '··' + a.last4 : 'Exact account unknown', a.label, a.status === 'suggested' ? 'Suggested' : null].filter(Boolean).join(' · ');
+  const quiet = (label: string, onPress: () => void) => <Pressable accessibilityRole="button" onPress={onPress}
+    style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 7 }}><Text style={{ color: palette.report, fontSize: 13, fontWeight: '500' }}>{label}</Text></Pressable>;
+  return <View style={[cardSurface(colors), { borderRadius: 20, padding: 14, marginVertical: 5 }]}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <BankLogo bankKey={a.bank_key} name={a.bank_name} size={46} colors={colors} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={{ color: colors.text, fontWeight: '500', fontSize: 15 }}>{bank.name}</Text>
+        <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>{sub}</Text>
       </View>
-      <View style={{ alignItems: 'flex-end' }}>
-        <Text style={{ color: a.balance ? colors.text : colors.muted, fontWeight: '800', fontSize: 16 }} accessibilityLabel={a.balance ? `Balance ${formatPaise(a.balance.amount_paise)}` : 'Balance not set'}>{a.balance ? formatPaise(a.balance.amount_paise) : '—'}</Text>
-        <View style={{ marginTop: 4 }}><StatusBadge state={status.state} text={status.badge} colors={colors} /></View>
+      <View style={{ maxWidth: '40%', alignItems: 'flex-end' }}>
+        {a.balance ? <AmountText paise={a.balance.amount_paise} sign="plain" colors={colors} fit style={{ fontSize: 17 }} />
+          : <Text style={{ color: colors.muted }}>—</Text>}
+        {status.state !== 'fresh' ? <StatusBadge state={status.state} text={status.badge} colors={colors} /> :
+          a.balance?.estimated && showEstimate ? <StatusChip tone="warning" label="Estimated" colors={colors} /> : null}
       </View>
     </View>
-    <Text style={{ color: colors.muted, fontSize: 12, marginTop: space.sm }}>{status.detail}</Text>
-    <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>{a.transactionCount} transaction{a.transactionCount === 1 ? '' : 's'} · {formatPaise(a.monthSpentPaise)} spent this month</Text>
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: space.sm }}>
-      <Chip label="Update balance" active={false} colors={colors} onPress={onBalance} />
-      <Chip label="Edit" active={false} colors={colors} onPress={onEdit} />
-      {a.status === 'suggested' ? <Chip label="Confirm" active={false} colors={colors} onPress={onConfirm} /> : null}
-      <Chip label={mergeFrom === a.id ? 'Cancel merge' : mergeFrom ? 'Merge into this' : 'Merge'} active={mergeFrom === a.id} colors={colors} onPress={onMerge} />
+    <Text style={{ color: colors.muted, fontSize: 12, marginTop: 12 }}>{status.detail}</Text>
+    <Text style={{ color: colors.muted, fontSize: 12, marginTop: 3 }}>{a.transactionCount} transaction{a.transactionCount === 1 ? '' : 's'} · {formatPaise(a.monthSpentPaise)} spent this month</Text>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', marginTop: 12, paddingTop: 8,
+      borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }}>
+      <PillButton label="Update balance" colors={colors} icon={<RefreshCw size={15} color={palette.report} />} onPress={onBalance} />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+        {quiet('Edit', onEdit)}
+        {a.status === 'suggested' ? quiet('Confirm', onConfirm) : null}
+        {quiet(mergeFrom === a.id ? 'Cancel merge' : mergeFrom ? 'Merge into this' : 'Merge', onMerge)}
+      </View>
     </View>
   </View>;
 }
@@ -192,7 +218,7 @@ function BankGrid({ selected, onSelect, otherLabel, colors }: { selected: BankKe
         style={({ pressed }) => ({ width: '25%', padding: 5, transform: [{ scale: pressed ? 0.96 : 1 }] })}>
         <View style={{ alignItems: 'center', justifyContent: 'center', minHeight: 104, paddingHorizontal: 4, paddingVertical: space.md, borderRadius: radius.lg,
           borderWidth: on ? 2 : 1, borderColor: on ? palette.emerald : colors.border, backgroundColor: on ? `${palette.emerald}1A` : colors.card,
-          shadowColor: '#000', shadowOpacity: on ? 0 : 0.06, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: on ? 0 : 2 }}>
+          shadowColor: colors.text, shadowOpacity: on ? 0 : 0.06, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: on ? 0 : 2 }}>
           <BankLogo bankKey={t.key === 'other' ? 'generic' : t.key} size={48} colors={colors} />
           <Text style={{ color: colors.text, fontSize: 12, fontWeight: on ? '700' : '500', marginTop: 8, textAlign: 'center', lineHeight: 15 }} numberOfLines={2}>{t.label}</Text>
         </View>

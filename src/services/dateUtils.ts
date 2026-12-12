@@ -108,3 +108,26 @@ export function formatRange(from?: Ymd | null, to?: Ymd | null): string {
   if (to) return `Until ${formatDisplayDate(to)}`;
   return 'All dates';
 }
+
+export const ANALYTICS_PRESETS = [['week', 'Last 7 days'], ['month', 'Last 30 days'], ['quarter', 'Last 3 months'], ['year', 'This year']] as const;
+export type AnalyticsPreset = typeof ANALYTICS_PRESETS[number][0];
+
+export function analyticsPresetRange(preset: AnalyticsPreset, today = new Date()) {
+  const year = today.getFullYear();
+  const month = today.getMonth();
+  const day = today.getDate();
+  let start: Date;
+  if (preset === 'year') start = new Date(year, 0, 1);
+  else if (preset === 'quarter') {
+    const target = shiftMonth(year, month, -3);
+    start = new Date(target.year, target.month0, Math.min(day, daysInMonth(target.year, target.month0)) + 1);
+  } else start = new Date(year, month, day - (preset === 'week' ? 6 : 29));
+  return { from: localYmd(start), to: localYmd(today) };
+}
+
+export function compactRangeLabel(from: Ymd, to: Ymd) {
+  const a = parseYmd(from); const b = parseYmd(to);
+  if (!a || !b) return formatRange(from, to);
+  return [a.day, MONTH_SHORT[a.month0], a.year === b.year ? '' : a.year].filter(Boolean).join(' ') +
+    ' – ' + b.day + ' ' + MONTH_SHORT[b.month0] + ' ' + b.year;
+}

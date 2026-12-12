@@ -1,3 +1,9 @@
+import { captureOverall, groupCategories, merchantDisplayRows } from '../../ui/profileDisplayModel.ts';
+import { resolvePaymentAppLogo } from '../../ui/paymentAppLogoModel.ts';
+import { analyticsPresetRange, compactRangeLabel, validateRange } from '../../services/dateUtils.ts';
+import type { CategoryView } from '../../services/categoryService.ts';
+import type { HealthRow } from '../../services/captureHealth.ts';
+import type { MerchantAlias } from '../../services/merchantAliasService.ts';
 import { budgetBarPercent, flowProportions, overviewAxis, showChartTick, summarizeBudgets, toggleCategory } from '../../ui/dashboardModel.ts';
 import { compactAmount } from '../../ui/displayModel.ts';
 import { validExpectedDraft, validGroupDraft, validPersonName } from '../../ui/formModel.ts';
@@ -339,6 +345,60 @@ test('sheet submit buttons require a name, participants or an amount as appropri
   assert.equal(validExpectedDraft('Mira', 'Infinity'), false);
   assert.equal(validExpectedDraft('Mira', '0.001'), false);
   assert.equal(validExpectedDraft('', '1'), false);
+});
+
+
+test('profile capture chip reflects the same checks and leaves source statuses intact', () => {
+  const sms: HealthRow = { id: 'sms_permission', status: 'ok', title: 'SMS permission', detail: 'Allowed.', page: 'app_info' };
+  const battery: HealthRow = { id: 'battery', status: 'attention', title: 'Battery optimisation', detail: 'Optimised', page: 'battery' };
+  assert.equal(captureOverall([sms]).chip, 'All good');
+  assert.equal(captureOverall([sms, battery]).chip, '1 to check');
+  assert.equal(captureOverall([{ ...sms, status: 'attention' }, battery]).chip, 'Action needed');
+  assert.deepEqual([sms.status, battery.status], ['ok', 'attention']);
+});
+
+test('category groups are presentation only; all original entries stay visible', () => {
+  const category = (id: string, name: string, type: CategoryView['type'], isCustom = false): CategoryView => ({ id, name, type, isCustom, icon: 'Tag', color: '#64748B' });
+  const rows = [category('food', 'Food & Dining', 'expense'), category('family', 'family', 'expense', true),
+    category('legacy', 'Investment', 'income'), category('other', 'Investments', 'income')];
+  const expenses = groupCategories(rows, 'expense');
+  assert.deepEqual(expenses.map((group) => group.title), ['Your categories · 1', 'Default', 'System']);
+  assert.deepEqual(expenses.slice(0, 2).flatMap((group) => group.rows.map((row) => row.id)).sort(), ['family', 'food']);
+  const income = groupCategories(rows, 'income');
+  assert.deepEqual(income.map((group) => group.title), ['Default']);
+  assert.deepEqual(income[0].rows.map((row) => row.id), ['legacy', 'other']);
+  assert.equal(rows[1].name, 'family');
+});
+
+test('merchant display hides same-name renames and sorts and searches names and categories', () => {
+  const alias = (id: string, original_text: string, display_name: string, category: string | null): MerchantAlias =>
+    ({ id, user_id: 'sample', match_key: id, original_text, display_name, category, created_at: '', updated_at: '' });
+  const rows = [alias('1', 'Zara', 'ZARA', 'Shopping'), alias('2', 'Anil Repal', 'Anil Sopan Repal', null), alias('3', 'SBI', 'sbi', 'Food & Dining')];
+  const shown = merchantDisplayRows(rows, '');
+  assert.deepEqual(shown.map((row) => row.id), ['2', '3', '1']);
+  assert.deepEqual(shown.map((row) => row.renamedFrom), ['Anil Repal', '', '']);
+  assert.deepEqual(merchantDisplayRows(rows, 'FOOD AND DINING').map((row) => row.id), ['3']);
+  assert.deepEqual(merchantDisplayRows(rows, 'ANIL').map((row) => row.id), ['2']);
+  assert.equal(rows[0].display_name, 'ZARA');
+});
+
+test('payment app logo resolution uses the capture package and falls back when the file is absent', () => {
+  const assets = { 'com.phonepe.app': 7 };
+  assert.deepEqual(resolvePaymentAppLogo('PhonePe', assets), { asset: 7, initials: 'Pe' });
+  assert.deepEqual(resolvePaymentAppLogo('com.phonepe.app', {}), { asset: undefined, initials: 'Pe' });
+  assert.deepEqual(resolvePaymentAppLogo('unknown app', assets), { asset: undefined, initials: 'U' });
+});
+
+test('Analytics presets end today with inclusive dates and invalid drafts cannot apply', () => {
+  const today = new Date(2026, 11, 12, 10);
+  assert.deepEqual(analyticsPresetRange('week', today), { from: '2026-12-06', to: '2026-12-12' });
+  assert.deepEqual(analyticsPresetRange('month', today), { from: '2026-11-13', to: '2026-12-12' });
+  assert.deepEqual(analyticsPresetRange('quarter', today), { from: '2026-09-13', to: '2026-12-12' });
+  assert.deepEqual(analyticsPresetRange('year', today), { from: '2026-01-01', to: '2026-12-12' });
+  assert.equal(validateRange(null, '2026-12-12').ok, false);
+  assert.equal(validateRange('2026-12-12', '2026-12-11').ok, false);
+  assert.equal(validateRange('2026-12-12', '2026-12-12').ok, true);
+  assert.equal(compactRangeLabel('2026-12-01', '2026-12-11'), '1 Dec – 11 Dec 2026');
 });
 
 console.log(`\n${passed} format tests passed`);

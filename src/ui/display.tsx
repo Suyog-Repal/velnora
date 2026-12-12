@@ -50,7 +50,9 @@ export const StatusChip = memo(function StatusChip({ label, tone = 'neutral', ic
   label: string; tone?: 'neutral' | 'success' | 'warning' | 'accent' | 'danger' | 'investment'; icon?: ReactNode; colors: Colors; onPress?: () => void; emphasized?: boolean;
 }) {
   const color = { neutral: emphasized ? colors.text : colors.muted, success: palette.incomeText, warning: palette.amber, accent: palette.report, investment: palette.investmentText, danger: palette.expenseText }[tone];
-  const chip = <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '100%', backgroundColor: tint(color, 0.14), borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 5 }}>{icon}<Text style={{ color, flexShrink: 1, fontWeight: '500', fontSize: 12 }}>{label}</Text></View>;
+  const background = { neutral: palette.neutralBg, success: palette.successBg, warning: palette.warningBg,
+    accent: palette.emeraldSoft, investment: palette.infoBg, danger: palette.dangerBg }[tone];
+  const chip = <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '100%', backgroundColor: background, borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 5 }}>{icon}<Text style={{ color, flexShrink: 1, fontWeight: '500', fontSize: 12 }}>{label}</Text></View>;
   return onPress ? <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={{ minHeight: 44, minWidth: 44, justifyContent: 'center' }}>{chip}</Pressable> : chip;
 });
 
@@ -91,10 +93,10 @@ export const PillButton = memo(function PillButton({ label, onPress, colors, kin
   icon?: ReactNode; disabled?: boolean; grow?: boolean; height?: number;
 }) {
   const color = kind === 'filled' || kind === 'whatsapp' ? palette.onNavy : kind === 'quiet' ? palette.expenseText : kind === 'green' ? palette.incomeText : palette.report;
-  const backgroundColor = disabled ? colors.canvas2 ?? colors.canvas : kind === 'filled' ? palette.purpleFill : kind === 'whatsapp' ? palette.emeraldDeep : kind === 'green' ? tint(palette.income, 0.13) : kind === 'tonal' ? tint(palette.report, 0.15) : undefined;
+  const backgroundColor = disabled ? colors.canvas2 ?? colors.canvas : kind === 'filled' ? palette.purpleFill : kind === 'whatsapp' ? palette.emeraldDeep : kind === 'green' ? tint(palette.income, 0.13) : kind === 'tonal' ? palette.emeraldSoft : undefined;
   return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} onPress={onPress} disabled={disabled}
     style={({ pressed }) => ({ flex: grow ? 1 : undefined, minHeight: height, minWidth: 44, borderRadius: radius.pill, paddingHorizontal: 10, backgroundColor, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, opacity: disabled ? 0.5 : pressed ? 0.75 : 1 })}>
-    {icon}<Text style={{ color: disabled ? colors.muted : color, fontSize: 13, fontWeight: '500', flexShrink: 1, textAlign: 'center' }}>{label}</Text>
+    {icon}<Text style={{ color: disabled ? colors.muted : color, fontSize: height >= 48 ? 15 : 13, fontWeight: '500', flexShrink: 1, textAlign: 'center' }}>{label}</Text>
   </Pressable>;
 });
 

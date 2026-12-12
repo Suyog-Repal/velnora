@@ -8,42 +8,17 @@
  *  - Today card copy is pluralised correctly.
  */
 import assert from 'node:assert/strict';
-import { ACCENTS, BRAND_EMERALD, DEFAULT_THEME_MODE, applyAccent, applyScheme, contrastRatio, palette, parseThemeMode, semantic, themeColors } from '../../../tokens.ts';
+import { readFileSync } from 'node:fs';
+import { DEFAULT_THEME_MODE, applyScheme, contrastRatio, palette, parseThemeMode, semantic, themeColors } from '../../../tokens.ts';
 import {
   DEFAULT_QUICK_ACCESS, QUICK_ACCESS_LABELS, move, normalizeQuickAccess, reviewCta, serializeQuickAccess, setVisible, todaySummaryLine, visibleShortcuts,
 } from '../quickAccess.ts';
 
 const NAVY = ['#10243E', '#081827', '#29405A', '#162F4B', '#0B1726'];
 
-// 1. Exact spec tokens.
-{
-  applyAccent('emerald'); applyScheme(true);
-  assert.deepEqual(themeColors(true), {
-    canvas: '#101211', card: '#191E1C', border: '#303936', text: '#F5F7F6', muted: '#A3AEA8',
-    canvas2: '#151918', elevated: '#202624', input: '#1C2220', nav: '#151918', faint: '#77827C',
-  });
-  assert.equal(palette.emerald, '#43D6A0');
-  assert.equal(palette.emeraldSoft, '#12382B');
-  assert.equal(palette.emeraldDeep, '#087653');
-  assert.equal(palette.expenseText, '#E97883');
-  applyScheme(false);
-  assert.deepEqual(themeColors(false), {
-    canvas: '#F4F7F5', card: '#FFFFFF', border: '#E3EAE6', text: '#182521', muted: '#5F6D68', // spec #64736D, AA-adjusted
-    canvas2: '#EEF2F0', elevated: '#FFFFFF', input: '#F7F9F8', nav: '#FFFFFF', faint: '#89958F',
-  });
-  assert.equal(palette.emerald, '#07865F');
-  // Spec #C64F5C reads at only ~4.4:1 on white, below AA for body text: the same hue is nudged just enough to pass.
-  assert.ok(contrastRatio('#C64F5C', '#FFFFFF') < 4.5);
-  // Light text shades are the spec hues deepened just enough for >= 4.5:1 on EVERY light surface (incl. #EEF2F0);
-  // fills / icons keep the spec emerald #07865F (asserted above), dark keeps the exact spec values.
-  for (const bg of ['#FFFFFF', '#F4F7F5', '#EEF2F0', '#F7F9F8']) {
-    assert.ok(contrastRatio(palette.expenseText, bg) >= 4.5, `expense text on ${bg}`);
-    assert.ok(contrastRatio(palette.accentText, bg) >= 4.5, `emerald text on ${bg}`);
-  }
-  assert.equal(palette.accentText.toUpperCase(), '#067956');
-  assert.equal(palette.expenseText.toUpperCase(), '#B24753');
-  console.log('ok: dark and light roles match the specified tokens');
-}
+// 1. Main design roles and the single accent.
+assert.equal(themeColors(true).canvas, '#0F0E14');
+assert.equal(themeColors(false).canvas, '#F7F6FB');
 
 // 2. No navy anywhere in the scheme roles or the semantic roles.
 for (const dark of [true, false]) {
@@ -56,12 +31,12 @@ console.log('ok: no navy colours remain');
 
 // 3. Readability.
 for (const dark of [true, false]) {
-  applyAccent('emerald'); applyScheme(dark);
+  applyScheme(dark);
   const c = themeColors(dark);
   for (const bg of [c.canvas, c.card, c.canvas2, c.elevated, c.input]) {
     assert.ok(contrastRatio(c.text, bg) >= 7, `${dark} text on ${bg}`);
     assert.ok(contrastRatio(c.muted, bg) >= 4.5, `${dark} secondary text ${c.muted} on ${bg}: ${contrastRatio(c.muted, bg).toFixed(2)}`);
-    assert.ok(contrastRatio(palette.accentText, bg) >= 4.5, `${dark} emerald text on ${bg}`);
+    assert.ok(contrastRatio(palette.accentText, bg) >= 4.5, `${dark} accent text on ${bg}`);
     assert.ok(contrastRatio(palette.expenseText, bg) >= 4.5, `${dark} expense text on ${bg}: ${contrastRatio(palette.expenseText, bg).toFixed(2)}`);
   }
   assert.ok(contrastRatio(c.faint, c.card) >= 3, `${dark} faint (large/secondary) text`);
@@ -69,20 +44,23 @@ for (const dark of [true, false]) {
 }
 console.log('ok: text roles readable in both themes');
 
-// 4. Brand emerald per scheme; other accents keep their own colour; filled accents keep readable text.
-{
-  const readable = (bg: string) => Math.max(contrastRatio('#FFFFFF', bg), contrastRatio('#101211', bg));
-  for (const dark of [true, false]) {
-    for (const a of ACCENTS) {
-      applyAccent(a.id); applyScheme(dark);
-      if (a.id === 'emerald') assert.equal(palette.emerald, dark ? BRAND_EMERALD.dark : BRAND_EMERALD.light);
-      else assert.equal(palette.emerald, a.main, `${a.id} accent keeps its colour`);
-      assert.ok(readable(palette.emerald) >= 4.5, `${a.id} fill readable (${dark ? 'dark' : 'light'})`);
-    }
-  }
-  applyAccent('emerald');
-  console.log('ok: brand emerald per scheme, accents preserved, fills readable');
+// 4. Purple filled buttons use one contrast-safe accent in both modes.
+for (const dark of [false, true]) {
+  applyScheme(dark);
+  assert.equal(palette.emerald, palette.purpleFill);
+  assert.ok(contrastRatio(palette.onNavy, palette.purpleFill) >= 4.5);
+  for (const [foreground, background] of [
+    [palette.report, palette.emeraldSoft], [palette.incomeText, palette.successBg],
+    [palette.amber, palette.warningBg], [palette.expenseText, palette.dangerBg], [palette.investmentText, palette.infoBg],
+  ]) assert.ok(contrastRatio(foreground, background) >= 4.5, foreground + ' on ' + background);
 }
+
+const themeSource = readFileSync(new URL('../../../theme.ts', import.meta.url), 'utf8');
+const appSource = readFileSync(new URL('../../../App.tsx', import.meta.url), 'utf8');
+assert.match(themeSource, /retiredAccentKey = 'velnora\.accent\.v1'/);
+assert.match(themeSource, /AsyncStorage\.removeItem\(retiredAccentKey\)/);
+assert.doesNotMatch(themeSource, /(?:getItem|setItem)\(retiredAccentKey\)/);
+assert.doesNotMatch(themeSource + appSource, /\b(?:useAccent|applyAccent|setAccent)\b/);
 
 // 5. Theme preference: semantic values only; dark only as the default for new installs.
 {

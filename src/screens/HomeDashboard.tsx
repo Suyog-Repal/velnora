@@ -1,3 +1,4 @@
+import { ACCOUNT_BALANCE_EXPLANATION } from '../ui/profileDisplayModel';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { CircleAlert } from 'lucide-react-native';
 import { AmountText, cardSurface, IconTile, StatusChip } from '../ui/display';
@@ -76,17 +77,18 @@ export function SyncStatus({ offline, colors }: { offline: boolean; colors: Colo
 /** The total of the account balances, re-read after any save (refreshKey) and whenever a balance or a tagged payment changes. */
 type HomeAccounts = AccountsTotal & { logos: AccountView[] };
 
-export function useAccountsTotal(scope: string | null, refreshKey: unknown): HomeAccounts | null {
-  const [total, setTotal] = useState<HomeAccounts | null>(null);
+export function useAccountsTotal(scope: string | null, refreshKey: unknown, active = true, allLogos = false): HomeAccounts | null {
+  const [total, setTotal] = useState<{ scope: string | null; data: HomeAccounts } | null>(null);
   const [tick, setTick] = useState(0);
   useEffect(() => onAccountDataChanged(() => setTick((n) => n + 1)), []);
   useEffect(() => {
+    if (!active) return;
     let live = true;
     let db; try { db = getServiceDb(); } catch { return; }
-    listAccounts(db, scope).then((list) => { if (live) setTotal({ ...summarizeAccounts(list), logos: list.filter((a) => a.balance?.reliable).slice(0, 3) }); }).catch(() => undefined);
+    listAccounts(db, scope).then((list) => { if (live) setTotal({ scope, data: { ...summarizeAccounts(list), logos: (allLogos ? list : list.filter((a) => a.balance?.reliable)).slice(0, 3) } }); }).catch(() => undefined);
     return () => { live = false; };
-  }, [scope, refreshKey, tick]);
-  return total;
+  }, [scope, refreshKey, tick, active, allLogos]);
+  return total?.scope === scope ? total.data : null;
 }
 
 /**
@@ -105,7 +107,7 @@ export const RecordedBalanceCard = memo(function RecordedBalanceCard({ balancePa
   };
   const fromAccounts = !!accounts && accounts.counted > 0;
   const explain = () => Alert.alert('Recorded balance', fromAccounts
-    ? 'The total of the balances in Accounts & balances. Each starts from the balance you entered (or a bank SMS stated) and moves with every payment tagged to that bank since. Velnora never reads your bank, so it can differ from your real balance.'
+    ? ACCOUNT_BALANCE_EXPLANATION
     : 'All income minus all expenses you have recorded in Velnora. Add your bank balances in Accounts & balances and this card shows their total instead.');
   const amount = hidden ? HIDDEN_AMOUNT : amountDisplay(fromAccounts ? accounts.totalPaise : balancePaise, 'plain').text;
   const missing = fromAccounts ? accounts.accounts - accounts.counted : 0;

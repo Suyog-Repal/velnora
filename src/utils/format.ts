@@ -3,7 +3,7 @@
  */
 
 /** Short all-caps tokens that are acronyms, kept as they are. Add to this list as needed. */
-export const KEEP_UPPERCASE: readonly string[] = ['UPI', 'SBI', 'HDFC', 'ICICI', 'BOB', 'ATM', 'EMI', 'SIP', 'SPCE', 'SPIT', 'IRCTC', 'KFC', 'IMPS', 'NEFT', 'RTGS', 'NACH', 'POS', 'GST', 'LIC', 'PNB', 'IDFC', 'RBL', 'KYC'];
+export const KEEP_UPPERCASE: readonly string[] = ['UPI', 'SBI', 'HDFC', 'ICICI', 'BOB', 'ATM', 'EMI', 'SIP', 'SPCE', 'SPIT', 'IRCTC', 'KFC', 'IMPS', 'NEFT', 'RTGS', 'NACH', 'POS', 'GST', 'LIC', 'PNB', 'IDFC', 'RBL', 'KYC', 'SMS', 'CRED'];
 const ACRONYMS = new Set(KEEP_UPPERCASE);
 
 /** Already written in capitals and on the list ("SBI", "UPI:", "(EMI)"). A name like "Bob" is not touched. */

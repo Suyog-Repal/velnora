@@ -1,18 +1,23 @@
+import { StatusBar } from 'expo-status-bar';
+import { useReduceMotion } from '../ui/motion';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Alert, Image, Modal, Pressable, ScrollView, Share, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, Share, Text, View } from 'react-native';
 import Constants from 'expo-constants';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { palette } from '../../theme';
-import { Bell, Camera, Check, Clock, FileText, RefreshCw, UserRound, WifiOff, X } from '../../icons';
+import { Bell, Check, Clock, FileText, RefreshCw, UserRound, X } from '../../icons';
+import { CloudCheck, CloudOff } from 'lucide-react-native';
+import { PillButton } from '../ui/display';
 import { NameSheet } from '../components/NameSheet';
 import { pickProfilePhoto, removeProfilePhoto } from '../services/profilePhoto';
 import { showToast } from '../ui/Toast';
 import { CaptureSourcesSection } from '../components/CaptureSourcesSection';
+import { toTitleCase } from '../utils/format';
 import { openAppNotificationSettings } from '../../sms';
-import { currencySymbol, Sheet, type Colors } from '../ui/common';
+import { currencySymbol, Segmented, Sheet, type Colors } from '../ui/common';
 import { CURRENCIES } from '../ui/currency';
 import { useCapturePermissions } from '../ui/useCapturePermissions';
-import { ActionRow, Group, NavRow, Segmented, SwitchRow, Tap, ValueRow, useAnimateNext } from '../ui/rows';
+import { ActionRow, Group, NavRow, SwitchRow, Tap, ValueRow, useAnimateNext } from '../ui/rows';
 import { TimePickerModal } from '../ui/TimePicker';
 import { getServiceDb } from '../services/transactionService';
 import { getReviewPref } from '../services/reviewNotifications';
@@ -23,16 +28,18 @@ import {
   applyCheckInChange, applyReviewPref, notificationsBlocked, reviewPrefFromState, reviewStateFromPref, shouldRequestNotificationPermission, switchShownOn,
   type ReviewReminderState,
 } from '../services/notificationSettings';
-import { AppearanceCard, Reveal } from './ProfileView';
-import type { AccentId, ThemeMode } from '../../theme';
+import { AppearanceCard, ProfileAvatar, Reveal } from './ProfileView';
+import type { ThemeMode } from '../../theme';
 
 /** Full-screen page chrome (slides up) shared by Settings and Privacy & data. */
 export function FullPage({ visible, onClose, colors, title, closeLabel, children }: { visible: boolean; onClose: () => void; colors: Colors; title: string; closeLabel: string; children: ReactNode }) {
-  return <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+  const reduce = useReduceMotion();
+  return <Modal visible={visible} animationType={reduce ? 'none' : 'slide'} onRequestClose={onClose}>
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }}>
+      {visible && <StatusBar style={colors.canvas === palette.darkCanvas ? 'light' : 'dark'} />}
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 14 }}>
-        <View><Text style={{ color: palette.accentText, fontSize: 12, fontWeight: '600', letterSpacing: 2 }}>VELNORA</Text><Text style={{ color: colors.text, fontSize: 26, fontWeight: '700', marginTop: 4 }}>{title}</Text></View>
-        <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel={closeLabel} style={{ width: 42, height: 42, borderRadius: 21, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' }}><X color={colors.muted} /></Pressable>
+        <View><Text style={{ color: palette.accentText, fontSize: 12, fontWeight: '600', letterSpacing: 2 }}>VELNORA</Text><Text style={{ color: colors.text, fontSize: 26, fontWeight: '500', marginTop: 4 }}>{title}</Text></View>
+        <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel={closeLabel} style={{ width: 40, height: 40, borderRadius: 20, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' }}><X color={colors.muted} /></Pressable>
       </View>
       <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 4, paddingBottom: 60 }}>{visible ? children : null}</ScrollView>
     </SafeAreaView>
@@ -42,8 +49,8 @@ export function FullPage({ visible, onClose, colors, title, closeLabel, children
 const REMIND_OPTIONS = [['all', 'All payments'], ['duplicates', 'Duplicates only']] as const;
 
 /** Mounted only while Settings is open, so every value is re-read from storage and Android each time. */
-function SettingsContent({ colors, mode, setMode, accent, setAccent, scope, currency, openCurrency }: {
-  colors: Colors; mode: ThemeMode; setMode: (m: ThemeMode) => void; accent: AccentId; setAccent: (a: AccentId) => void; scope: string | null; currency: string; openCurrency: () => void;
+function SettingsContent({ colors, mode, setMode, scope, currency, openCurrency }: {
+  colors: Colors; mode: ThemeMode; setMode: (m: ThemeMode) => void; scope: string | null; currency: string; openCurrency: () => void;
 }) {
   const capture = useCapturePermissions();
   const animate = useAnimateNext();
@@ -77,21 +84,20 @@ function SettingsContent({ colors, mode, setMode, accent, setAccent, scope, curr
   const currencyInfo = CURRENCIES.find((c) => c.code === currency);
 
   return <>
-    <Reveal index={0}><AppearanceCard mode={mode} setMode={setMode} accent={accent} setAccent={setAccent} colors={colors} /></Reveal>
-    <Reveal index={1}><Text style={{ color: colors.muted, marginTop: 10, marginLeft: 4, fontSize: 12 }}>Your choice is saved on this device. “System” follows your phone’s light/dark setting.</Text></Reveal>
+    <Reveal index={0}><AppearanceCard mode={mode} setMode={setMode} colors={colors} /></Reveal>
 
     <Reveal index={2}><CaptureSourcesSection colors={colors} /></Reveal>
 
     <Reveal index={3}>
-      <Group title="Notifications" colors={colors}>
+      <Group title="Reminders" colors={colors}>
         {blocked ? <ActionRow icon={icon((p) => <Bell {...p} />)} tone="warning" title="Notifications are blocked" subtitle="Velnora can’t remind you until notifications are allowed."
           action="Open settings" onPress={() => { openAppNotificationSettings(); }} colors={colors} /> : null}
-        <SwitchRow icon={icon((p) => <Check {...p} />)} title="Review reminders" subtitle="Tell me when a payment needs a category" value={reviewOn} last={reviewOn}
+        <SwitchRow icon={icon((p) => <Check {...p} />)} title="Review reminders" subtitle="Tell me when a payment needs a category" value={reviewOn} last={false}
           onValueChange={(enabled) => changeReview({ ...review, enabled })} colors={colors} />
-        {reviewOn ? <Segmented label="Remind me about" options={REMIND_OPTIONS} value={review.scope} onChange={(next) => changeReview({ enabled: true, scope: next })} colors={colors} /> : null}
+        {reviewOn ? <View style={{ paddingHorizontal: 14, paddingVertical: 10, gap: 6 }}><Text style={{ color: colors.muted, fontSize: 12 }}>Remind me about</Text><Segmented purple options={REMIND_OPTIONS} value={review.scope} onChange={(next) => changeReview({ enabled: true, scope: next })} colors={colors} /></View> : null}
         <SwitchRow icon={icon((p) => <Bell {...p} />)} title="Daily check-in" subtitle="Ask me each evening if anything was missed" value={checkInOn} last={!checkInOn}
           onValueChange={(enabled) => changeCheckIn({ enabled })} colors={colors} />
-        {checkInOn ? <ValueRow icon={icon((p) => <Clock {...p} />)} title="Check-in time" value={formatDisplayTime(checkIn.time)} onPress={() => setPickTime(true)} last colors={colors} /> : null}
+        {<ValueRow icon={icon((p) => <Clock {...p} />)} title="Check-in time" value={formatDisplayTime(checkIn.time).toLowerCase().replace(/^0/, '')} onPress={() => setPickTime(true)} disabled={!checkInOn} last colors={colors} />}
       </Group>
     </Reveal>
 
@@ -106,10 +112,10 @@ function SettingsContent({ colors, mode, setMode, accent, setAccent, scope, curr
 }
 
 /** Profile photo (gallery, cropped square, kept on this device) and the name Velnora calls you. */
-function ProfileSettings({ colors, name, onSaveName, photoUri, onPhotoChange }: {
-  colors: Colors; name: string | null; onSaveName: (name: string) => Promise<void>; photoUri: string | null; onPhotoChange: (uri: string | null) => void;
+function ProfileSettings({ colors, name, onSaveName, photoUri, onPhotoChange, editNameOnOpen }: {
+  colors: Colors; name: string | null; onSaveName: (name: string) => Promise<void>; photoUri: string | null; onPhotoChange: (uri: string | null) => void; editNameOnOpen: boolean;
 }) {
-  const [editName, setEditName] = useState(false);
+  const [editName, setEditName] = useState(editNameOnOpen);
   const choose = () => {
     void pickProfilePhoto(getServiceDb()).then((uri) => { if (uri) { onPhotoChange(uri); showToast('Profile photo updated.', 'success', 'profile-photo'); } })
       .catch((e: unknown) => showToast(e instanceof Error && e.message.startsWith('Allow') ? e.message : 'Could not use that photo. Try another one.', 'warning', 'profile-photo'));
@@ -122,13 +128,10 @@ function ProfileSettings({ colors, name, onSaveName, photoUri, onPhotoChange }: 
       { text: 'Choose new photo', onPress: choose },
     ]);
   };
-  const photoIcon = photoUri
-    ? <Image source={{ uri: photoUri }} style={{ width: 30, height: 30, borderRadius: 15 }} accessibilityIgnoresInvertColors />
-    : <Camera size={18} color={palette.emerald} />;
   return <>
     <Group title="Profile" colors={colors}>
-      <NavRow icon={photoIcon} title="Profile photo" subtitle={photoUri ? 'Change or remove · kept on this phone only' : 'Choose from your gallery and crop'} onPress={onPhoto} colors={colors} />
-      <ValueRow icon={<UserRound size={18} color={palette.emerald} />} title="Name" value={name ?? 'Add'} onPress={() => setEditName(true)} last colors={colors} />
+      <NavRow bare icon={<ProfileAvatar name={name} photoUri={photoUri} size={44} />} title="Profile photo" subtitle="Change or remove · kept on this phone only" onPress={onPhoto} colors={colors} />
+      <ValueRow icon={<UserRound size={18} color={palette.emerald} />} title="Name" value={toTitleCase(name) || 'Add'} onPress={() => setEditName(true)} last colors={colors} />
     </Group>
     <NameSheet visible={editName} colors={colors} initial={name} title="Your name" skipLabel="Cancel"
       onSave={async (n) => { await onSaveName(n); setEditName(false); }} onClose={() => setEditName(false)} />
@@ -144,7 +147,7 @@ export function syncStatusText(s: SyncInfo): { headline: string; detail: string;
   if (!s.online) return { headline: 'Offline', detail: s.pending > 0 ? `${s.pending} waiting to sync. Sync resumes when you reconnect.` : 'Working from data on this phone. Sync resumes when you reconnect.', tone: 'off' };
   if (s.pending === 0) return { headline: 'All synced', detail: 'Everything on this phone is backed up to your account.', tone: 'ok' };
   return {
-    headline: `${s.pending} waiting to sync`,
+    headline: s.failed > 0 ? 'Sync failed' : s.pending + ' changes waiting',
     detail: s.failed > 0 ? `${s.failed} rejected by the server. To report it, use Copy diagnostics in Privacy & data.` : 'They upload automatically when Velnora syncs.',
     tone: 'waiting',
   };
@@ -154,7 +157,7 @@ function SyncSettings({ colors, sync, onSyncNow, onSignIn }: { colors: Colors; s
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const status = syncStatusText(sync);
-  const dot = status.tone === 'ok' ? '#22A06B' : status.tone === 'waiting' ? '#E8B95F' : colors.muted;
+  const dot = sync.failed ? palette.expenseText : status.tone === 'ok' ? palette.incomeText : status.tone === 'waiting' ? palette.amber : colors.muted;
   const canSync = sync.signedIn && sync.online;
   const runSync = () => {
     if (busy) return;
@@ -168,11 +171,11 @@ function SyncSettings({ colors, sync, onSyncNow, onSignIn }: { colors: Colors; s
       // keep "Syncing…" on screen long enough to be seen, even when the server answers at once
       .finally(() => { setTimeout(() => setBusy(false), Math.max(0, 700 - (Date.now() - started))); });
   };
-  return <Group title="Sync & data" colors={colors}>
+  return <Group title="Sync and data" colors={colors}>
     <View accessible accessibilityLabel={`Sync status: ${status.headline}. ${status.detail}`}
       style={{ flexDirection: 'row', alignItems: 'center', minHeight: 64, paddingHorizontal: 14, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border }}>
-      <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: `${palette.emerald}1F`, alignItems: 'center', justifyContent: 'center' }}>
-        {sync.signedIn && !sync.online ? <WifiOff size={18} color={palette.emerald} /> : <RefreshCw size={18} color={palette.emerald} />}
+      <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: dot + '26', alignItems: 'center', justifyContent: 'center' }}>
+        {status.tone === 'ok' ? <CloudCheck size={18} color={dot} /> : <CloudOff size={18} color={dot} />}
       </View>
       <View style={{ flex: 1, marginLeft: 12 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -183,16 +186,21 @@ function SyncSettings({ colors, sync, onSyncNow, onSignIn }: { colors: Colors; s
       </View>
     </View>
     {sync.signedIn
-      ? <ActionRow icon={<RefreshCw size={18} color={palette.emerald} />} title={busy ? 'Syncing…' : 'Sync now'} subtitle={canSync ? 'Upload changes and fetch the latest from your account' : 'Available when you are online'}
-        action={busy ? undefined : 'Sync'} onPress={() => { if (canSync) runSync(); }} last={!result || busy} colors={colors} />
+      ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 }}>
+          <RefreshCw size={18} color={palette.report} />
+          <View style={{ flex: 1 }}><Text style={{ color: colors.text, fontSize: 15, fontWeight: '500' }}>Sync now</Text>
+            <Text style={{ color: colors.muted, fontSize: 12 }}>{canSync ? 'Upload changes and fetch the latest' : 'Available when you are online'}</Text></View>
+          <PillButton label={busy ? 'Syncing' : 'Sync'} colors={colors} disabled={!canSync || busy} onPress={runSync}
+            icon={busy ? <ActivityIndicator size="small" color={palette.report} /> : undefined} />
+        </View>
       : <ActionRow icon={<UserRound size={18} color={palette.emerald} />} title="Back up your data" subtitle="Create a free account or sign in" action="Sign in" onPress={onSignIn} last colors={colors} />}
     {result && !busy ? <Text accessibilityLiveRegion="polite" style={{ color: result.ok ? palette.accentText : palette.expenseText, fontSize: 13, paddingHorizontal: 14, paddingVertical: 12 }}>{result.text}</Text> : null}
   </Group>;
 }
 
 /** Full-screen Settings page: Profile, Sync & data, Appearance, Automatic capture, Notifications, General. */
-export function SettingsPage({ visible, onClose, colors, mode, setMode, accent, setAccent, scope, currency, setCurrency, name, onSaveName, photoUri, onPhotoChange, sync, onSyncNow, onSignIn }: {
-  visible: boolean; onClose: () => void; colors: Colors; mode: ThemeMode; setMode: (m: ThemeMode) => void; accent: AccentId; setAccent: (a: AccentId) => void;
+export function SettingsPage({ visible, editNameOnOpen, onClose, colors, mode, setMode, scope, currency, setCurrency, name, onSaveName, photoUri, onPhotoChange, sync, onSyncNow, onSignIn }: {
+  visible: boolean; editNameOnOpen: boolean; onClose: () => void; colors: Colors; mode: ThemeMode; setMode: (m: ThemeMode) => void;
   /** Signed-in user id, or null for guest data (scopes the review-reminder pass). */
   scope: string | null; currency: string; setCurrency: (c: string) => void;
   name: string | null; onSaveName: (name: string) => Promise<void>; photoUri: string | null; onPhotoChange: (uri: string | null) => void;
@@ -200,9 +208,9 @@ export function SettingsPage({ visible, onClose, colors, mode, setMode, accent, 
 }) {
   const [showCurrency, setShowCurrency] = useState(false);
   return <FullPage visible={visible} onClose={onClose} colors={colors} title="Settings" closeLabel="Close settings">
-    <Reveal index={0}><ProfileSettings colors={colors} name={name} onSaveName={onSaveName} photoUri={photoUri} onPhotoChange={onPhotoChange} /></Reveal>
+    <Reveal index={0}><ProfileSettings editNameOnOpen={editNameOnOpen} colors={colors} name={name} onSaveName={onSaveName} photoUri={photoUri} onPhotoChange={onPhotoChange} /></Reveal>
     <Reveal index={0}><SyncSettings colors={colors} sync={sync} onSyncNow={onSyncNow} onSignIn={onSignIn} /></Reveal>
-    <SettingsContent colors={colors} mode={mode} setMode={setMode} accent={accent} setAccent={setAccent} scope={scope} currency={currency} openCurrency={() => setShowCurrency(true)} />
+    <SettingsContent colors={colors} mode={mode} setMode={setMode} scope={scope} currency={currency} openCurrency={() => setShowCurrency(true)} />
     <CurrencySheet visible={showCurrency} onClose={() => setShowCurrency(false)} colors={colors} code={currency} setCode={setCurrency} />
   </FullPage>;
 }
@@ -228,7 +236,7 @@ export function CurrencySheet({ visible, onClose, colors, code, setCode }: { vis
     <Text style={{ color: colors.muted, marginBottom: 12 }}>Choose how amounts are shown. Velnora does not convert between currencies; your recorded numbers stay the same.</Text>
     <Group title="Display currency" colors={colors}>
       {CURRENCIES.map((c, i) => <Tap key={c.code} onPress={() => { setCode(c.code); onClose(); }} label={c.name} style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 13, borderBottomWidth: i === CURRENCIES.length - 1 ? 0 : 1, borderBottomColor: colors.border }}>
-        <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: `${palette.emerald}1F`, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: palette.accentText, fontWeight: '700' }}>{c.symbol.trim()}</Text></View>
+        <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: palette.emeraldSoft, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: palette.accentText, fontWeight: '700' }}>{c.symbol.trim()}</Text></View>
         <View style={{ flex: 1, marginLeft: 12 }}><Text style={{ color: colors.text, fontWeight: '700' }}>{c.name}</Text><Text style={{ color: colors.muted, fontSize: 12 }}>{c.code}</Text></View>
         {code === c.code ? <Check size={18} color={palette.emerald} /> : null}
       </Tap>)}

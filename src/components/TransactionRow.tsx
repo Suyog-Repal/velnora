@@ -1,3 +1,4 @@
+import { PaymentAppLogo, hasPaymentAppLogo } from '../ui/PaymentAppLogo';
 import { CreditCard } from 'lucide-react-native';
 import { reservedCategories, type Classification } from '../ui/transactionPresentation';
 import { StatusChip } from '../ui/display';
@@ -62,7 +63,7 @@ function SourceChip({ tag, colors }: { tag: SourceTag; colors: Colors }) {
   const fg = sms ? palette.report : colors.muted;
   return <View style={{ flexDirection: 'row', alignItems: 'center', borderRadius: 6, paddingHorizontal: 7, paddingVertical: 1, marginLeft: 6, flexShrink: 0,
     backgroundColor: sms ? tint(palette.report, 0.14) : (colors.canvas2 ?? colors.border) }}>
-    {sms ? <MessageSquare size={10} color={fg} strokeWidth={2.4} style={{ marginRight: 3 }} /> : null}
+    {hasPaymentAppLogo(tag.label) ? <PaymentAppLogo appId={tag.label} size={14} colors={colors} /> : sms ? <MessageSquare size={10} color={fg} strokeWidth={2.4} style={{ marginRight: 3 }} /> : null}
     <Text style={{ fontSize: 11, lineHeight: 15, fontWeight: '600', color: fg }} numberOfLines={1}>{tag.label}</Text>
   </View>;
 }

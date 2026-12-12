@@ -297,6 +297,13 @@ await test('the recorded balance is the sum of the active accounts that have a t
   const total = await accountsTotal(db, null, later);
   assert.equal(total.totalPaise, 61617 + 5927 - 10000);
   assert.equal(total.estimated, true);
+  const details = (await listAccounts(db, null, later, { includeArchived: true })).filter((account) => !account.archived_at);
+  const sbiDetails = details.find((account) => account.id === sbi)!;
+  const bobDetails = details.find((account) => account.id === bob)!;
+  assert.deepEqual([sbiDetails.balance?.amount_paise, sbiDetails.transactionCount, sbiDetails.monthSpentPaise], [51617, 1, 10000]);
+  assert.deepEqual([bobDetails.balance?.amount_paise, bobDetails.transactionCount, bobDetails.monthSpentPaise], [5927, 0, 0]);
+  assert.equal(total.totalPaise, (sbiDetails.balance?.amount_paise ?? 0) + (bobDetails.balance?.amount_paise ?? 0));
+
 });
 
 await test('merging moves balance history to the surviving account', async () => {

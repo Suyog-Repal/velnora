@@ -1,35 +1,35 @@
 /** 'system' follows the device's light/dark setting. */
 export type ThemeMode = 'light' | 'dark' | 'system';
 
-const purpleFill = '#7650C9';
+const purpleFill = '#6C4CF1';
 
 export const palette = {
   navy: '#13241F',
   navyDeep: '#0C1512',
-  emerald: '#12B886',
-  emeraldSoft: '#DDF7EE',
-  ink: '#182521',
-  muted: '#5F6D68', // spec #64736D deepened a touch: >= 4.5:1 on every light surface, incl. the secondary background #EEF2F0 // >= 4.5:1 on canvas and white (soft green-grey)
-  canvas: '#F4F7F5',
+  emerald: '#6C4CF1',
+  emeraldSoft: '#EFEBFF',
+  ink: '#16141F',
+  muted: '#6E6A80', // spec #64736D deepened a touch: >= 4.5:1 on every light surface, incl. the secondary background #F1EFF8 // >= 4.5:1 on canvas and white (soft green-grey)
+  canvas: '#F7F6FB',
   card: '#FFFFFF',
-  border: '#E3EAE6',
+  border: '#ECEAF4',
   danger: '#D95C67',
   dangerDeep: '#B83A47', // filled expense surfaces (white text 5.6:1)
   warning: '#C9892B',
-  darkCanvas: '#101211',
-  darkCard: '#191E1C',
-  darkBorder: '#303936',
-  darkText: '#F5F7F6',
-  darkMuted: '#A3AEA8',
+  darkCanvas: '#0F0E14',
+  darkCard: '#1A1822',
+  darkBorder: '#2A2736',
+  darkText: '#F2F0F8',
+  darkMuted: '#9A96AD',
   // Charcoal surfaces of the dark theme (Uber-inspired, no navy): secondary background, elevated surface, input, navigation.
-  darkCanvas2: '#151918',
-  darkElevated: '#202624',
-  darkInput: '#1C2220',
-  darkNav: '#151918',
+  darkCanvas2: '#17151F',
+  darkElevated: '#25222F',
+  darkInput: '#211E2A',
+  darkNav: '#17151F',
   darkFaint: '#77827C',
   // Light theme: secondary background, input surface, faint text.
-  canvas2: '#EEF2F0',
-  input: '#F7F9F8',
+  canvas2: '#F1EFF8',
+  input: '#F7F6FB',
   faint: '#89958F',
   emeraldDeep: '#087653',
   // Supporting accents (Quick Access tiles, expected payments, reports). Re-derived per scheme by applyScheme.
@@ -37,6 +37,13 @@ export const palette = {
   report: purpleFill,
   purpleFill,
   investmentText: '#3B4FC4',
+  sheetScrim: 'rgba(10,8,18,0.57)',
+  successBg: '#E3F6EE',
+  warningBg: '#FFF3DC',
+  dangerBg: '#FDE8EA',
+  infoBg: '#E8ECFF',
+  neutralBg: '#F1EFF8',
+  divider: '#F0EEF6',
   purpleFormCanvas: '#F5F3F9',
   purpleFormBorder: '#E1DDED',
   splashBase: '#2D174E',
@@ -49,12 +56,12 @@ export const palette = {
   expenseOnNavy: '#FF9AA3', // coral that keeps 7:1 on navy
   navyBorder: '#2A3B35',
   errorStrong: '#DC2626',
-  // Home summary card gradient: darkened shades of the accent, re-derived by applyAccent.
+  // Home summary card gradient: darkened shades of the accent, set by applyScheme.
   heroStart: '#0A5A46',
   heroEnd: '#07382C',
   incomeOnHero: '#8EF0CF',
-  // Text-safe variants (>= 4.5:1 on the current surface). Re-derived by applyScheme / applyAccent.
-  accentText: '#0A7F5E',
+  // Text-safe variants (>= 4.5:1 on the current surface). Re-derived by applyScheme.
+  accentText: '#4A32C4',
   expenseText: '#B83A47',
   // Money in is always green, whatever accent is chosen (transaction rows, day totals). Re-derived by applyScheme.
   income: '#07865F',
@@ -98,27 +105,28 @@ export function shade(color: string, factor: number): string {
 }
 
 let currentDark = false;
-let currentAccent: AccentId = 'emerald';
-/** The brand emerald per scheme: bright mint on charcoal, deeper emerald on white (both >= 4.5:1 for text on cards). */
-export const BRAND_EMERALD = { dark: '#43D6A0', light: '#07865F', darkSoft: '#12382B', lightSoft: '#DDF3EA' } as const;
-/** Call whenever the scheme or accent changes (before styles are rebuilt). */
+export const BRAND_EMERALD = { dark: '#5FD3A6', light: '#12805C', darkSoft: '#12302A', lightSoft: '#E3F6EE' } as const;
 export function applyScheme(dark: boolean): void {
   currentDark = dark;
-  if (currentAccent === 'emerald') {
-    palette.emerald = dark ? BRAND_EMERALD.dark : BRAND_EMERALD.light;
-    palette.emeraldSoft = dark ? BRAND_EMERALD.darkSoft : BRAND_EMERALD.lightSoft;
-    palette.heroStart = dark ? '#0F3A2C' : BRAND_EMERALD.light;
-    palette.heroEnd = dark ? '#0B241C' : palette.emeraldDeep;
-  }
+  palette.emerald = purpleFill;
+  palette.emeraldSoft = dark ? '#2A2450' : '#EFEBFF';
+  palette.successBg = dark ? '#12302A' : '#E3F6EE';
+  palette.warningBg = dark ? '#3A2D10' : '#FFF3DC';
+  palette.dangerBg = dark ? '#3A1820' : '#FDE8EA';
+  palette.infoBg = dark ? '#1E2447' : '#E8ECFF';
+  palette.neutralBg = dark ? '#25222F' : '#F1EFF8';
+  palette.divider = dark ? '#25222F' : '#F0EEF6';
+  palette.heroStart = dark ? '#2D174E' : '#42247F';
+  palette.heroEnd = dark ? '#1E1239' : '#5032B0';
   palette.info = dark ? '#63B7F5' : '#2F6FB5';
-  palette.investmentText = dark ? '#AEBBFF' : '#3B4FC4';
-  palette.report = dark ? '#B58AFF' : purpleFill;
-  palette.amber = dark ? '#E8B95F' : '#A86B12';
+  palette.investmentText = dark ? '#A9B7FF' : '#3B4FC4';
+  palette.report = dark ? '#C9BDFF' : '#4A32C4';
+  palette.amber = dark ? '#F0C36B' : '#8A5300';
   // Text colours must read on every surface of the scheme, so they are checked against the least contrasting one
   // (light: the secondary background; dark: the elevated surface), which covers cards, page and inputs too.
   const surface = dark ? palette.darkElevated : palette.canvas2;
-  palette.accentText = ensureContrast(palette.emerald, surface);
-  palette.expenseText = ensureContrast(dark ? '#E97883' : '#C64F5C', surface);
+  palette.accentText = palette.report;
+  palette.expenseText = ensureContrast(dark ? '#FF8FA8' : '#B3264F', surface);
   palette.income = dark ? BRAND_EMERALD.dark : BRAND_EMERALD.light;
   palette.incomeText = ensureContrast(palette.income, surface);
 }
@@ -126,25 +134,6 @@ export const isDarkScheme = (): boolean => currentDark;
 
 /** `color` at ~12% alpha: icon plates / soft fills that work on both light and dark surfaces. */
 export const tint = (color: string, alpha = 0.12): string => `${color}${Math.round(alpha * 255).toString(16).padStart(2, '0')}`;
-
-export type AccentId = 'emerald' | 'ocean' | 'violet' | 'sunset' | 'rose';
-export const ACCENTS: { id: AccentId; label: string; main: string; soft: string }[] = [
-  { id: 'emerald', label: 'Emerald', main: '#12B886', soft: '#DDF7EE' },
-  { id: 'ocean', label: 'Ocean', main: '#2F80ED', soft: '#DCEBFD' },
-  { id: 'violet', label: 'Violet', main: '#7A5AF7', soft: '#E9E3FF' }, // 2% deeper than #7C5CFC: text on violet buttons reaches 4.5:1
-  { id: 'sunset', label: 'Sunset', main: '#F2994A', soft: '#FDEBD9' },
-  { id: 'rose', label: 'Rose', main: '#E5527A', soft: '#FBE0E8' },
-];
-
-/** `palette.emerald` is the app's accent colour; applying an accent re-points it (callers then rebuild their styles). */
-export function applyAccent(id: AccentId): void {
-  const accent = ACCENTS.find((a) => a.id === id) ?? ACCENTS[0];
-  currentAccent = accent.id;
-  palette.emerald = accent.main;
-  palette.emeraldSoft = accent.soft;
-  palette.heroStart = shade(accent.main, 0.5);
-  palette.heroEnd = shade(accent.main, 0.3);
-}
 
 /** Shared layout tokens so spacing / radius / elevation stop being re-invented per component. */
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24 } as const;

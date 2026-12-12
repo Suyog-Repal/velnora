@@ -37,8 +37,7 @@ export function Initial({ label, color, size = 40 }: { label: string; color: str
 export function CategoryIcon({ icon, color, label, size = 40 }: { icon?: string | null; color: string; label: string; size?: number }) {
   // accepts local names (ShoppingCart) and server kebab-case names (shopping-cart)
   const pascal = icon ? icon.split(/[-_\s]+/).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join('') : '';
-  const Icon = pascal ? CATEGORY_ICON_MAP[pascal] ?? CATEGORY_ICON_MAP[icon ?? ''] : undefined;
-  if (!Icon) return <Initial label={label} color={color} size={size} />;
+  const Icon = CATEGORY_ICON_MAP[label.trim().toLowerCase() === 'utilities' ? 'Utilities' : pascal] ?? CATEGORY_ICON_MAP.Tag;
   return <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: `${color}26`, alignItems: 'center', justifyContent: 'center' }}><Icon size={size * 0.5} color={color} /></View>;
 }
 
@@ -165,7 +164,7 @@ export function useKeyboardVisible(): boolean {
  * swipe never conflict. All enter/exit animations (including backdrop) are driven by `rise`
  * and `dragY` so the Modal uses animationType="none".
  */
-export function Sheet({ visible, onClose, title, colors, children, footer, headerAction, footerGap = space.md, handlesOnly = false, compactHeader = false }: { visible: boolean; onClose: () => void; title: string; colors: Colors; children: ReactNode; footer?: ReactNode; /** Optional button shown left of the close button (e.g. edit). */ headerAction?: ReactNode; /** Space left under the last item when there is a footer: give a long form more, so its end clears the footer. */ footerGap?: number; /** The title is supplied in the scrolling content. */ handlesOnly?: boolean; compactHeader?: boolean }) {
+export function Sheet({ visible, onClose, title, colors, children, footer, headerAction, footerGap = space.md, handlesOnly = false, compactHeader = false, virtualized = false }: { visible: boolean; onClose: () => void; title: string; colors: Colors; children: ReactNode; footer?: ReactNode; /** Optional button shown left of the close button (e.g. edit). */ headerAction?: ReactNode; /** Space left under the last item when there is a footer: give a long form more, so its end clears the footer. */ footerGap?: number; /** The title is supplied in the scrolling content. */ handlesOnly?: boolean; compactHeader?: boolean; virtualized?: boolean }) {
   const keyboard = useKeyboardVisible();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const contentRef = useRef<ComponentRef<typeof View>>(null);
@@ -247,7 +246,7 @@ export function Sheet({ visible, onClose, title, colors, children, footer, heade
     <SafeAreaProvider style={{ flex: 1 }}>
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1, justifyContent: 'flex-end' }}>
       {/* Backdrop — opacity is tied to 'rise' so it fades in on open and out on any close path */}
-      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(5,8,7,0.55)', opacity: rise }]} pointerEvents="none" />
+      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: palette.sheetScrim, opacity: rise }]} pointerEvents="none" />
       {/* Tapping outside the sheet triggers animated close */}
       <Pressable style={StyleSheet.absoluteFill} onPress={animatedClose} accessibilityLabel="Close" />
       <Animated.View style={[ui.sheet, { backgroundColor: colors.canvas, borderColor: colors.border, opacity: rise, transform: [{ translateY: sheetTranslateY }] }]}>
@@ -262,9 +261,9 @@ export function Sheet({ visible, onClose, title, colors, children, footer, heade
             </Pressable>
           </View> : <View style={ui.sheetHeader}><Text style={[ui.sheetTitle, { color: colors.text, flex: 1 }]} numberOfLines={1}>{title}</Text>{headerAction ? <View style={{ marginRight: 10 }}>{headerAction}</View> : null}<Pressable onPress={animatedClose} hitSlop={14} accessibilityRole="button" accessibilityLabel="Close" style={[ui.closeButton, { backgroundColor: colors.card, borderColor: colors.border }]}><X color={colors.muted} size={18} /></Pressable></View>}
         </View>
-        <ScrollView ref={scrollRef} style={ui.sheetScroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingHorizontal: 20, paddingTop: handlesOnly ? 0 : 14, paddingBottom: footer ? footerGap : 28 }}>
+        {virtualized ? children : <ScrollView ref={scrollRef} style={ui.sheetScroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingHorizontal: 20, paddingTop: handlesOnly ? 0 : 14, paddingBottom: footer ? footerGap : 28 }}>
           <View ref={contentRef} collapsable={false}>{children}</View>
-        </ScrollView>
+        </ScrollView>}
         {footer ? <View style={[ui.sheetFooter, { borderTopColor: colors.border, backgroundColor: colors.canvas }]}>{footer}</View> : null}
         {/* Navigation-bar inset only while the keyboard is closed (the keyboard already covers that strip). */}
         <SafeAreaView edges={keyboard ? [] : ['bottom']} />
@@ -286,7 +285,7 @@ export const ui = StyleSheet.create({
   label: { ...type.label, marginBottom: 6 },
   hint: { ...type.caption, marginTop: 4 },
   input: { minHeight: 48, borderWidth: 1, borderRadius: radius.md, paddingHorizontal: 14, ...type.body },
-  backdrop: { flex: 1, backgroundColor: 'rgba(5,8,7,0.55)', justifyContent: 'flex-end' },
+  backdrop: { flex: 1, backgroundColor: palette.sheetScrim, justifyContent: 'flex-end' },
   sheet: { borderTopLeftRadius: radius.xl + 2, borderTopRightRadius: radius.xl + 2, maxHeight: '92%', flexShrink: 1, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderBottomWidth: 0 },
   sheetScroll: { flexGrow: 0, flexShrink: 1 },
   grabber: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginTop: 10 },
@@ -331,7 +330,7 @@ export function Segmented<T extends string>({ options, value, onChange, colors, 
   // Keep the chosen tab on screen when the row scrolls (large fonts, or opened straight onto the last tab).
   useEffect(() => { if (box) scroller.current?.scrollTo({ x: Math.max(0, box.x - 24), animated: !reduce }); }, [box?.x, reduce]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const track = { backgroundColor: tint(purple ? palette.report : palette.emerald, 0.1), borderRadius: radius.pill } as const;
+  const track = { backgroundColor: palette.emeraldSoft, borderRadius: radius.pill } as const;
   const highlight = size > 0 ? <Animated.View pointerEvents="none" style={{ position: 'absolute', top: 3, bottom: 3, left: fitContent ? 0 : 3, width: size, borderRadius: radius.pill, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, transform: [{ translateX: x }] }} /> : null;
   const segments = options.map(([k, label]) => {
     const on = value === k; const badge = badges?.[k]; const unavailable = disabled?.includes(k);

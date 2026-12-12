@@ -1,3 +1,4 @@
+import { PaymentAppLogo, hasPaymentAppLogo } from '../ui/PaymentAppLogo';
 import { CreditCard } from 'lucide-react-native';
 import { loadClassifications, reservedCategories, type Classification } from '../ui/transactionPresentation';
 import { BankLogo } from '../ui/BankLogo';
@@ -322,7 +323,7 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
     const edit = <SheetEditButton label="Edit transaction" onPress={startEdit} />;
     const chips = <>
       {reserved && <StatusChip label={reserved.chip} tone={classification === 'investment' ? 'accent' : 'neutral'} colors={colors} icon={<Icon size={14} color={tint} />} />}
-      <StatusChip colors={colors} label={sourceTag(t).label} />
+      <StatusChip colors={colors} label={sourceTag(t).label} icon={t.payment_app && hasPaymentAppLogo(t.payment_app) ? <PaymentAppLogo appId={t.payment_app} size={14} colors={colors} /> : undefined} />
       {(t.verification_status ?? 'verified') === 'verified' && <StatusChip colors={colors} tone="success" label="Verified" icon={<BadgeCheck size={14} color={palette.incomeText} />} />}
       {!t.user_id ? <StatusChip colors={colors} label="On this device" /> : t.sync_status === 'synced'
         ? <StatusChip colors={colors} tone="success" label="Synced" icon={<CloudCheck size={14} color={palette.incomeText} />} />

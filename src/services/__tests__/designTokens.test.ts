@@ -1,20 +1,16 @@
 import assert from 'node:assert/strict';
-import { ACCENTS, applyAccent, applyScheme, contrastRatio, palette } from '../../../tokens.ts';
+import { applyScheme, contrastRatio, palette } from '../../../tokens.ts';
 import { type } from '../../../typography.ts';
 
-// Text-safe accent / expense colours reach 4.5:1 on their surface for every accent, light and dark.
-for (const accent of ACCENTS) {
-  for (const dark of [false, true]) {
-    applyAccent(accent.id); applyScheme(dark);
-    const surface = dark ? palette.darkCard : palette.card;
-    const canvas = dark ? palette.darkCanvas : palette.canvas;
-    for (const [name, color] of [['accentText', palette.accentText], ['expenseText', palette.expenseText], ['incomeText', palette.incomeText]] as const) {
-      assert.ok(contrastRatio(color, surface) >= 4.5, `${accent.id} ${dark ? 'dark' : 'light'} ${name} on surface: ${contrastRatio(color, surface).toFixed(2)}`);
-    }
-    assert.ok(contrastRatio(dark ? palette.darkMuted : palette.muted, canvas) >= 4.5, `muted text on ${dark ? 'dark' : 'light'} canvas`);
-  }
+for (const dark of [false, true]) {
+  applyScheme(dark);
+  const surface = dark ? palette.darkCard : palette.card;
+  const canvas = dark ? palette.darkCanvas : palette.canvas;
+  for (const color of [palette.accentText, palette.expenseText, palette.incomeText]) assert.ok(contrastRatio(color, surface) >= 4.5);
+  assert.ok(contrastRatio(dark ? palette.darkMuted : palette.muted, canvas) >= 4.5);
+  assert.ok(contrastRatio(palette.onNavy, palette.purpleFill) >= 4.5);
 }
-applyAccent('emerald'); applyScheme(false);
+applyScheme(false);
 
 // Type scale rules: nothing below 12, only display/amounts at 700, amounts use tabular numerals, nav label 12-13.
 for (const [name, style] of Object.entries(type)) {
