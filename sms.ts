@@ -24,6 +24,7 @@ type VelnoraSmsNativeModule = {
   cancelReviewNotification?: (transactionId: string) => void;
   cancelReviewSummary?: () => void;
   configureDailyCheckIn?: (enabled: boolean, time: string) => void;
+  replacePaymentReminders?: (days: string) => Promise<boolean>;
   getCheckInConfirmedDay?: () => string | null;
   markCheckInConfirmed?: (day: string) => void;
   postDailyCheckIn?: (title: string, body: string) => boolean;
@@ -134,6 +135,10 @@ export function getNativeCheckIn(): CheckInPort | null {
     markConfirmed: (day) => native.markCheckInConfirmed?.(day),
     configure: (enabled, time) => native.configureDailyCheckIn?.(enabled, time),
   };
+}
+
+export async function replacePaymentReminders(days: string[]): Promise<boolean> {
+  return (await nativeModule?.replacePaymentReminders?.(days.join(','))) ?? false;
 }
 
 /** Investment reminder engine (native). Null on an older native build or off Android: plans then have no reminders. */

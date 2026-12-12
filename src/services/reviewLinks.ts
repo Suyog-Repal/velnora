@@ -5,7 +5,7 @@ import type { Scope } from './categoryService.ts';
  * Where a review notification leads. The link carries only a transaction id. Opening one reads the local ledger and
  * never creates anything.
  */
-export type ReviewLink = { kind: 'queue' } | { kind: 'transaction'; id: string } | { kind: 'quick-add' } | { kind: 'investments' };
+export type ReviewLink = { kind: 'queue' } | { kind: 'transaction'; id: string } | { kind: 'quick-add' } | { kind: 'investments' } | { kind: 'scheduled-payments' };
 
 const PREFIX = 'velnora://review';
 /** The daily check-in's "Add expense" button. Carries nothing; it only opens the quick-add screen. */
@@ -14,6 +14,7 @@ const QUICK_ADD = 'velnora://quick-add';
 const INVESTMENTS = 'velnora://investments';
 
 export function parseReviewLink(url: string | null | undefined): ReviewLink | null {
+  if (url === 'velnora://scheduled-payments' || url === 'velnora://scheduled-payments/') return { kind: 'scheduled-payments' };
   if (url === QUICK_ADD || url === `${QUICK_ADD}/`) return { kind: 'quick-add' };
   if (url === INVESTMENTS || url === `${INVESTMENTS}/`) return { kind: 'investments' };
   if (!url || !url.startsWith(PREFIX)) return null;

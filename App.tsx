@@ -79,6 +79,7 @@ import { PermissionSetup } from './src/components/PermissionSetup';
 import { QuickAddSheet } from './src/screens/QuickAddSheet';
 import { CompleteTransactionSheet, ReviewSheet, StatementImportSheet } from './src/screens/LedgerSheets';
 import { AccountsSheet } from './src/screens/AccountsSheet';
+import { ScheduledPayments, refreshPaymentAlarms } from './src/scheduled/ScheduledPayments';
 import { InvestmentsPage } from './src/investments/InvestmentsPage';
 import { requestInvestmentAlarmSync } from './src/investments/alarmMirror';
 import { linkedTransactionIds, onInvestmentTxnsChanged } from './src/investments/txnService';
@@ -167,6 +168,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
   const [reviewTxId, setReviewTxId] = useState<string | null>(null);
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [showAccounts, setShowAccounts] = useState(false);
+  const [scheduleRequest, setScheduleRequest] = useState(0);
   const [showInvestments, setShowInvestments] = useState(false);
   const [showImport, setShowImport] = useState<'csv' | 'pdf' | null>(null);
   const sessionRefresher = useRef<((stale: Session) => Promise<Session | null>) | null>(null);
@@ -467,9 +469,17 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
     const sub = AppState.addEventListener('change', (state) => { if (state === 'active') requestInvestmentAlarmSync(scope, true); });
     return () => sub.remove();
   }, [dbReady, settled, scope, currency]);
+  useEffect(() => {
+    if (!dbReady || !settled) return;
+    const refresh = () => { void refreshPaymentAlarms(session || inGuest ? scope : undefined); };
+    refresh();
+    const sub = AppState.addEventListener('change', state => { if (state === 'active') refresh(); });
+    return () => sub.remove();
+  }, [dbReady, settled, scope, inGuest]);
   const handleReviewLink = useRef<(link: ReviewLink) => void>(() => undefined);
   handleReviewLink.current = (link) => {
     if (link.kind === 'quick-add') { setShowQuickAdd(true); return; }
+    if (link.kind === 'scheduled-payments') { navTo('home'); setScheduleRequest(n => n + 1); return; }
     if (link.kind === 'investments') { setShowInvestments(true); return; }
     if (link.kind === 'queue') { setShowReview(true); return; }
     void resolveReviewTarget(getServiceDb(), scope, link.id).then((target) => {
@@ -633,10 +643,11 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
       // Guest data is never attached silently: ask first, and only if there is something to import.
       const guest = await getGuestDataSummary().catch(() => ({ transactionCount: 0, budgetCount: 0, categoryCount: 0, expectedCount: 0 }));
       const guestSplits = await countGuestSplitData(getServiceDb()).catch(() => 0); // friends and split expenses move with the guest data
+      const guestPayments = await getServiceDb().getFirstAsync('SELECT 1 FROM payment_schedules WHERE user_id IS NULL LIMIT 1').catch(() => null);
       const guestInvest = await countGuestInvestmentData(getServiceDb()).catch(() => 0); // so do investment plans (local only)
       setSession(next); setSessionStale(false); setShowAuth(false); setPassword(''); setConfirmPassword('');
       setGuestMode(false); void setGuestModeChosen(false).catch(() => undefined); // an account session replaces the guest choice
-      if (guest.transactionCount + guest.budgetCount + guest.categoryCount + guest.expectedCount + guestSplits + guestInvest > 0) setImportPrompt({ count: guest.transactionCount }); } catch (caught) { setAuthError(caught instanceof Error ? caught.message : 'Authentication failed. Try again.'); } finally { setAuthBusy(false); }
+      if (guest.transactionCount + guest.budgetCount + guest.categoryCount + guest.expectedCount + guestSplits + guestInvest > 0 || guestPayments) setImportPrompt({ count: guest.transactionCount }); } catch (caught) { setAuthError(caught instanceof Error ? caught.message : 'Authentication failed. Try again.'); } finally { setAuthBusy(false); }
   };
   const submitForgot = async () => { setAuthBusy(true); setAuthError(''); try { await requestPasswordReset(email.trim().toLowerCase()); setAuthNotice('Password reset delivery is not configured in this environment.'); } catch (caught) { setAuthError(caught instanceof Error ? caught.message : 'Password reset is unavailable.'); } finally { setAuthBusy(false); } };
 
@@ -778,6 +789,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
     setImportBusy(true);
     try {
       const result = await importGuestData(session.user.id);
+      void refreshPaymentAlarms(session.user.id);
       setImportNotice(`Imported ${result.imported} transaction${result.imported === 1 ? '' : 's'}${result.skippedDuplicates ? ` (${result.skippedDuplicates} duplicate${result.skippedDuplicates === 1 ? '' : 's'} skipped)` : ''}. They will sync when online.`);
       await reloadData();
       void syncPendingTransactions(session);
@@ -822,7 +834,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
       {tab === 'home' ? <SyncStatus offline={!!session && sessionStale && !verifyProblem} colors={colors} />
         : session && sessionStale && !verifyProblem ? <Text style={[styles.caption, { color: colors.muted, marginBottom: 12 }]}>Offline · working from local data; sync resumes when you reconnect.</Text> : null}
       <Animated.View style={{ opacity: enter.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1] }), transform: [{ translateX: enter.interpolate({ inputRange: [0, 1], outputRange: [slideDir.current * TAB_ENTER.offsetDp, 0] }) }] }}>
-      {visited.has('home') && <KeepAlive active={tab === 'home'}><HomeScreen scope={scope} onOpen={setOpenTx} categories={catViews} onRetrySync={retrySync} transactions={homeTransactions} cashFlow={cashFlow} health={ledgerHealth} onReview={() => setShowReview(true)} colors={colors} dark={dark} onAddExpense={() => openForm('expense')} onViewAll={() => navTo('transactions')} onAnalytics={() => navTo('analytics')}
+      {visited.has('home') && <KeepAlive active={tab === 'home'}><HomeScreen scheduleRequest={scheduleRequest} scope={scope} onOpen={setOpenTx} categories={catViews} onRetrySync={retrySync} transactions={homeTransactions} cashFlow={cashFlow} health={ledgerHealth} onReview={() => setShowReview(true)} colors={colors} dark={dark} onAddExpense={() => openForm('expense')} onViewAll={() => navTo('transactions')} onAnalytics={() => navTo('analytics')}
         onTransactions={(type) => { navTo('transactions'); setTxPreset(type); }} onQuickAccess={(id) => quickAccess(id)}
           dataTick={dataTick} onSplitDues={openSplitFriends} onPayables={openPayables} onAccounts={() => setShowAccounts(true)} /></KeepAlive>}
       {visited.has('transactions') && <KeepAlive active={tab === 'transactions'}><TransactionsView scope={scope} key={`${drillCategory ?? 'all'}-${txPreset}-${drillRange?.from ?? ''}-${drillRange?.to ?? ''}`} initialRange={drillRange} transactions={presentedTransactions} categories={catViews} colors={colors} loading={txLoading} online={online} onOpen={setOpenTx} onAdd={() => openForm('expense')} initialCategory={drillCategory} initialType={txPreset} onRetrySync={retrySync} dateRequest={txDateRequest} searchRequest={txSearchRequest} onHeaderState={setTxHeader} /></KeepAlive>}
@@ -910,14 +922,14 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
     onSyncNow={async () => { if (!session) return { pushed: 0, errors: [] }; const r = await syncPendingTransactions(session); await reloadData(); return r; }}
     onSignIn={() => { setEditProfileName(false); setShowSettings(false); openAuth('signin'); }} />
   <PrivacyPage visible={showPrivacy && !!session} onClose={() => setShowPrivacy(false)} colors={colors}
-    deleteSection={session ? <LocalDataSection userId={session.user.id} colors={colors} onDeleted={() => { setTransactions([]); setSmsStatusTick((n) => n + 1); }} /> : null}
+    deleteSection={session ? <LocalDataSection userId={session.user.id} colors={colors} onDeleted={() => { void refreshPaymentAlarms(scope); setDataTick(n => n + 1); setTransactions([]); setSmsStatusTick((n) => n + 1); }} /> : null}
     smsSection={session ? <SmsStagingStatusSection userId={session.user.id} colors={colors} refreshKey={smsStatusTick} /> : null} />
   <CategoryManager visible={showCats} scope={scope} colors={colors} onClose={() => setShowCats(false)} onChanged={() => void reloadData()} />
   <MerchantNamesManager visible={showAliases} userId={scope} colors={colors} onClose={() => setShowAliases(false)} />
   </SafeAreaView>;
 }
 
-function HomeScreen({ scope, onOpen, categories, onRetrySync, transactions, cashFlow, health, onReview, colors, dark, onAddExpense, onViewAll, onAnalytics, onTransactions, onQuickAccess, dataTick, onSplitDues, onPayables, onAccounts }: { categories: CategoryView[]; onRetrySync: (tx: TransactionEntity) => void; dataTick: number; onSplitDues: () => void; onPayables: (itemId?: string) => void; onAccounts: () => void;scope: string | null; onOpen: (tx: TransactionEntity) => void; transactions: Transaction[]; cashFlow: CashFlowSummary; health: LedgerHealth; onReview: () => void; colors: Colors; dark: boolean; onAddExpense: () => void; onViewAll: () => void; onAnalytics: () => void; onTransactions: (type: 'all' | 'income' | 'expense') => void; onQuickAccess: (id: QuickAccessId) => void }) {
+function HomeScreen({ scheduleRequest, scope, onOpen, categories, onRetrySync, transactions, cashFlow, health, onReview, colors, dark, onAddExpense, onViewAll, onAnalytics, onTransactions, onQuickAccess, dataTick, onSplitDues, onPayables, onAccounts }: { scheduleRequest: number; categories: CategoryView[]; onRetrySync: (tx: TransactionEntity) => void; dataTick: number; onSplitDues: () => void; onPayables: (itemId?: string) => void; onAccounts: () => void;scope: string | null; onOpen: (tx: TransactionEntity) => void; transactions: Transaction[]; cashFlow: CashFlowSummary; health: LedgerHealth; onReview: () => void; colors: Colors; dark: boolean; onAddExpense: () => void; onViewAll: () => void; onAnalytics: () => void; onTransactions: (type: 'all' | 'income' | 'expense') => void; onQuickAccess: (id: QuickAccessId) => void }) {
   // Stable callbacks: the memoised sections below then skip re-rendering when Home is shown again (fast tab switches).
   const catOf = useMemo(() => new Map(categories.map((c) => [c.name.toLowerCase(), c])), [categories]);
   const onIncome = useStableCallback(() => onTransactions('income'));
@@ -929,13 +941,16 @@ function HomeScreen({ scope, onOpen, categories, onRetrySync, transactions, cash
   const payableDues = usePayables(scope, dataTick);
   const onSeePayables = useStableCallback(() => onPayables());
   const onOpenPayable = useStableCallback((id: string) => onPayables(id));
+  const [hidden, setHidden] = useState(true);
   const accounts = useAccountsTotal(scope, dataTick);
   const onAccountsStable = useStableCallback(onAccounts);
   return <>
-    <RecordedBalanceCard balancePaise={cashFlow.balancePaise} accounts={accounts} onOpenAccounts={onAccountsStable} colors={colors} dark={dark} />
+    <RecordedBalanceCard onHiddenChange={setHidden} balancePaise={cashFlow.balancePaise} accounts={accounts} onOpenAccounts={onAccountsStable} colors={colors} dark={dark} />
     <MonthlySummary cashFlow={cashFlow} colors={colors} onIncome={onIncome} onExpenses={onExpenses} owedBackPaise={dues.totals.owed} onOwedBack={onSplitDues} onInvestments={onInvestments} />
     <NeedsReviewBanner paise={health.monthUnverifiedExpensePaise} onReview={onReviewStable} />
     <QuickAccessSection colors={colors} onAction={onQuickAccessStable} />
+    <ScheduledPayments key={scope ?? 'guest'} colors={colors} scope={scope} categories={categories} accounts={accounts?.list}
+      hidden={hidden} manage={onInvestments} request={scheduleRequest} />
     <SectionHeader title="Spending overview" action="Analytics" onPress={onAnalytics} colors={colors} />
     <SpendingOverview scope={scope} refreshKey={transactions} colors={colors} />
     <SectionHeader title="Recent transactions" action="See all" onPress={onViewAll} colors={colors} />

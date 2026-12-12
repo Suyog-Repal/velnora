@@ -138,6 +138,11 @@ class VelnoraSmsModule : Module() {
       return@Function VelnoraCheckIn.post(context, title, body)
     }
 
+    AsyncFunction("replacePaymentReminders") { days: String ->
+      val context = appContext.reactContext ?: return@AsyncFunction false
+      return@AsyncFunction ScheduledPaymentAlarms.replace(context, days)
+    }
+
     /** Investment reminders: JS hands over a self-contained copy; the native engine checks and notifies on its own. */
     AsyncFunction("investReplaceMirror") { json: String ->
       val context = appContext.reactContext ?: return@AsyncFunction false

@@ -13,6 +13,7 @@ class VelnoraCheckInReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     val app = context.applicationContext
     when (intent.action) {
+      ScheduledPaymentAlarms.FIRE -> ScheduledPaymentAlarms.schedule(app, true)
       VelnoraCheckIn.ACTION_NOTHING_MISSED -> VelnoraCheckIn.markConfirmed(app)
       VelnoraCheckIn.ACTION_FIRE -> {
         VelnoraCheckIn.schedule(app)
@@ -25,7 +26,10 @@ class VelnoraCheckInReceiver : BroadcastReceiver() {
           VelnoraCheckIn.post(app, "Did we miss anything?", "Add any expense Velnora could not capture today.")
         }
       }
-      Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_TIME_CHANGED -> VelnoraCheckIn.schedule(app)
+      Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_TIME_CHANGED -> {
+        VelnoraCheckIn.schedule(app)
+        ScheduledPaymentAlarms.schedule(app, false)
+      }
     }
   }
 }

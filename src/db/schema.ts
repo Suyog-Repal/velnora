@@ -656,6 +656,28 @@ export const MIGRATIONS = [
     `,
   },
   { version: 15, description: 'Local transaction presentation for investment and card bills', up: TRANSACTION_PRESENTATION_SQL },
+  {
+    version: 16,
+    description: 'Local payment schedules and occurrence history',
+    up: `
+      CREATE TABLE IF NOT EXISTS payment_schedules (
+        id TEXT PRIMARY KEY, user_id TEXT, name TEXT NOT NULL,
+        amount INTEGER NOT NULL CHECK(amount > 0), due TEXT NOT NULL,
+        account_id TEXT, category TEXT, monthly INTEGER NOT NULL, remind INTEGER NOT NULL,
+        anchor INTEGER NOT NULL, first_index INTEGER NOT NULL DEFAULT 0,
+        revision INTEGER NOT NULL DEFAULT 1
+      );
+      CREATE INDEX IF NOT EXISTS idx_schedules_owner ON payment_schedules(user_id);
+      -- Occurrences are derived until paid or preserved by a forward edit.
+      CREATE TABLE IF NOT EXISTS payment_occurrences (
+        schedule_id TEXT NOT NULL REFERENCES payment_schedules(id) ON DELETE CASCADE,
+        ordinal INTEGER NOT NULL, name TEXT NOT NULL, amount INTEGER NOT NULL, due TEXT NOT NULL,
+        account_id TEXT, category TEXT, monthly INTEGER NOT NULL, remind INTEGER NOT NULL,
+        paid_at TEXT, transaction_id TEXT UNIQUE,
+        PRIMARY KEY(schedule_id, ordinal)
+      );
+    `,
+  },
 ];
 
 export const DEFAULT_CATEGORIES = [

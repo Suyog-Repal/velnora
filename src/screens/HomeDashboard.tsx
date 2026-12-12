@@ -75,7 +75,7 @@ export function SyncStatus({ offline, colors }: { offline: boolean; colors: Colo
 
 // ------------------------------------------------------------------------------------------------------ Recorded balance
 /** The total of the account balances, re-read after any save (refreshKey) and whenever a balance or a tagged payment changes. */
-type HomeAccounts = AccountsTotal & { logos: AccountView[] };
+type HomeAccounts = AccountsTotal & { list: AccountView[]; logos: AccountView[] };
 
 export function useAccountsTotal(scope: string | null, refreshKey: unknown, active = true, allLogos = false): HomeAccounts | null {
   const [total, setTotal] = useState<{ scope: string | null; data: HomeAccounts } | null>(null);
@@ -85,7 +85,7 @@ export function useAccountsTotal(scope: string | null, refreshKey: unknown, acti
     if (!active) return;
     let live = true;
     let db; try { db = getServiceDb(); } catch { return; }
-    listAccounts(db, scope).then((list) => { if (live) setTotal({ scope, data: { ...summarizeAccounts(list), logos: (allLogos ? list : list.filter((a) => a.balance?.reliable)).slice(0, 3) } }); }).catch(() => undefined);
+    listAccounts(db, scope).then((list) => { if (live) setTotal({ scope, data: { ...summarizeAccounts(list), list, logos: (allLogos ? list : list.filter((a) => a.balance?.reliable)).slice(0, 3) } }); }).catch(() => undefined);
     return () => { live = false; };
   }, [scope, refreshKey, tick, active, allLogos]);
   return total?.scope === scope ? total.data : null;
@@ -95,14 +95,15 @@ export function useAccountsTotal(scope: string | null, refreshKey: unknown, acti
  * The sum of the bank balances in Accounts & balances. Until a balance is entered there is nothing to add up, so the card
  * shows the ledger figure (income minus expenses recorded in Velnora) and invites the person to add their balances.
  */
-export const RecordedBalanceCard = memo(function RecordedBalanceCard({ balancePaise, accounts, onOpenAccounts, colors, dark }: {
-  balancePaise: number; accounts: HomeAccounts | null; onOpenAccounts: () => void; colors: Colors; dark: boolean;
+export const RecordedBalanceCard = memo(function RecordedBalanceCard({ onHiddenChange, balancePaise, accounts, onOpenAccounts, colors, dark }: {
+  onHiddenChange: (hidden: boolean) => void; balancePaise: number; accounts: HomeAccounts | null; onOpenAccounts: () => void; colors: Colors; dark: boolean;
 }) {
   const [hidden, setHidden] = useState(false);
-  useEffect(() => { AsyncStorage.getItem(HIDE_BALANCE_STORAGE_KEY).then((v) => setHidden(v === '1')).catch(() => undefined); }, []);
+  useEffect(() => { AsyncStorage.getItem(HIDE_BALANCE_STORAGE_KEY).then((v) => { setHidden(v === '1'); onHiddenChange(v === '1'); }).catch(() => undefined); }, [onHiddenChange]);
   const toggle = () => {
     const next = !hidden;
     setHidden(next);
+    onHiddenChange(next);
     AsyncStorage.setItem(HIDE_BALANCE_STORAGE_KEY, next ? '1' : '0').catch(() => undefined);
   };
   const fromAccounts = !!accounts && accounts.counted > 0;

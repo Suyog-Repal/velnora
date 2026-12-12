@@ -59,6 +59,8 @@ export async function deleteUserLocalData(
         id,
         id,
       );
+      await db.runAsync('DELETE FROM payment_occurrences WHERE schedule_id IN (SELECT id FROM payment_schedules WHERE user_id = ?)', id);
+      await db.runAsync('DELETE FROM payment_schedules WHERE user_id = ?', id);
       // Investments (local only): links, transactions, history and pauses first, then the plans they point at.
       await db.runAsync('DELETE FROM investment_txn_links WHERE user_id = ? OR transaction_id IN (SELECT id FROM transactions WHERE user_id = ?)', id, id);
       await db.runAsync('DELETE FROM transaction_marks WHERE user_id = ? OR transaction_id IN (SELECT id FROM transactions WHERE user_id = ?)', id, id);

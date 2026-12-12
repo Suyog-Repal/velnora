@@ -184,6 +184,9 @@ export async function deleteArchivedAccount(db: IDatabase, scope: Scope, id: str
       await db.runAsync(`DELETE FROM account_balance_snapshots WHERE account_id IN (${marks})`, ...ids);
       await db.runAsync(`UPDATE investment_plans SET funding_account_id = NULL WHERE funding_account_id IN (${marks})`, ...ids);
       await db.runAsync(`UPDATE investment_transactions SET account_id = NULL WHERE account_id IN (${marks})`, ...ids);
+      for (const table of ['payment_schedules', 'payment_occurrences']) {
+        await db.runAsync(`UPDATE ${table} SET account_id = NULL WHERE account_id IN (${marks})`, ...ids);
+      }
       await db.runAsync(`DELETE FROM account_profiles WHERE id IN (${marks})`, ...ids);
       await db.execAsync('COMMIT');
     } catch (e) {
@@ -221,6 +224,9 @@ export async function mergeAccounts(db: IDatabase, scope: Scope, fromId: string,
       // Investment plans funded from the merged-away account keep working, funded from the surviving one.
       await db.runAsync('UPDATE investment_plans SET funding_account_id = ? WHERE funding_account_id = ?', intoId, fromId);
       await db.runAsync('UPDATE investment_transactions SET account_id = ? WHERE account_id = ?', intoId, fromId);
+      for (const table of ['payment_schedules', 'payment_occurrences']) {
+        await db.runAsync(`UPDATE ${table} SET account_id = ? WHERE account_id = ?`, intoId, fromId);
+      }
       await db.runAsync('UPDATE account_profiles SET merged_into = ?, updated_at = ? WHERE id = ?', intoId, new Date().toISOString(), fromId);
       await db.execAsync('COMMIT');
     } catch (e) {

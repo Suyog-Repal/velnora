@@ -165,6 +165,17 @@ export async function importGuestData(userId: string, database?: IDatabase): Pro
       await claimGuestPaymentDetails(db, id);
       // Investments and the bank accounts they use (local only, never queued) go with the transactions.
       await claimGuestInvestmentData(db, id, skippedTo, now);
+      // The account claim may have merged a guest account into an existing one.
+      for (const table of ['payment_schedules', 'payment_occurrences']) {
+        await db.runAsync(`UPDATE ${table} SET account_id = (SELECT merged_into FROM account_profiles WHERE id = account_id)
+          WHERE account_id IN (SELECT id FROM account_profiles WHERE user_id IS NULL AND merged_into IS NOT NULL)`);
+      }
+      for (const [guestTx, accountTx] of skippedTo) {
+        await db.runAsync(`UPDATE payment_occurrences SET transaction_id =
+          CASE WHEN EXISTS (SELECT 1 FROM payment_occurrences WHERE transaction_id = ?) THEN NULL ELSE ? END
+          WHERE transaction_id = ?`, accountTx, accountTx, guestTx);
+      }
+      await db.runAsync('UPDATE payment_schedules SET user_id = ? WHERE user_id IS NULL', id);
       // Photos and scans of the imported transactions now belong to the account too, and are queued for upload.
       await new AttachmentRepository(db).adoptForUser(id);
       await db.execAsync('COMMIT');

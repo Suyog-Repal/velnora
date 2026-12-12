@@ -74,7 +74,7 @@ const queued = async (db: IDatabase) => (await db.getFirstAsync<{ n: number }>('
 
 await test('a fresh database is at v15 with the investment transaction tables, none syncable', async () => {
   const db = await fresh();
-  assert.equal(await getCurrentSchemaVersion(db), 15);
+  assert.equal(await getCurrentSchemaVersion(db), MIGRATIONS.at(-1)!.version);
   for (const table of ['investment_transactions', 'investment_txn_links', 'transaction_marks']) {
     const cols = (await db.getAllAsync<{ name: string }>(`PRAGMA table_info(${table})`)).map((c) => c.name);
     assert.ok(cols.length > 0, table);
