@@ -1,4 +1,4 @@
-import { displayCategory } from '../ui/transactionPresentation';
+import { displayCategory, reservedCategories } from '../ui/transactionPresentation';
 import { toTitleCase } from '../utils/format';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -6,8 +6,8 @@ import { useProgressiveCount } from '../ui/perf';
 import { SkeletonRows } from '../ui/motion';
 import { palette, radius, tint } from '../../theme';
 import { typo } from '../../typography';
-import { CalendarDays, CloudOff, WifiOff, X } from '../../icons';
-import { Button, Chip, EmptyBlock, SearchField, Sheet, formatPaise, type Colors } from '../ui/common';
+import { CalendarDays, CATEGORY_ICON_MAP, CloudOff, WifiOff, X } from '../../icons';
+import { Button, EmptyBlock, SearchField, Sheet, formatPaise, type Colors } from '../ui/common';
 import { RangeCalendar } from '../ui/RangeCalendar';
 import { inDateRange, localYmd } from '../services/dateUtils';
 import { EMPTY_SELECTION, foldBuckets, formatSelection, loadDayBuckets, monthsBack, oldestDay, selectDate, summarizeSelection, type BucketRow, type DateSelection } from '../services/calendarMarks';
@@ -109,6 +109,25 @@ export function TransactionsView({ transactions, scope = null, categories, color
   // First rows paint immediately; the rest follow in small chunks (restarts on every new filter / search).
   const limit = useProgressiveCount(shown.length, `${type}|${category ?? ''}|${query}|${range?.from ?? ''}|${range?.to ?? ''}|${transactions.length}`);
   const usedCategories = useMemo(() => [...new Set(transactions.filter((t) => !t.deleted_at).map(displayCategory))].sort(), [transactions]);
+  const filterIcons = useMemo(() => new Map(categories.map((c) => [c.name.toLowerCase(), c.icon])), [categories]);
+  const categoryChip = (name: string | null) => {
+    const active = name ? category?.toLowerCase() === name.toLowerCase() : !category;
+    const shownName = name ? categoryLabel(name) : 'All';
+    const savedIcon = name ? filterIcons.get(name.toLowerCase()) : null;
+    const fallbackIcon = name === reservedCategories.investment.name ? reservedCategories.investment.icon
+      : name === reservedCategories.card_bill.name ? reservedCategories.card_bill.icon : 'Tag';
+    const iconKey = !name ? '' : /^bills (?:&|and) utilities$/i.test(name) ? 'Zap' : name.toLowerCase() === 'business' ? 'Briefcase'
+      : (savedIcon ?? fallbackIcon).split(/[-_\s]+/).map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join('');
+    const Icon = name ? CATEGORY_ICON_MAP[iconKey] ?? CATEGORY_ICON_MAP.Tag : null;
+    return <Pressable key={name ?? 'all'} accessibilityRole="button" accessibilityLabel={`${shownName} category`} accessibilityState={{ selected: active }}
+      onPress={() => setCategory(name)} style={({ pressed }) => ({ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8,
+        paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth,
+        borderColor: active ? palette.purpleFill : colors.border, backgroundColor: active ? palette.purpleFill : colors.card,
+        opacity: pressed ? 0.75 : 1 })}>
+      {Icon && <Icon size={18} color={active ? palette.onNavy : palette.purpleFill} />}
+      <Text style={{ color: active ? palette.onNavy : colors.text, fontSize: 15, fontWeight: '600' }}>{shownName}</Text>
+    </Pressable>;
+  };
 
   const filtersActive = type !== 'all' || !!category || !!range || !!query.trim();
   const clearAll = () => { setType('all'); setCategory(null); setRange(null); setQuery(''); };
@@ -133,9 +152,9 @@ export function TransactionsView({ transactions, scope = null, categories, color
         style={{ flex: 1, minHeight: 38, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? colors.card : 'transparent', borderWidth: on ? 1 : 0, borderColor: colors.border }}>
         <Text style={{ ...typo.chip, color: on ? palette.accentText : colors.muted }}>{label}</Text></Pressable>; })}
     </View>
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }} keyboardShouldPersistTaps="handled">
-      <Chip label="All" active={!category} onPress={() => setCategory(null)} colors={colors} />
-      {usedCategories.map((c) => <Chip key={c} label={categoryLabel(c)} active={category?.toLowerCase() === c.toLowerCase()} onPress={() => setCategory(c)} colors={colors} />)}
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8 }}>
+      {categoryChip(null)}
+      {usedCategories.map(categoryChip)}
     </ScrollView>
     {!loading && transactions.length > 0 ? <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 32 }}>
       <Text style={{ ...typo.caption, color: colors.muted }} accessibilityLiveRegion="polite">{shown.length} transaction{shown.length === 1 ? '' : 's'}{filtersActive ? ' (filtered)' : ''}</Text>
