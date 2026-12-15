@@ -9,7 +9,8 @@ import { hapticSuccess } from '../ui/haptics';
 import { PopView } from '../ui/motion';
 import { showToast } from '../ui/Toast';
 import { WhatsAppIcon } from '../ui/WhatsAppIcon';
-import { Caption, ReminderOptions, sendReminderOnWhatsApp } from './Reminder';
+import { PaymentAppChooser } from '../ui/PaymentAppChooser';
+import { ReminderOptions, sendReminderOnWhatsApp } from './Reminder';
 import { getServiceDb } from '../services/transactionService';
 import { SELF, SplitError } from '../services/splitMath';
 import { paiseToInput, parseMoneyToPaise } from '../services/splitDraft';
@@ -17,7 +18,6 @@ import { recordSettlement } from '../services/splitService';
 import { settleWithFriend } from '../services/splitSettle';
 import { getPaymentDetails, type PaymentDetails } from '../services/paymentDetails';
 import { buildReminderMessage, buildUpiLink, noPhoneNote } from '../services/upiLinks';
-import { openLink } from '../services/paymentExpo';
 
 export interface SettleTarget {
   id: string; label: string; intent?: 'payment' | 'remind';
@@ -70,7 +70,6 @@ export function SettleSheet({ visible, onClose, scope, target, colors, onDone }:
 
   const myLink = useMemo(() => (details.upiId && paise ? buildUpiLink({ pa: details.upiId, pn: details.displayName, amountPaise: paise, note: forWhat }) : null), [details.upiId, details.displayName, paise, forWhat]);
   const message = useMemo(() => (remind && paise ? buildReminderMessage({ name: firstName, forWhat, amountPaise: paise, upiId: details.upiId, upiLink: myLink, signature }) : ''), [remind, paise, firstName, forWhat, details.upiId, myLink, signature]);
-  const payLink = target?.upiId && paise ? buildUpiLink({ pa: target.upiId, pn: target.name ?? target.label, amountPaise: paise, note: forWhat }) : null;
 
   if (!target) return null;
 
@@ -97,10 +96,6 @@ export function SettleSheet({ visible, onClose, scope, target, colors, onDone }:
     const text = guard(); if (!text) return;
     setPop((n) => n + 1);
     await sendReminderOnWhatsApp(text, target.phone, setError);
-  };
-  const openUpiApp = async () => {
-    if (!payLink) return;
-    try { await openLink(payLink); } catch { setError('No UPI app was found on this device.'); }
   };
 
   const full = paise !== null && paise === outstanding && outstanding > 0;
@@ -132,13 +127,7 @@ export function SettleSheet({ visible, onClose, scope, target, colors, onDone }:
       preview={<View style={{ borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, padding: 12 }}>
         {message ? <Text selectable style={{ color: colors.text, lineHeight: 20 }}>{message}</Text> : <Text style={{ color: colors.muted }}>Enter an amount to see the message.</Text>}
       </View>} />
-    : direction === 'i_pay' ? <>
-      {target.upiId ? <>
-        <Caption colors={colors}>{`Pay ${firstName.split(' ')[0]}`}</Caption>
-        <Button purple title="Open in UPI app" kind="ghost" onPress={() => void openUpiApp()} />
-        <Text style={{ color: colors.muted, fontSize: 12, marginTop: 6 }}>Opens your UPI app with {target.upiId} and the amount filled in. Come back and record it here once you have paid.</Text>
-      </> : <Text style={{ color: colors.muted, fontSize: 12, marginTop: 12 }}>Add {firstName.split(' ')[0]}'s UPI ID on their friend page to pay them from here.</Text>}
-    </> : null}
+    : direction === 'i_pay' ? <PaymentAppChooser name={firstName.split(' ')[0]} phone={target.phone} upiId={target.upiId} amountPaise={paise ?? 0} colors={colors} /> : null}
     <Text style={{ color: colors.muted, fontSize: 12, marginTop: 14 }}>Recording a payment only updates your balances in Velnora. It is not counted as income or expense, and nothing is sent to anyone unless you choose to.</Text>
   </Sheet>;
 }

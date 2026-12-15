@@ -31,6 +31,8 @@ import { listContacts } from '../services/splitService';
 import type { Contact } from '../services/splitService';
 import { dialCodeForPhone, normalizeContactPhone, phoneVisibleOnEdit, phoneVisibleOnNew, resolveExpectedPhone, saveExpectedPhone } from '../services/expectedPhone';
 import { PhoneField } from '../ui/PhoneField';
+import { PaymentAppChooser } from '../ui/PaymentAppChooser';
+import { parseMoneyToPaise } from '../services/splitDraft';
 import { SplitPeople } from './SplitPeople';
 import { useExpectedReminder } from './ExpectedReminder';
 import type { SplitGroup } from '../services/splitService';
@@ -325,10 +327,18 @@ function ExpectedForm({ state, people, history, scope, colors: themeColors, onCl
 
 function ExpectedDetail({ item, scope, colors, onClose, onChanged, onPhoneSaved, onEdit }: { item: ExpectedPayment | null; scope: string | null; colors: Colors; onClose: () => void; onChanged: () => Promise<void>; onPhoneSaved: () => void; onEdit: (e: ExpectedPayment) => void }) {
   const [amount, setAmount] = useState(''); const [asTx, setAsTx] = useState(true); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  const [paymentContacts, setPaymentContacts] = useState<Contact[]>([]);
   useEffect(() => { if (item) { setAmount(String(outstandingPaise(item) / 100)); setError(''); setAsTx(true); } }, [item?.id, item?.paid_paise]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!item) return;
+    let live = true;
+    void listContacts(getServiceDb(), scope).then((contacts) => { if (live) setPaymentContacts(contacts); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [item?.id, scope]); // eslint-disable-line react-hooks/exhaustive-deps
   const reminder = useExpectedReminder(item, scope, colors, false, onPhoneSaved);
   if (!item) return null;
   const recv = item.direction === 'receive'; const left = outstandingPaise(item);
+  const paymentContact = resolveExpectedPhone(paymentContacts, item.person);
   const run = async (fn: () => Promise<unknown>) => { setError(''); setBusy(true); try { await fn(); await onChanged(); } catch (e) { setError(e instanceof Error ? e.message : 'Something went wrong.'); } finally { setBusy(false); } };
   const pay = () => run(async () => {
     const rupees = Number(amount); if (!Number.isFinite(rupees) || rupees <= 0) throw new Error('Enter an amount greater than zero.');
@@ -359,6 +369,11 @@ function ExpectedDetail({ item, scope, colors, onClose, onChanged, onPhoneSaved,
       { label: 'Direction', value: recv ? 'Will pay you' : 'You will pay', icon: <ArrowLeftRight size={16} color={colors.muted} /> },
     ]} />
     {reminder.actions}
+    {!recv && !settled ? paymentContact.kind === 'ambiguous'
+      ? <Text style={{ color: colors.muted, fontSize: 12 }}>Multiple friends have this name. Open the correct friend to pay them.</Text>
+      : <PaymentAppChooser name={name.split(' ')[0]} phone={paymentContact.phone}
+        upiId={paymentContact.kind === 'one' ? paymentContact.contact.upi_id : null}
+        amountPaise={parseMoneyToPaise(amount) ?? 0} colors={colors} /> : null}
     {!settled && <>
       <SectionLabel colors={colors}>{recv ? 'Record a payment received' : 'Record a payment made'}</SectionLabel>
       <View style={[cardSurface(colors), { padding: 10, gap: 6 }]}>

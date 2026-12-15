@@ -25,6 +25,7 @@
       ]
     },
     "plugins": [
+      "./plugins/withPaymentAppQueries",
       [
         "./plugins/withVelnoraSms",
         {

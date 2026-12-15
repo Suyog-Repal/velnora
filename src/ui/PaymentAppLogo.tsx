@@ -11,6 +11,7 @@ const ASSETS: Readonly<Record<string, ImageSourcePropType>> = {
   'in.org.npci.upiapp': require('../../assets/payment-apps/bhim.png'),
   'com.dreamplug.androidapp': require('../../assets/payment-apps/cred.png'),
   'com.truecaller': require('../../assets/payment-apps/truecaller.png'),
+  'in.amazon.mShop.android.shopping': require('../../assets/payment-apps/amazon-pay-icon.png'),
 };
 export const hasPaymentAppLogo = (appId: string) => resolvePaymentAppLogo(appId, ASSETS).asset !== undefined;
 

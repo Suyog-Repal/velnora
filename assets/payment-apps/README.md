@@ -1,0 +1,1 @@
+`amazon-pay.png` is Amazon Pay's official [wordmark](https://developer.amazon.com/docs/amazon-pay-checkout/take-your-integration-live.html). The compact `amazon-pay-icon.png` comes from [WebCatalog's Amazon Pay icon](https://webcatalog.io/en/apps/amazon-pay/). The payment picker uses the square icon alongside the existing Google Pay and PhonePe assets.

@@ -382,10 +382,15 @@ test('merchant display hides same-name renames and sorts and searches names and 
   assert.equal(rows[0].display_name, 'ZARA');
 });
 
-test('payment app logo resolution uses the capture package and falls back when the file is absent', () => {
-  const assets = { 'com.phonepe.app': 7 };
+test('payment app logos resolve all payment picker choices and fall back when a file is absent', () => {
+  const assets = { 'com.phonepe.app': 7, 'in.amazon.mShop.android.shopping': 8 };
   assert.deepEqual(resolvePaymentAppLogo('PhonePe', assets), { asset: 7, initials: 'Pe' });
   assert.deepEqual(resolvePaymentAppLogo('com.phonepe.app', {}), { asset: undefined, initials: 'Pe' });
+  assert.deepEqual(resolvePaymentAppLogo('Amazon Pay', assets), { asset: 8, initials: 'A' });
+  assert.deepEqual(resolvePaymentAppLogo('in.amazon.mShop.android.shopping', assets), { asset: 8, initials: 'A' });
+  for (const app of ['Google Pay', 'Paytm', 'CRED', 'BHIM']) {
+    assert.notEqual(resolvePaymentAppLogo(app, {}).initials, '?');
+  }
   assert.deepEqual(resolvePaymentAppLogo('unknown app', assets), { asset: undefined, initials: 'U' });
 });
 
