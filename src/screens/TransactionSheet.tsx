@@ -1,5 +1,5 @@
 import { PaymentAppLogo, hasPaymentAppLogo } from '../ui/PaymentAppLogo';
-import { CreditCard } from 'lucide-react-native';
+import { CreditCard, ArrowUpRight, RotateCcw, Undo2, Banknote, Landmark, Smartphone, Ellipsis, UserRound, MessageSquare, Info, MapPinOff, MapPin, Plus, ChevronDown, Trash2 } from 'lucide-react-native';
 import { loadClassifications, reservedCategories, type Classification } from '../ui/transactionPresentation';
 import { BankLogo } from '../ui/BankLogo';
 import { BadgeCheck, CalendarClock, CloudCheck, CloudOff, NotebookPen, Tag, ArrowLeftRight } from 'lucide-react-native';
@@ -7,10 +7,10 @@ import { AmountText, DetailsCard, IconTile, PillButton, SheetEditButton, SheetHe
 import { sourceTag, timeOfDay } from '../components/transactionRowModel';
 import { categoryLabel, toTitleCase } from '../utils/format';
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
-import { palette } from '../../theme';
-import { CATEGORY_ICON_MAP, Phone } from '../../icons';
-import { Button, Chip, Input, Labeled, Sheet, TypeToggle, currencySymbol, formatPaise, type Colors } from '../ui/common';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { palette, radius, tint } from '../../theme';
+import { CATEGORY_ICON_MAP } from '../../icons';
+import { Button, Sheet, currencySymbol, formatPaise, type Colors } from '../ui/common';
 import { LocationPicker } from './LocationPicker';
 import { DateField } from '../ui/CalendarDatePicker';
 import { TimeField } from '../ui/TimePicker';
@@ -23,6 +23,7 @@ import { SplitReentryRequired, contactLabels, createSplitExpense, deleteSplitExp
 import { SplitSheet } from './SplitEditor';
 import { LedgerClassifyCard } from './LedgerClassifyCard';
 import { AccountPicker } from '../ui/AccountPicker';
+import { RecordCategoryPicker } from '../ui/RecordCategoryPicker';
 import { linkedTransactionIds } from '../investments/txnService';
 import { rememberAlias } from '../services/merchantAliasService';
 import { removeReceipt } from '../services/receiptService';
@@ -60,6 +61,7 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
   const [direction, setDirection] = useState<Direction>('expense');
   const [payment, setPayment] = useState<string | null>(null);
   const [dial, setDial] = useState('+91');
+  const [dialOpen, setDialOpen] = useState(false);
   const [phone, setPhone] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -346,67 +348,144 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
   /** The location the edit form shows: the unsaved change if there is one, otherwise the saved location. */
   const editLoc: LocationInput | null = locDraft !== undefined ? locDraft
     : hasLoc ? { lat: t.location_lat!, lng: t.location_lng!, name: t.location_name, address: t.location_address } : null;
+  const formColors: Colors = colors.canvas === palette.darkCanvas ? colors : { ...colors, canvas: palette.purpleFormCanvas, border: palette.purpleFormBorder };
+  const label = (title: string) => <Text style={{ color: formColors.muted, fontSize: 13, fontWeight: '500', marginBottom: 8 }}>{title}</Text>;
+  const choice = (text: string, active: boolean, icon: React.ReactNode, onPress: () => void) => <Pressable key={text} accessibilityRole="button" accessibilityLabel={text}
+    accessibilityState={{ selected: active }} onPress={onPress} style={{ minHeight: 44, borderRadius: radius.pill, paddingHorizontal: 13,
+      flexDirection: 'row', alignItems: 'center', gap: 7, borderWidth: StyleSheet.hairlineWidth, borderColor: active ? palette.purpleFill : formColors.border,
+      backgroundColor: active ? palette.purpleFill : formColors.card }}>
+    {icon}<Text style={{ color: active ? palette.onNavy : formColors.muted, fontSize: 13, fontWeight: active ? '600' : '400' }}>{text}</Text>
+  </Pressable>;
+  const kindIcons: Record<TransactionKind, typeof ArrowUpRight> = {
+    payment: ArrowUpRight, refund: Undo2, reversal: RotateCcw, transfer: ArrowLeftRight, cash_withdrawal: Banknote,
+  };
+  const methodIcons: Record<string, typeof ArrowUpRight> = { UPI: Smartphone, Card: CreditCard, Cash: Banknote, 'Net banking': Landmark, Other: Ellipsis };
+  const statusChips = <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 18 }}>
+    <StatusChip colors={formColors} label={sourceTag(t).label} icon={t.payment_app && hasPaymentAppLogo(t.payment_app)
+      ? <PaymentAppLogo appId={t.payment_app} size={14} colors={formColors} /> : <MessageSquare size={14} color={formColors.muted} />} />
+    {(t.verification_status ?? 'verified') === 'verified' && <StatusChip colors={formColors} tone="success" label="Verified" icon={<BadgeCheck size={14} color={palette.incomeText} />} />}
+    {!t.user_id ? <StatusChip colors={formColors} label="On this device" /> : t.sync_status === 'synced'
+      ? <StatusChip colors={formColors} tone="success" label="Synced" icon={<CloudCheck size={14} color={palette.incomeText} />} />
+      : t.sync_status === 'failed' ? <StatusChip colors={formColors} tone="danger" label="Retry" icon={<CloudOff size={14} color={palette.expenseText} />} onPress={() => { void onRetry(t).then(() => refresh()).catch(() => undefined); }} />
+        : <StatusChip colors={formColors} tone="warning" label="Pending sync" icon={<CloudOff size={14} color={palette.amber} />} />}
+  </View>;
   const footer = <>
     {error ? <Text style={{ color: palette.expenseText, marginBottom: 8 }}>{error}</Text> : null}
     <View style={{ flexDirection: 'row', gap: 10 }}>
-      <View style={{ flex: 1 }}><Button purple title="Cancel" kind="ghost" onPress={cancelEdit} disabled={busy} /></View>
-      <View style={{ flex: 2 }}><Button purple title="Save changes" onPress={() => void save()} busy={busy} /></View>
+      <Pressable accessibilityRole="button" accessibilityLabel="Cancel" disabled={busy} onPress={cancelEdit}
+        style={{ flex: 1, minHeight: 50, borderRadius: radius.pill, backgroundColor: tint(palette.report, 0.14), alignItems: 'center', justifyContent: 'center' }}>
+        <Text style={{ color: palette.report, fontSize: 15, fontWeight: '500' }}>Cancel</Text>
+      </Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Save changes" disabled={busy} onPress={() => void save()}
+        style={{ flex: 2, minHeight: 50, borderRadius: radius.pill, backgroundColor: palette.purpleFill, alignItems: 'center', justifyContent: 'center', opacity: busy ? 0.5 : 1 }}>
+        <Text style={{ color: palette.onNavy, fontSize: 15, fontWeight: '500' }}>{busy ? 'Please wait…' : 'Save changes'}</Text>
+      </Pressable>
     </View>
   </>;
-  return <><Sheet visible onClose={cancelEdit} title="Edit transaction" colors={colors} footer={footer}>
-    {amountHeader(direction)}
-
-    <Labeled sentence label="Type" colors={colors} hint={direction !== t.direction ? `Will be saved as ${direction === 'income' ? 'income' : 'an expense'}.${sp && direction === 'income' ? ' Its split with friends will be removed.' : ''}` : undefined}><TypeToggle purple value={direction} onChange={chooseDirection} colors={colors} /></Labeled>
-    <Labeled sentence label="Merchant" colors={colors}><Input purple colors={colors} value={merchant} onChangeText={setMerchant} accessibilityLabel="Merchant" /></Labeled>
-    <Labeled sentence label={`AMOUNT (${currencySymbol()})`} colors={colors} hint={sp && Math.round(Number(amount) * 100) !== t.amount_paise ? (sp.mode === 'exact' ? 'This expense is split with exact amounts. You will enter them again when you save.' : 'Its split will follow the new amount.') : undefined}><Input purple colors={colors} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" accessibilityLabel="Amount" /></Labeled>
-    <View style={{ flexDirection: 'row', gap: 10 }}>
-      <View style={{ flex: 1 }}><Labeled sentence label="Date" colors={colors}><DateField purple value={date} colors={colors} title="Transaction date" accessibilityLabel="Transaction date" onChange={(v) => { setDate(v); setError(''); }} /></Labeled></View>
-      <View style={{ flex: 1 }}><Labeled sentence label="Time" colors={colors}><TimeField value={time} colors={colors} title="Transaction time" accessibilityLabel="Transaction time" onChange={setTime} /></Labeled></View>
+  return <><Sheet visible onClose={cancelEdit} title="Edit transaction" compactHeader colors={formColors} footer={footer} footerGap={24}>
+    {statusChips}
+    <View style={{ marginBottom: 18 }}>
+      <View style={{ borderRadius: radius.pill, backgroundColor: tint(palette.report, 0.17), padding: 4, flexDirection: 'row' }}>
+        {(['expense', 'income'] as Direction[]).map((value) => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: direction === value }}
+          onPress={() => chooseDirection(value)} style={{ flex: 1, minHeight: 44, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: direction === value ? formColors.card : 'transparent' }}>
+          <Text style={{ color: direction === value ? palette.report : formColors.muted, fontSize: 14, fontWeight: direction === value ? '600' : '400' }}>{value === 'expense' ? 'Expense' : 'Income'}</Text>
+        </Pressable>)}
+      </View>
+      {direction !== t.direction && <Text style={{ color: formColors.muted, fontSize: 12, marginTop: 5 }}>Will be saved as {direction === 'income' ? 'income' : 'an expense'}.{sp && direction === 'income' ? ' Its split with friends will be removed.' : ''}</Text>}
+    </View>
+    <View style={{ alignItems: 'center', marginBottom: 18 }}>
+      <Text style={{ color: formColors.muted, fontSize: 13 }}>Amount</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
+        <Text style={{ color: formColors.text, fontSize: 36, fontWeight: '600' }}>{currencySymbol()}</Text>
+        <TextInput value={amount} onChangeText={setAmount} keyboardType="decimal-pad" accessibilityLabel="Amount" selectionColor={palette.report}
+          style={{ color: formColors.text, fontSize: 40, fontWeight: '600', minWidth: 90, maxWidth: '80%', textAlign: 'center', paddingHorizontal: 4, paddingVertical: 2 }} />
+      </View>
+      {sp && Math.round(Number(amount) * 100) !== t.amount_paise && <Text style={{ color: formColors.muted, fontSize: 12, textAlign: 'center' }}>
+        {sp.mode === 'exact' ? 'Enter the exact split amounts again when you save.' : 'The split will follow the new amount.'}</Text>}
+    </View>
+    <View style={{ minHeight: 48, borderWidth: StyleSheet.hairlineWidth, borderColor: formColors.border, borderRadius: 16, backgroundColor: formColors.card, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, marginBottom: 10, gap: 10 }}>
+      <UserRound size={18} color={palette.report} />
+      <TextInput value={merchant} onChangeText={setMerchant} accessibilityLabel="Merchant" placeholder="Merchant" placeholderTextColor={formColors.muted}
+        style={{ flex: 1, minHeight: 46, color: formColors.text, fontSize: 15, paddingVertical: 0 }} />
+    </View>
+    <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
+      <View style={{ flex: 1 }}><DateField purple relative value={date} colors={formColors} title="Transaction date" accessibilityLabel="Transaction date" onChange={(v) => { setDate(v); setError(''); }} /></View>
+      <View style={{ flex: 1 }}><TimeField purple square value={time} colors={formColors} title="Transaction time" accessibilityLabel="Transaction time" onChange={setTime} /></View>
     </View>
 
-    <Labeled sentence label="Category" colors={colors}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>{typeCats.map((c) => <Chip key={c.id} label={categoryLabel(c.name)} active={category.toLowerCase() === c.name.toLowerCase()} color={palette.purpleFill} onPress={() => setCategory(c.name)} colors={colors} />)}</ScrollView>
-    </Labeled>
+    <View style={{ marginBottom: 14 }}><RecordCategoryPicker names={typeCats.map((c) => c.name)} categories={typeCats} value={category} onChange={setCategory} colors={formColors} /></View>
     {(t.verification_status === 'needs_review' || t.verification_status === 'detected') && !t.possible_duplicate_of ? <View style={{ marginBottom: 14 }}>
       <Button purple title={markReviewed ? 'Will be marked as reviewed' : 'Mark as reviewed'} kind="ghost" onPress={() => setMarkReviewed((v) => !v)} />
       {markReviewed ? <Text style={{ color: palette.report, fontSize: 12, marginTop: 4 }}>Applied with "Save changes". Tap again to undo.</Text> : null}
     </View> : null}
-    <Labeled sentence label="Counts as" colors={colors} hint={kind === 'transfer' ? 'Left out of income and expenses.' : kind === 'refund' || kind === 'reversal' ? 'Money back: not counted as income.' : undefined}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>{(Object.keys(KIND_LABELS) as TransactionKind[]).map((k) => <Chip color={palette.purpleFill} key={k} label={KIND_LABELS[k]} active={kind === k} onPress={() => setKind(k)} colors={colors} />)}</ScrollView>
-    </Labeled>
-    <Labeled sentence label={direction === 'income' ? 'RECEIVED IN' : 'PAID FROM'} colors={colors} hint="The account's estimated balance follows this payment.">
-      <AccountPicker purple scope={t.user_id ?? null} value={{ bank_name: bank.trim() || null, account_last4: last4.trim() || null }} noneLabel="Cash / other" colors={colors}
+    <View style={{ marginBottom: 16 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 8 }}>{label('Counts as')}<Info size={14} color={formColors.muted} /></View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8 }}>
+        {(Object.keys(KIND_LABELS) as TransactionKind[]).map((k) => { const Icon = kindIcons[k]; const active = kind === k;
+          return choice(KIND_LABELS[k], active, <Icon size={16} color={active ? palette.onNavy : formColors.muted} />, () => setKind(k)); })}
+      </ScrollView>
+      {(kind === 'transfer' || kind === 'refund' || kind === 'reversal') && <Text style={{ color: formColors.muted, fontSize: 12, marginTop: 6 }}>
+        {kind === 'transfer' ? 'Left out of income and expenses.' : 'Money back: not counted as income.'}</Text>}
+    </View>
+    <View style={{ marginBottom: 16 }}>
+      {label(direction === 'income' ? 'Received in' : 'Paid from')}
+      <AccountPicker purple scope={t.user_id ?? null} value={{ bank_name: bank.trim() || null, account_last4: last4.trim() || null }} noneLabel="Cash or other" colors={formColors}
         onChange={(v) => { setBank(v?.bank_name ?? ''); setLast4(v?.account_last4 ?? ''); }} />
-    </Labeled>
-    {t.payment_app ? <Text style={{ color: colors.muted, marginBottom: 14 }}>Seen in {t.payment_app}. The app does not show which bank paid.</Text> : null}
-    <Labeled sentence label="Payment method (optional)" colors={colors}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>{PAYMENT_METHODS.map((m) => <Chip color={palette.purpleFill} key={m} label={m} active={payment === m} onPress={() => setPayment(payment === m ? null : m)} colors={colors} />)}</ScrollView>
-    </Labeled>
+      <Text style={{ color: formColors.muted, fontSize: 12, marginTop: 8 }}>The account’s estimated balance follows this payment.</Text>
+      {t.payment_app ? <Text style={{ color: formColors.muted, fontSize: 12, marginTop: 5 }}>Seen in {t.payment_app}. The app does not show which bank paid.</Text> : null}
+    </View>
+    <View style={{ marginBottom: 16 }}>
+      {label('Payment method · optional')}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8 }}>
+        {PAYMENT_METHODS.map((m) => { const Icon = methodIcons[m]; const active = payment === m;
+          return choice(m, active, <Icon size={16} color={active ? palette.onNavy : formColors.muted} />, () => setPayment(active ? null : m)); })}
+      </ScrollView>
+    </View>
 
-    <Labeled sentence label="Merchant mobile number" colors={colors} hint="Optional. Stored only with this transaction; never used to call or message anyone.">
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>{DIAL_CODES.map((c) => <Chip color={palette.purpleFill} key={c} label={c} active={dial === c} onPress={() => setDial(c)} colors={colors} />)}</ScrollView>
-      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-        <View style={{ marginRight: 10 }}><Phone size={18} color={colors.muted} /></View>
-        <View style={{ flex: 1 }}><Input purple colors={colors} value={phone} onChangeText={setPhone} placeholder="Enter merchant mobile number (optional)" keyboardType="phone-pad" accessibilityLabel="Merchant mobile number" /></View>
+    <View style={{ marginBottom: 16 }}>
+      {label('Merchant phone · optional')}
+      <View style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, borderColor: formColors.border, backgroundColor: formColors.card }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Choose country code" onPress={() => setDialOpen(!dialOpen)}
+          style={{ minHeight: 46, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', gap: 4 }}><Text style={{ color: formColors.text, fontSize: 14, fontWeight: '500' }}>{dial}</Text><ChevronDown size={13} color={formColors.muted} /></Pressable>
+        <View style={{ height: 24, borderLeftWidth: StyleSheet.hairlineWidth, borderColor: formColors.border }} />
+        <TextInput value={phone} onChangeText={setPhone} keyboardType="phone-pad" accessibilityLabel="Merchant mobile number" placeholder="Add merchant mobile number" placeholderTextColor={formColors.muted}
+          style={{ flex: 1, minWidth: 0, minHeight: 46, color: formColors.text, fontSize: 15, paddingHorizontal: 12 }} />
       </View>
-      {phone && !phoneCheck.ok ? <Text style={{ color: palette.expenseText, marginTop: 6, fontSize: 12 }}>{phoneCheck.error}</Text> : null}
-      {phone ? <Text onPress={() => setPhone('')} style={{ color: palette.report, fontWeight: '700', marginTop: 6 }}>Clear number</Text> : null}
-    </Labeled>
+      {dialOpen && <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 5, paddingTop: 6 }}>
+        {DIAL_CODES.map((code) => choice(code, code === dial, null, () => { setDial(code); setDialOpen(false); }))}
+      </ScrollView>}
+      {phone && !phoneCheck.ok && <Text accessibilityLiveRegion="polite" style={{ color: palette.expenseText, fontSize: 12, marginTop: 5 }}>{phoneCheck.error}</Text>}
+      <Text style={{ color: formColors.muted, fontSize: 12, marginTop: 8 }}>Optional. Stored only with this transaction; never used to call or message anyone.</Text>
+    </View>
 
-    <Labeled sentence label="Location (optional)" colors={colors} hint={locDraft !== undefined ? 'Location change is saved with "Save changes".' : undefined}>
-      {editLoc ? <View style={{ marginBottom: 8 }}><Text style={{ color: colors.text, fontWeight: '700' }}>{editLoc.name || 'Pinned location'}</Text>{editLoc.address ? <Text style={{ color: colors.muted, fontSize: 12 }}>{editLoc.address}</Text> : null}</View> : <Text style={{ color: colors.muted, marginBottom: 8 }}>No location. Velnora never assumes where a payment happened.</Text>}
-      <View style={{ flexDirection: 'row', gap: 10 }}>
-        <View style={{ flex: 1 }}><Button purple title={editLoc ? 'Edit location' : 'Add location'} kind="ghost" onPress={() => setShowMap(true)} /></View>
-        {editLoc ? <View style={{ flex: 1 }}><Button purple title="Remove" kind="ghost" onPress={() => setLocDraft(null)} /></View> : null}
+    <View style={{ marginBottom: 16 }}>
+      {label('Location · optional')}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: StyleSheet.hairlineWidth, borderColor: formColors.border, borderRadius: 16, backgroundColor: formColors.card, padding: 12 }}>
+        <View style={{ width: 38, height: 38, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: formColors.canvas2 ?? formColors.canvas }}>
+          {editLoc ? <MapPin size={19} color={formColors.muted} /> : <MapPinOff size={19} color={formColors.muted} />}
+        </View>
+        <View style={{ flex: 1 }}><Text style={{ color: formColors.text, fontSize: 14, fontWeight: '600' }}>{editLoc?.name || (editLoc ? 'Pinned location' : 'No location')}</Text>
+          <Text style={{ color: formColors.muted, fontSize: 12 }}>{editLoc?.address || (editLoc ? 'Tap Edit to change this location.' : 'Velnora never assumes where a payment happened.')}</Text></View>
+        <Pressable accessibilityRole="button" accessibilityLabel={editLoc ? 'Edit location' : 'Add location'} onPress={() => setShowMap(true)}
+          style={{ minHeight: 44, borderRadius: radius.pill, paddingHorizontal: 12, backgroundColor: tint(palette.report, 0.14), flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          <Plus size={16} color={palette.report} /><Text style={{ color: palette.report, fontSize: 13, fontWeight: '600' }}>{editLoc ? 'Edit' : 'Add'}</Text>
+        </Pressable>
       </View>
-    </Labeled>
+      {editLoc && <Pressable accessibilityRole="button" onPress={() => setLocDraft(null)} style={{ alignSelf: 'flex-end', minHeight: 44, justifyContent: 'center' }}><Text style={{ color: palette.report, fontSize: 12 }}>Remove location</Text></Pressable>}
+      {locDraft !== undefined && <Text style={{ color: formColors.muted, fontSize: 12 }}>Location change is saved with “Save changes”.</Text>}
+    </View>
 
-    <Labeled sentence label="Note (optional)" colors={colors}>
-      <Input purple colors={colors} value={note} onChangeText={setNote} placeholder="What was this for?" maxLength={500} accessibilityLabel="Note" />
-    </Labeled>
+    <View style={{ marginBottom: 6 }}>
+      {label('Note · optional')}
+      <View style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, backgroundColor: formColors.card, borderColor: formColors.border, borderWidth: StyleSheet.hairlineWidth, borderRadius: 16 }}>
+        <NotebookPen size={17} color={formColors.muted} />
+        <TextInput value={note} onChangeText={setNote} placeholder="What was this for?" placeholderTextColor={formColors.muted} maxLength={500} accessibilityLabel="Note"
+          style={{ flex: 1, minHeight: 46, color: formColors.text, fontSize: 15, paddingVertical: 0 }} />
+      </View>
+    </View>
 
-    <View style={{ marginTop: -18, marginBottom: 14 }}>
-      <AttachmentSection purple draft={attachDraft} onChange={setAttachDraft} colors={colors} signedIn={!!session} loading={attachLoading} receipt={{
+    <View style={{ marginTop: -8, marginBottom: 14 }}>
+      <AttachmentSection purple draft={attachDraft} onChange={setAttachDraft} colors={formColors} signedIn={!!session} loading={attachLoading} receipt={{
         session, categories, excludeId: t.id,
         current: { direction, merchant, amount, date, time, category },
         // Reviewed and confirmed in the receipt sheet; they become the form's values (still editable, saved only with "Save changes").
@@ -419,13 +498,13 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
       {draftIsDirty(attachDraft) ? <Text style={{ color: palette.report, fontSize: 12, marginTop: 6 }}>Attachment changes are saved with "Save changes".</Text> : null}
     </View>
 
-    <Labeled sentence label="Details" colors={colors}>
-      <Text style={{ color: colors.muted, fontSize: 12 }}>Created {new Date(t.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}, {timeOfDay(t.created_at)}{t.reference_id ? `\nReference ${t.reference_id}` : ''}</Text>
-    </Labeled>
+    <Text style={{ color: formColors.muted, fontSize: 12, marginTop: 4, marginBottom: 10 }}>Created {new Date(t.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}, {timeOfDay(t.created_at)}{t.reference_id ? ` · Reference ${t.reference_id}` : ''}</Text>
+    <Pressable accessibilityRole="button" accessibilityLabel="Delete transaction" onPress={confirmDelete} style={{ minHeight: 48, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', marginBottom: 10 }}>
+      <Trash2 size={17} color={palette.expenseText} />
+      <Text style={{ color: palette.expenseText, fontSize: 14, fontWeight: '500' }}>Delete transaction</Text>
+    </Pressable>
 
-    <Button purple title="Delete transaction" kind="danger" onPress={confirmDelete} />
-
-    <LocationPicker visible={showMap} colors={colors} initial={editLoc}
+    <LocationPicker visible={showMap} colors={formColors} initial={editLoc}
       onCancel={() => setShowMap(false)} onConfirm={(loc) => { setShowMap(false); setLocDraft(loc); }} />
   </Sheet>{splitSheets}</>;
 }

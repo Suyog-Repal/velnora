@@ -101,13 +101,13 @@ export function TimePickerModal({ visible, value, colors, onCancel, onConfirm, t
 }
 
 /** Tappable form field showing a time that opens the clock dialog. */
-export function TimeField({ value, onChange, colors, title, accessibilityLabel, purple = false }: { value: string; onChange: (hm: string) => void; colors: Colors; title?: string; accessibilityLabel?: string; purple?: boolean }) {
+export function TimeField({ value, onChange, colors, title, accessibilityLabel, purple = false, square = false }: { value: string; onChange: (hm: string) => void; colors: Colors; title?: string; accessibilityLabel?: string; purple?: boolean; square?: boolean }) {
   const [open, setOpen] = useState(false);
   return <>
     <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel={`${accessibilityLabel ?? 'Time'}: ${formatDisplayTime(value)}`}
-      style={({ pressed }) => [s.field, purple && { borderRadius: 99 }, { backgroundColor: colors.card, borderColor: pressed || open ? (purple ? palette.report : palette.emerald) : colors.border, borderWidth: pressed || open ? 1.5 : 1 }]}>
+      style={({ pressed }) => [s.field, purple && !square && { borderRadius: 99 }, { backgroundColor: colors.card, borderColor: pressed || open ? (purple ? palette.report : palette.emerald) : colors.border, borderWidth: pressed || open ? 1.5 : 1 }]}>
       <Clock size={18} color={open ? (purple ? palette.report : palette.emerald) : colors.muted} strokeWidth={2} />
-      <Text numberOfLines={1} style={{ flex: 1, marginLeft: 10, color: colors.text, fontSize: purple ? 13 : 16 }}>{formatDisplayTime(value) || 'Select time'}</Text>
+      <Text numberOfLines={1} style={{ flex: 1, marginLeft: 10, color: colors.text, fontSize: purple && !square ? 13 : 15 }}>{formatDisplayTime(value) || 'Select time'}</Text>
     </Pressable>
     <TimePickerModal visible={open} value={value} title={title} colors={colors} purple={purple} onCancel={() => setOpen(false)} onConfirm={(v) => { setOpen(false); onChange(v); }} />
   </>;
