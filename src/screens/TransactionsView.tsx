@@ -108,7 +108,13 @@ export function TransactionsView({ transactions, scope = null, categories, color
   const unsynced = useMemo(() => transactions.reduce((n, t) => n + (!t.deleted_at && t.user_id && t.sync_status !== 'synced' ? 1 : 0), 0), [transactions]);
   // First rows paint immediately; the rest follow in small chunks (restarts on every new filter / search).
   const limit = useProgressiveCount(shown.length, `${type}|${category ?? ''}|${query}|${range?.from ?? ''}|${range?.to ?? ''}|${transactions.length}`);
-  const usedCategories = useMemo(() => [...new Set(transactions.filter((t) => !t.deleted_at).map(displayCategory))].sort(), [transactions]);
+  // The category strip follows the selected transaction type and shows only
+  // categories that have transactions in that type.
+  const filterCategories = useMemo(() => {
+    const used = transactions.filter((t) => !t.deleted_at && (type === 'all' || t.direction === type)).map(displayCategory);
+    return [...new Map(used.map((name) => [name.toLowerCase(), name])).values()]
+      .sort((a, b) => a.localeCompare(b));
+  }, [transactions, type]);
   const filterIcons = useMemo(() => new Map(categories.map((c) => [c.name.toLowerCase(), c.icon])), [categories]);
   const categoryChip = (name: string | null) => {
     const active = name ? category?.toLowerCase() === name.toLowerCase() : !category;
@@ -116,16 +122,16 @@ export function TransactionsView({ transactions, scope = null, categories, color
     const savedIcon = name ? filterIcons.get(name.toLowerCase()) : null;
     const fallbackIcon = name === reservedCategories.investment.name ? reservedCategories.investment.icon
       : name === reservedCategories.card_bill.name ? reservedCategories.card_bill.icon : 'Tag';
-    const iconKey = !name ? '' : /^bills (?:&|and) utilities$/i.test(name) ? 'Zap' : name.toLowerCase() === 'business' ? 'Briefcase'
+    const iconKey = !name ? '' : name.toLowerCase() === 'electronics' ? 'Laptop'
       : (savedIcon ?? fallbackIcon).split(/[-_\s]+/).map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join('');
     const Icon = name ? CATEGORY_ICON_MAP[iconKey] ?? CATEGORY_ICON_MAP.Tag : null;
     return <Pressable key={name ?? 'all'} accessibilityRole="button" accessibilityLabel={`${shownName} category`} accessibilityState={{ selected: active }}
-      onPress={() => setCategory(name)} style={({ pressed }) => ({ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8,
-        paddingHorizontal: 14, borderRadius: radius.pill, borderWidth: StyleSheet.hairlineWidth,
-        borderColor: active ? palette.purpleFill : colors.border, backgroundColor: active ? palette.purpleFill : colors.card,
+      onPress={() => setCategory(name)} style={({ pressed }) => ({ minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 9,
+        paddingHorizontal: 16, borderRadius: 9, borderWidth: 1,
+        borderColor: active ? colors.muted : colors.border, backgroundColor: colors.card,
         opacity: pressed ? 0.75 : 1 })}>
-      {Icon && <Icon size={18} color={active ? palette.onNavy : palette.purpleFill} />}
-      <Text style={{ color: active ? palette.onNavy : colors.text, fontSize: 15, fontWeight: '600' }}>{shownName}</Text>
+      {Icon && <Icon size={19} strokeWidth={2} color={colorOf.get(name!.toLowerCase()) ?? (name?.toLowerCase() === 'electronics' ? '#3B82F6' : palette.purpleFill)} />}
+      <Text style={{ color: colors.text, fontSize: 15, lineHeight: 21, fontWeight: active ? '600' : '400' }}>{shownName}</Text>
     </Pressable>;
   };
 
@@ -147,17 +153,17 @@ export function TransactionsView({ transactions, scope = null, categories, color
       </Pressable>
       <Pressable onPress={() => setRange(null)} hitSlop={4} accessibilityRole="button" accessibilityLabel="Clear date filter" style={{ marginLeft: 8, width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' }}><X size={16} color={colors.muted} /></Pressable>
     </View> : null}
-    <View accessibilityRole="tablist" style={{ flexDirection: 'row', backgroundColor: tint(palette.emerald, 0.1), borderRadius: radius.pill, padding: 3, marginBottom: 12 }}>
-      {TYPES.map(([k, label]) => { const on = type === k; return <Pressable key={k} onPress={() => setType(k)} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={label}
-        style={{ flex: 1, minHeight: 38, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? colors.card : 'transparent', borderWidth: on ? 1 : 0, borderColor: colors.border }}>
-        <Text style={{ ...typo.chip, color: on ? palette.accentText : colors.muted }}>{label}</Text></Pressable>; })}
+    <View accessibilityRole="tablist" style={{ flexDirection: 'row', backgroundColor: palette.emeraldSoft, borderRadius: radius.pill, padding: 4, marginBottom: 12 }}>
+      {TYPES.map(([k, label]) => { const on = type === k; return <Pressable key={k} onPress={() => { setType(k); setCategory(null); }} accessibilityRole="tab" accessibilityState={{ selected: on }} accessibilityLabel={label}
+        style={{ flex: 1, minHeight: 40, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? colors.card : 'transparent' }}>
+        <Text style={{ fontSize: 14, lineHeight: 20, fontWeight: on ? '600' : '500', color: on ? palette.accentText : colors.muted }}>{label}</Text></Pressable>; })}
     </View>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8 }}>
       {categoryChip(null)}
-      {usedCategories.map(categoryChip)}
+      {filterCategories.map(categoryChip)}
     </ScrollView>
     {!loading && transactions.length > 0 ? <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 32 }}>
-      <Text style={{ ...typo.caption, color: colors.muted }} accessibilityLiveRegion="polite">{shown.length} transaction{shown.length === 1 ? '' : 's'}{filtersActive ? ' (filtered)' : ''}</Text>
+      <Text style={{ fontSize: 14, lineHeight: 20, fontWeight: '400', color: colors.muted }} accessibilityLiveRegion="polite">{shown.length} transaction{shown.length === 1 ? '' : 's'}{filtersActive ? ' (filtered)' : ''}</Text>
       {filtersActive ? <Pressable onPress={clearAll} accessibilityRole="button" accessibilityLabel="Clear all filters and search" hitSlop={8} style={{ minHeight: 32, justifyContent: 'center' }}><Text style={{ ...typo.link, color: palette.accentText }}>Clear all</Text></Pressable> : null}
     </View> : null}
     {loading && transactions.length === 0 ? <SkeletonRows count={7} cardColor={colors.card} borderColor={colors.border} />
