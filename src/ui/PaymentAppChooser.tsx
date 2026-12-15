@@ -8,8 +8,8 @@ import { PAYMENT_APPS, paymentPhone, type PaymentApp } from '../services/payment
 import { installedPaymentApps, openPaymentApp, paymentAppsAvailable } from '../services/paymentAppLauncher';
 
 /** App handoff for personal payments. The user confirms the result in their chosen payment app. */
-export function PaymentAppChooser({ name, phone, upiId, amountPaise, colors }: {
-  name: string; phone?: string | null; upiId?: string | null; amountPaise: number; colors: Colors;
+export function PaymentAppChooser({ name, phone, upiId, amountPaise, note, colors }: {
+  name: string; phone?: string | null; upiId?: string | null; amountPaise: number; note?: string; colors: Colors;
 }) {
   const mobile = paymentPhone(phone);
   const upi = upiId?.trim() || null;
@@ -23,12 +23,14 @@ export function PaymentAppChooser({ name, phone, upiId, amountPaise, colors }: {
   </Text>;
 
   const recipient = method === 'phone' && mobile ? mobile : upi ?? mobile!;
-  const launch = async (app: PaymentApp) => {
+  const launch = (app: PaymentApp) => {
     if (amountPaise <= 0) { setError('Enter an amount greater than zero.'); return; }
     setError('');
     try {
-      if (!await openPaymentApp(app, recipient)) setError(`${app.label} could not be opened. Check that it is installed.`);
-    } catch { setError(`${app.label} could not be opened. Try again.`); }
+      const result = openPaymentApp(app, { recipient, name, amountPaise, note });
+      if (result === 'unsupported') setError(`${app.label} does not accept this direct UPI request. Try another app or use a UPI ID.`);
+      else if (result !== 'opened') setError(`${app.label} could not open the payment. Check that it is installed.`);
+    } catch { setError(`${app.label} could not open the payment. Try again.`); }
   };
 
   return <View style={{ marginTop: 14, gap: 9 }}>
@@ -41,7 +43,7 @@ export function PaymentAppChooser({ name, phone, upiId, amountPaise, colors }: {
     </View> : null}
     <Text selectable style={{ ...typo.caption, color: colors.muted }}>{method === 'phone' ? `Mobile ${mobile}` : `UPI ID ${upi}`}</Text>
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'stretch' }}>
-      {PAYMENT_APPS.map((app) => { const available = installed.some((entry) => entry.packageName === app.packageName); return <Pressable key={app.packageName} disabled={!available} onPress={() => void launch(app)} accessibilityRole="button" accessibilityState={{ disabled: !available }} accessibilityLabel={`${app.label}${available ? `, open to pay ${name}` : ', not installed'}`}
+      {PAYMENT_APPS.map((app) => { const available = installed.some((entry) => entry.packageName === app.packageName); return <Pressable key={app.packageName} disabled={!available} onPress={() => launch(app)} accessibilityRole="button" accessibilityState={{ disabled: !available }} accessibilityLabel={`${app.label}${available ? `, open to pay ${name}` : ', not installed'}`}
         style={({ pressed }) => ({ width: '31.5%', minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 5, minHeight: 100, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, opacity: available ? pressed ? 0.7 : 1 : 0.48, padding: 7 })}>
         <PaymentAppLogo appId={app.packageName} size={36} colors={colors} />
         <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ ...typo.captionStrong, color: colors.text, textAlign: 'center' }}>{app.label}</Text>
@@ -51,8 +53,9 @@ export function PaymentAppChooser({ name, phone, upiId, amountPaise, colors }: {
     {!paymentAppsAvailable() ? <Text style={{ ...typo.caption, color: colors.muted }}>Payment app selection needs an updated Android build.</Text>
       : installed.length === 0 ? <Text style={{ ...typo.caption, color: colors.muted }}>Install a supported UPI app to pay from here.</Text> : null}
     <Text style={{ ...typo.caption, color: colors.muted }}>
-      Opening an app copies {recipient}. Search or paste it there, check the recipient, and pay {formatPaise(amountPaise)}. Record the payment here only after the app confirms it.
+      Opens a payment for {formatPaise(amountPaise)} to {recipient}. Check the verified recipient name in the app before paying. Record it here only after the app confirms payment.
     </Text>
+    {method === 'phone' ? <Text style={{ ...typo.caption, color: colors.muted }}>The mobile number must be registered as a UPI Number to receive this payment.</Text> : null}
     {error ? <Text style={{ ...typo.caption, color: palette.expenseText }} accessibilityLiveRegion="polite">{error}</Text> : null}
   </View>;
 }

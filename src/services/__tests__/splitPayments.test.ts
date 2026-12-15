@@ -34,6 +34,7 @@ await test('rupee formatting: Indian grouping, no float drift, no trailing .00',
 
 await test('UPI link: pa, pn, am, cu, tn in that order; amount optional; encoded safely', () => {
   assert.equal(buildUpiLink({ pa: 'asha@okbank', pn: 'Asha Rao', amountPaise: 45000, note: 'Goa trip' }), 'upi://pay?pa=asha@okbank&pn=Asha%20Rao&am=450.00&cu=INR&tn=Goa%20trip');
+  assert.equal(buildUpiLink({ pa: '9876543210', pn: 'Asha Rao', amountPaise: 20000 }), 'upi://pay?pa=9876543210&pn=Asha%20Rao&am=200.00&cu=INR', 'a numeric UPI Number can be encoded without altering it');
   assert.equal(buildUpiLink({ pa: 'asha@okbank' }), 'upi://pay?pa=asha@okbank&pn=asha%40okbank&cu=INR', 'name falls back to the id; no amount when none given');
   assert.equal(buildUpiLink({ pa: ' ' }), null);
   assert.equal(buildUpiLink({ pa: 'a@b', pn: 'R&D <x>', amountPaise: 1, note: 'a&b=c#d' }), 'upi://pay?pa=a@b&pn=R%26D%20%3Cx%3E&am=0.01&cu=INR&tn=a%26b%3Dc%23d', 'special characters cannot break the query');

@@ -127,7 +127,7 @@ export function SettleSheet({ visible, onClose, scope, target, colors, onDone }:
       preview={<View style={{ borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, padding: 12 }}>
         {message ? <Text selectable style={{ color: colors.text, lineHeight: 20 }}>{message}</Text> : <Text style={{ color: colors.muted }}>Enter an amount to see the message.</Text>}
       </View>} />
-    : direction === 'i_pay' ? <PaymentAppChooser name={firstName.split(' ')[0]} phone={target.phone} upiId={target.upiId} amountPaise={paise ?? 0} colors={colors} /> : null}
+    : direction === 'i_pay' ? <PaymentAppChooser name={firstName} phone={target.phone} upiId={target.upiId} amountPaise={paise ?? 0} note={forWhat} colors={colors} /> : null}
     <Text style={{ color: colors.muted, fontSize: 12, marginTop: 14 }}>Recording a payment only updates your balances in Velnora. It is not counted as income or expense, and nothing is sent to anyone unless you choose to.</Text>
   </Sheet>;
 }

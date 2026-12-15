@@ -371,9 +371,9 @@ function ExpectedDetail({ item, scope, colors, onClose, onChanged, onPhoneSaved,
     {reminder.actions}
     {!recv && !settled ? paymentContact.kind === 'ambiguous'
       ? <Text style={{ color: colors.muted, fontSize: 12 }}>Multiple friends have this name. Open the correct friend to pay them.</Text>
-      : <PaymentAppChooser name={name.split(' ')[0]} phone={paymentContact.phone}
+      : <PaymentAppChooser name={name} phone={paymentContact.phone}
         upiId={paymentContact.kind === 'one' ? paymentContact.contact.upi_id : null}
-        amountPaise={parseMoneyToPaise(amount) ?? 0} colors={colors} /> : null}
+        amountPaise={parseMoneyToPaise(amount) ?? 0} note={item.note ?? undefined} colors={colors} /> : null}
     {!settled && <>
       <SectionLabel colors={colors}>{recv ? 'Record a payment received' : 'Record a payment made'}</SectionLabel>
       <View style={[cardSurface(colors), { padding: 10, gap: 6 }]}>
