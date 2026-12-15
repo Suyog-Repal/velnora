@@ -24,11 +24,11 @@ const periods = [['all', 'All time'], ['month', 'This month']] as const;
 const directions = [['all', 'All'], ['income', 'Incoming'], ['expense', 'Outgoing']] as const;
 
 export const PayeeDetailSheet = memo(function PayeeDetailSheet({
-  payee, transactions, categories, expected, scope, colors, onClose, onOpenTx, onRetryTx, onOpenExpected, onAddExpected,
+  payee, transactions, categories, expected, scope, colors, onClose, onOpenTx, onRetryTx, onOpenExpected, onAddExpected, onPhoneSaved,
 }: {
   payee: PersonAggregate; transactions: TransactionEntity[]; categories: CategoryView[]; expected: ExpectedPayment[];
   scope: string | null; colors: Colors; onClose: () => void; onOpenTx: (tx: TransactionEntity) => void;
-  onRetryTx: (tx: TransactionEntity) => void; onOpenExpected: (item: ExpectedPayment) => void; onAddExpected: (name: string) => void;
+  onRetryTx: (tx: TransactionEntity) => void; onOpenExpected: (item: ExpectedPayment) => void; onAddExpected: (name: string) => void; onPhoneSaved: () => void;
 }) {
   const [period, setPeriod] = useState<'all' | 'month'>('all');
   const [direction, setDirection] = useState<'all' | 'income' | 'expense'>('all');
@@ -64,7 +64,7 @@ export const PayeeDetailSheet = memo(function PayeeDetailSheet({
     <SummaryCard totals={totals} caption={netCaption(totals.netPaise)} colors={colors} />
 
     <SectionLabel colors={colors}>Expected payments</SectionLabel>
-    <ExpectedPayments items={items} scope={scope} colors={colors} onOpen={onOpenExpected} onAdd={addExpected} />
+    <ExpectedPayments items={items} scope={scope} colors={colors} onOpen={onOpenExpected} onAdd={addExpected} onPhoneSaved={onPhoneSaved} />
 
     <SectionLabel colors={colors}>History</SectionLabel>
     <View style={styles.filters}>
@@ -105,8 +105,8 @@ const HistoryRow = memo(function HistoryRow({ tx, category, divider, colors, onO
     onPress={() => onOpen(tx)} onRetry={model.sync === 'failed' ? () => onRetry(tx) : undefined} />;
 });
 
-const ExpectedPayments = memo(function ExpectedPayments({ items, scope, colors, onOpen, onAdd }: {
-  items: ExpectedPayment[]; scope: string | null; colors: Colors; onOpen: (item: ExpectedPayment) => void; onAdd: () => void;
+const ExpectedPayments = memo(function ExpectedPayments({ items, scope, colors, onOpen, onAdd, onPhoneSaved }: {
+  items: ExpectedPayment[]; scope: string | null; colors: Colors; onOpen: (item: ExpectedPayment) => void; onAdd: () => void; onPhoneSaved: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const animateNext = useAnimateNext(200);
@@ -122,7 +122,7 @@ const ExpectedPayments = memo(function ExpectedPayments({ items, scope, colors, 
         <Text style={[styles.addPill, { backgroundColor: tint(palette.report, 0.15), color: palette.report }]}>+ Add</Text>
       </Pressable>
     </View>
-    {pending.map((item) => <PendingPayment key={item.id} item={item} scope={scope} colors={colors} onOpen={onOpen} />)}
+    {pending.map((item) => <PendingPayment key={item.id} item={item} scope={scope} colors={colors} onOpen={onOpen} onPhoneSaved={onPhoneSaved} />)}
     {settled.length > 0 && <>
       <Pressable onPress={() => { animateNext(); setExpanded((value) => !value); }} accessibilityRole="button" accessibilityState={{ expanded }}
         style={[styles.expectedRow, styles.divided, { borderColor: colors.border }]}>
@@ -146,10 +146,10 @@ const ExpectedPayments = memo(function ExpectedPayments({ items, scope, colors, 
   </View>;
 });
 
-const PendingPayment = memo(function PendingPayment({ item, scope, colors, onOpen }: {
-  item: ExpectedPayment; scope: string | null; colors: Colors; onOpen: (item: ExpectedPayment) => void;
+const PendingPayment = memo(function PendingPayment({ item, scope, colors, onOpen, onPhoneSaved }: {
+  item: ExpectedPayment; scope: string | null; colors: Colors; onOpen: (item: ExpectedPayment) => void; onPhoneSaved: () => void;
 }) {
-  const reminder = useExpectedReminder(item, scope, colors, true);
+  const reminder = useExpectedReminder(item, scope, colors, true, onPhoneSaved);
   const due = item.due_date ? `${isOverdue(item) ? 'Overdue' : 'Due'} · ${dateFormat.format(new Date(`${item.due_date}T12:00:00`))}` : 'No due date';
   return <View style={[styles.divided, { borderColor: colors.border }]}>
     <Pressable onPress={() => onOpen(item)} accessibilityRole="button" style={styles.expectedRow}>

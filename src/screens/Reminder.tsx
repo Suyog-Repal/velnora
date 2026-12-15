@@ -39,13 +39,14 @@ async function copyReminder(text: string): Promise<void> {
 }
 
 /** The message, its sign-off switch, copy / share, and the payment QR. */
-export function ReminderOptions({ colors, preview, getText, phoneNote, detailsHint, signature, onSignature, details, amountPaise, upiLink, name, onError }: {
+export function ReminderOptions({ colors, preview, getText, phoneNote, phoneContent, detailsHint, signature, onSignature, details, amountPaise, upiLink, name, onError }: {
   colors: Colors;
   /** The message as it will be sent (a read-only box, or an editor). */
   preview: ReactNode;
   /** The text to send, or null after telling the person why there is none. */
   getText: () => string | null;
   phoneNote: string | null;
+  phoneContent?: ReactNode;
   /** Shown while neither a UPI ID nor a QR is saved. */
   detailsHint: string;
   signature: boolean; onSignature: (on: boolean) => void;
@@ -72,7 +73,7 @@ export function ReminderOptions({ colors, preview, getText, phoneNote, detailsHi
     <SectionLabel colors={colors}>Message</SectionLabel>
     {preview}
     {!details.upiId && !details.qrPath && <Text style={{ color: colors.muted, fontSize: 12, marginTop: 8 }}>{detailsHint}</Text>}
-    {phoneNote && <PhoneNote note={phoneNote} colors={colors} />}
+    {phoneContent ?? (phoneNote && <PhoneNote note={phoneNote} colors={colors} />)}
     <SwitchRow purple last colors={colors} title={'Add "Sent from Velnora"'} value={signature} onValueChange={onSignature} />
     <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
       <QuickActionTile colors={colors} label={showQr ? 'Hide UPI QR' : 'Show UPI QR'} icon={<QrCode size={19} color={palette.report} />} onPress={() => setShowQr((value) => !value)} />

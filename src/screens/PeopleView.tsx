@@ -28,6 +28,9 @@ import { FormField } from '../ui/formFields';
 import { showToast } from '../ui/Toast';
 import { localYmd } from '../services/dateUtils';
 import { listContacts } from '../services/splitService';
+import type { Contact } from '../services/splitService';
+import { dialCodeForPhone, normalizeContactPhone, phoneVisibleOnEdit, phoneVisibleOnNew, resolveExpectedPhone, saveExpectedPhone } from '../services/expectedPhone';
+import { PhoneField } from '../ui/PhoneField';
 import { SplitPeople } from './SplitPeople';
 import { useExpectedReminder } from './ExpectedReminder';
 import type { SplitGroup } from '../services/splitService';
@@ -126,9 +129,9 @@ export function PeopleView({ transactions, categories, session, colors, refreshK
     </Sheet>
     {person && <PayeeDetailSheet key={person.key} payee={person} transactions={transactions} categories={categories} expected={expected} scope={scope} colors={colors}
       onClose={closePayee} onOpenTx={onOpenTx} onRetryTx={onRetryTx}
-      onOpenExpected={openExpected} onAddExpected={addExpectedForPayee} />}
+      onOpenExpected={openExpected} onAddExpected={addExpectedForPayee} onPhoneSaved={onChanged} />}
     <ExpectedForm state={form} people={people} history={expected} scope={scope} colors={colors} onClose={() => setForm(null)} onSaved={async () => { setForm(null); await changed(); }} />
-    <ExpectedDetail item={detail} scope={scope} colors={colors} onClose={() => setDetailId(null)} onChanged={changed} onEdit={(e) => { setDetailId(null); setForm({ edit: e }); }} />
+    <ExpectedDetail item={detail} scope={scope} colors={colors} onClose={() => setDetailId(null)} onChanged={changed} onPhoneSaved={onChanged} onEdit={(e) => { setDetailId(null); setForm({ edit: e }); }} />
   </View></SummaryVisibility>;
 }
 
@@ -158,6 +161,9 @@ function ExpectedForm({ state, people, history, scope, colors: themeColors, onCl
   const [person, setPerson] = useState(''); const [amount, setAmount] = useState(''); const [note, setNote] = useState(''); const [due, setDue] = useState('');
   const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
   const [friends, setFriends] = useState<string[]>([]);
+  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [phone, setPhone] = useState(''); const [dialCode, setDialCode] = useState('+91'); const [phoneError, setPhoneError] = useState(false);
+  const [phoneEditing, setPhoneEditing] = useState(false);
   const [picker, setPicker] = useState(false);
   const [searching, setSearching] = useState(false);
   const open = state !== null; const edit = state?.edit;
@@ -165,16 +171,22 @@ function ExpectedForm({ state, people, history, scope, colors: themeColors, onCl
     if (!state) return;
     setError(''); setPicker(false); setSearching(false);
     setDirection(edit?.direction ?? state.direction ?? 'receive'); setPerson(edit?.person ?? state.person ?? ''); setAmount(edit ? String(edit.amount_paise / 100) : '');
-    setNote(edit?.note ?? ''); setDue(edit?.due_date ?? '');
+    setNote(edit?.note ?? ''); setDue(edit?.due_date ?? ''); setPhone(''); setDialCode('+91'); setPhoneError(false); setPhoneEditing(false);
   }, [state, edit]);
   useEffect(() => {
     if (!open) return;
     let live = true;
-    setFriends([]);
-    try { void listContacts(getServiceDb(), scope).then((contacts) => { if (live) setFriends(contacts.map((contact) => contact.name)); }).catch(() => undefined); }
+    setFriends([]); setContacts([]);
+    try { void listContacts(getServiceDb(), scope).then((loaded) => { if (live) { setFriends(loaded.map((contact) => contact.name)); setContacts(loaded); } }).catch(() => undefined); }
     catch { /* Suggestions are optional while the local database is unavailable. */ }
     return () => { live = false; };
   }, [open, scope]);
+  const resolvedPhone = resolveExpectedPhone(contacts, person);
+  const personKey = payeeDisplayKey(person);
+  useEffect(() => {
+    setPhone(resolvedPhone.phone ?? ''); setDialCode(dialCodeForPhone(resolvedPhone.phone)); setPhoneError(false); setPhoneEditing(false);
+  // A new person must never inherit a draft number from the previous person.
+  }, [personKey, contacts]); // eslint-disable-line react-hooks/exhaustive-deps
   const suggestions = useMemo(() => {
     const names = new Map<string, string>();
     for (const name of [...friends, ...[...people].sort((a, b) => b.lastAt.localeCompare(a.lastAt)).map((payee) => payee.rawName)]) {
@@ -186,15 +198,26 @@ function ExpectedForm({ state, people, history, scope, colors: themeColors, onCl
   const reasons = useMemo(() => [...new Set([...history].sort((a, b) => b.created_at.localeCompare(a.created_at))
     .map((item) => item.note?.trim()).filter((value): value is string => !!value))].slice(0, 3), [history]);
   const save = async () => {
-    setError(''); setBusy(true);
+    setError('');
+    const normalized = normalizeContactPhone(phone, dialCode);
+    const phoneVisible = edit ? phoneVisibleOnEdit(person, resolvedPhone) : phoneVisibleOnNew(person, resolvedPhone);
+    if (phoneVisible && !normalized.ok) { setPhoneError(true); return; }
+    setBusy(true);
     try {
       const rupees = Number(amount);
       if (!Number.isFinite(rupees) || rupees <= 0) throw new Error('Enter an amount greater than zero.');
       const db = getServiceDb(); const amountPaise = Math.round(rupees * 100);
       if (edit) await updateExpected(db, scope, edit.id, { person, amountPaise, note, dueDate: due.trim() || null });
       else await createExpected(db, scope, { person, amountPaise, note, dueDate: due.trim() || null, direction });
+      const current = resolvedPhone.phone ?? '';
+      const changedPhone = edit ? phoneVisible && phone !== current : phoneVisible && normalized.ok && !!normalized.value;
+      let phoneFailed = false;
+      if (changedPhone) {
+        try { await saveExpectedPhone(db, scope, person, phone, dialCode); }
+        catch { phoneFailed = true; showToast("Couldn't save the phone number", 'warning'); }
+      }
       onSaved();
-      showToast('Saved');
+      if (!phoneFailed) showToast('Saved');
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); }
   };
   const title = edit ? 'Edit expected payment' : 'New expected payment';
@@ -242,7 +265,7 @@ function ExpectedForm({ state, people, history, scope, colors: themeColors, onCl
         options={[[ 'receive', 'They will pay me'], ['pay', 'I will pay them']] as const} />}
       <View style={{ gap: 7 }}>
         <FormField compact label={receiving ? 'From' : 'To'} colors={colors} value={person} highlighted={!!key && !searching}
-          onChangeText={(name) => { setPerson(name); setSearching(true); }}
+          onChangeText={(name) => { setPerson(name); setSearching(true); setPhone(''); setPhoneError(false); }}
           icon={<Search size={17} color={colors.muted} />} placeholder="Search or type a name" maxLength={80}
           trailing={person ? <Pressable accessibilityRole="button" accessibilityLabel="Clear person" onPress={() => choosePerson('')}
             style={{ width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', marginRight: -10 }}>
@@ -254,6 +277,14 @@ function ExpectedForm({ state, people, history, scope, colors: themeColors, onCl
             onPress={() => choosePerson(name)} colors={colors} />)}
         </ScrollView>}
       </View>
+      {(edit ? phoneVisibleOnEdit(person, resolvedPhone) : phoneVisibleOnNew(person, resolvedPhone)) && <View style={{ gap: 5 }}>
+        <PhoneField colors={colors} value={phone} onChangeText={(value) => { setPhone(value); setPhoneError(false); setPhoneEditing(true); }}
+          dialCode={dialCode} onDialCode={setDialCode} error={phoneError} saved={!!edit && !!resolvedPhone.phone && !phoneEditing && phone === resolvedPhone.phone}
+          onEdit={() => setPhoneEditing(true)} />
+        {!phoneError && (edit ? !resolvedPhone.phone : true) && <Text style={{ color: colors.muted, fontSize: 12, marginLeft: 3 }}>
+          {edit ? `No phone saved for ${person.trim().split(/\s+/)[0]}.` : `Saved to ${person.trim().split(/\s+/)[0]}'s contact on this phone.`}
+        </Text>}
+      </View>}
       <FormField compact label="Amount" amount colors={colors} tone={directionColor}
         value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="0"
         trailing={<View style={{ flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: radius.pill,
@@ -292,10 +323,10 @@ function ExpectedForm({ state, people, history, scope, colors: themeColors, onCl
   </Sheet>;
 }
 
-function ExpectedDetail({ item, scope, colors, onClose, onChanged, onEdit }: { item: ExpectedPayment | null; scope: string | null; colors: Colors; onClose: () => void; onChanged: () => Promise<void>; onEdit: (e: ExpectedPayment) => void }) {
+function ExpectedDetail({ item, scope, colors, onClose, onChanged, onPhoneSaved, onEdit }: { item: ExpectedPayment | null; scope: string | null; colors: Colors; onClose: () => void; onChanged: () => Promise<void>; onPhoneSaved: () => void; onEdit: (e: ExpectedPayment) => void }) {
   const [amount, setAmount] = useState(''); const [asTx, setAsTx] = useState(true); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
   useEffect(() => { if (item) { setAmount(String(outstandingPaise(item) / 100)); setError(''); setAsTx(true); } }, [item?.id, item?.paid_paise]); // eslint-disable-line react-hooks/exhaustive-deps
-  const reminder = useExpectedReminder(item, scope, colors);
+  const reminder = useExpectedReminder(item, scope, colors, false, onPhoneSaved);
   if (!item) return null;
   const recv = item.direction === 'receive'; const left = outstandingPaise(item);
   const run = async (fn: () => Promise<unknown>) => { setError(''); setBusy(true); try { await fn(); await onChanged(); } catch (e) { setError(e instanceof Error ? e.message : 'Something went wrong.'); } finally { setBusy(false); } };
