@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import { AtSign, ChevronDown, ChevronRight, ChevronUp, Copy, Info, Phone, Plus, X } from 'lucide-react-native';
+import { AtSign, ChevronDown, ChevronRight, ChevronUp, Copy, Info, Pencil, Phone, Plus, X } from 'lucide-react-native';
 import { palette } from '../../theme';
 import { PaymentAppLogo } from './PaymentAppLogo';
 import { formatPaise, type Colors } from './common';
@@ -58,7 +58,7 @@ export function PaymentAppChooser({ name, contactId, scope, amountPaise, colors,
     } catch { showToast(edit === 'upi' ? "Couldn't save the UPI ID" : "Couldn't save the number", 'warning'); }
     finally { setSaving(false); }
   };
-  const begin = (kind: 'upi' | 'phone') => { setDraft(''); setInvalid(false); setEdit(kind); };
+  const begin = (kind: 'upi' | 'phone') => { setDraft(kind === 'upi' && state.kind === 'upi' ? state.upiId : ''); setInvalid(false); setEdit(kind); };
   const row = (app: PaymentApp, available: boolean, last = false) => {
     const disabled = !available || amountPaise <= 0 || state.kind === 'none' || state.kind === 'ambiguous';
     const subtitle = !available ? 'Not installed' : state.kind === 'upi' ? `Opens with ${formatPaise(amountPaise)} ready` : 'Copies the number, then opens';
@@ -84,6 +84,9 @@ export function PaymentAppChooser({ name, contactId, scope, amountPaise, colors,
         style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}><Copy size={19} color={colors.muted} /></Pressable>
     </View> : <View style={[card, { padding: 14 }]}><Text style={{ color: colors.muted, fontSize: 14, fontWeight: '500' }}>
       {state.kind === 'ambiguous' ? `Payment details for ${first} are ambiguous` : `No payment details saved for ${first}`}</Text></View>}
+    {state.kind === 'upi' && !edit ? <View style={{ marginTop: 10, alignSelf: 'flex-start' }}>
+      <PillButton label="Edit UPI ID" colors={colors} icon={<Pencil size={15} color={palette.report} />} onPress={() => begin('upi')} />
+    </View> : null}
     {state.kind === 'phone' ? <View style={{ backgroundColor: palette.warningBg, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 12, marginTop: 10 }}>
       <View style={{ flexDirection: 'row', gap: 10 }}><Info size={19} color={palette.amber} /><Text style={{ flex: 1, color: palette.amber, fontSize: 13, lineHeight: 19 }}>
         With only a mobile number, apps can't open with the amount filled in. Velnora copies the number; paste it in the app, check the name, and pay {formatPaise(amountPaise)}.
