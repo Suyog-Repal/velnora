@@ -1,61 +1,117 @@
 import { useEffect, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
-import { palette, radius } from '../../theme';
-import { type as typo } from '../../typography';
+import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
+import { AtSign, ChevronDown, ChevronRight, ChevronUp, Copy, Info, Phone, Plus, X } from 'lucide-react-native';
+import { palette } from '../../theme';
 import { PaymentAppLogo } from './PaymentAppLogo';
 import { formatPaise, type Colors } from './common';
-import { PAYMENT_APPS, paymentPhone, type PaymentApp } from '../services/paymentAppModel';
-import { installedPaymentApps, openPaymentApp, paymentAppsAvailable } from '../services/paymentAppLauncher';
+import { SectionLabel, PillButton, cardSurface } from './display';
+import { FormField } from './formFields';
+import { PhoneField } from './PhoneField';
+import { showToast } from './Toast';
+import { useEntrance } from './motion';
+import { PAYMENT_APPS, type PaymentApp } from '../services/paymentAppModel';
+import { detectPaymentApps, openMobilePaymentApp, openPaymentApp } from '../services/paymentAppLauncher';
+import { copyFallback, resolvePayState, savePayPhone, savePayUpi, splitPaymentApps, validUpi } from '../services/paySheetModel';
+import { normalizeContactPhone, formatContactPhone } from '../services/expectedPhone';
+import { listContacts, type Contact } from '../services/splitService';
+import { getServiceDb } from '../services/transactionService';
 
-/** App handoff for personal payments. The user confirms the result in their chosen payment app. */
-export function PaymentAppChooser({ name, phone, upiId, amountPaise, note, colors }: {
-  name: string; phone?: string | null; upiId?: string | null; amountPaise: number; note?: string; colors: Colors;
+export function PaymentAppChooser({ name, contactId, scope, amountPaise, colors, onSaved }: {
+  name: string; contactId?: string; scope: string | null; amountPaise: number; colors: Colors; onSaved?: () => void;
 }) {
-  const mobile = paymentPhone(phone);
-  const upi = upiId?.trim() || null;
-  const [method, setMethod] = useState<'phone' | 'upi'>(upi ? 'upi' : 'phone');
+  const [contacts, setContacts] = useState<Contact[]>([]);
   const [installed, setInstalled] = useState<PaymentApp[]>([]);
-  const [error, setError] = useState('');
-  useEffect(() => { setMethod(upi ? 'upi' : 'phone'); setError(''); }, [upi, mobile, name]);
-  useEffect(() => { setInstalled(installedPaymentApps()); }, [name]);
-  if (!mobile && !upi) return <Text style={{ ...typo.caption, color: colors.muted, marginTop: 10 }}>
-    Add {name}'s Indian mobile number or UPI ID on their friend page to pay them from here.
-  </Text>;
-
-  const recipient = method === 'phone' && mobile ? mobile : upi ?? mobile!;
-  const launch = (app: PaymentApp) => {
-    if (amountPaise <= 0) { setError('Enter an amount greater than zero.'); return; }
-    setError('');
-    try {
-      const result = openPaymentApp(app, { recipient, name, amountPaise, note });
-      if (result === 'unsupported') setError(`${app.label} does not accept this direct UPI request. Try another app or use a UPI ID.`);
-      else if (result !== 'opened') setError(`${app.label} could not open the payment. Check that it is installed.`);
-    } catch { setError(`${app.label} could not open the payment. Try again.`); }
+  const [expanded, setExpanded] = useState(false);
+  const [edit, setEdit] = useState<'upi' | 'phone' | null>(null);
+  const [draft, setDraft] = useState('');
+  const [invalid, setInvalid] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [dialCode, setDialCode] = useState('+91');
+  const [loaded, setLoaded] = useState(false);
+  const editEntrance = useEntrance(!!edit, 'lift');
+  useEffect(() => { let live = true; setLoaded(false); void listContacts(getServiceDb(), scope).then(v => { if (live) { setContacts(v); setLoaded(true); } }).catch(() => { if (live) setLoaded(true); }); return () => { live = false; }; }, [name, contactId, scope]);
+  useEffect(() => { let live = true; void detectPaymentApps(PAYMENT_APPS).then(v => { if (live) setInstalled(v); }).catch(() => { if (live) setInstalled([]); }); return () => { live = false; }; }, []);
+  const state = resolvePayState(contacts, name, contactId);
+  const apps = splitPaymentApps(installed.map(a => a.packageName));
+  const first = name.split(' ')[0];
+  const copy = async (value: string, message: string) => {
+    await Clipboard.setStringAsync(value);
+    if (Platform.OS !== 'android' || Number(Platform.Version) < 33) showToast(message);
   };
-
-  return <View style={{ marginTop: 14, gap: 9 }}>
-    <Text style={{ ...typo.bodyStrong, color: colors.text }}>Pay {name}</Text>
-    {mobile && upi ? <View style={{ flexDirection: 'row', gap: 8 }}>
-      {([['upi', 'UPI ID'], ['phone', 'Mobile number']] as const).map(([key, label]) => <Pressable key={key} onPress={() => setMethod(key)} accessibilityRole="radio" accessibilityState={{ checked: method === key }}
-        style={{ minHeight: 44, justifyContent: 'center', borderRadius: radius.pill, borderWidth: 1, borderColor: method === key ? palette.report : colors.border, backgroundColor: colors.card, paddingHorizontal: 14 }}>
-        <Text style={{ ...typo.chip, color: method === key ? palette.report : colors.text, fontWeight: method === key ? '600' : '400' }}>{label}</Text>
-      </Pressable>)}
+  const launch = async (app: PaymentApp) => {
+    if (amountPaise <= 0 || state.kind === 'none' || state.kind === 'ambiguous') return;
+    if (state.kind === 'phone') await Clipboard.setStringAsync(state.phone);
+    const result = state.kind === 'upi' ? await openPaymentApp(app, { recipient: state.upiId, name, amountPaise }) : await openMobilePaymentApp(app);
+    if (state.kind === 'phone') { showToast(result === 'opened' ? 'Number copied' : `Couldn't open ${app.label}. Number copied.`, 'warning'); }
+    else if (state.kind === 'upi' && copyFallback(state, result === 'opened') === 'upi') { await Clipboard.setStringAsync(state.upiId); showToast(`Couldn't open ${app.label}. UPI ID copied.`, 'warning'); }
+  };
+  const save = async () => {
+    if (saving) return;
+    if (edit === 'upi' && !validUpi(draft)) { setInvalid(true); return; }
+    if (edit === 'phone' && (!normalizeContactPhone(draft, dialCode).ok || !draft.trim())) { setInvalid(true); return; }
+    setSaving(true);
+    try {
+      if (edit === 'upi') await savePayUpi(getServiceDb(), scope, name, draft, contactId);
+      else await savePayPhone(getServiceDb(), scope, name, draft, contactId, dialCode);
+      setContacts(await listContacts(getServiceDb(), scope)); setEdit(null); setDraft(''); setInvalid(false); onSaved?.();
+    } catch { showToast(edit === 'upi' ? "Couldn't save the UPI ID" : "Couldn't save the number", 'warning'); }
+    finally { setSaving(false); }
+  };
+  const begin = (kind: 'upi' | 'phone') => { setDraft(''); setInvalid(false); setEdit(kind); };
+  const row = (app: PaymentApp, available: boolean, last = false) => {
+    const disabled = !available || amountPaise <= 0 || state.kind === 'none' || state.kind === 'ambiguous';
+    const subtitle = !available ? 'Not installed' : state.kind === 'upi' ? `Opens with ${formatPaise(amountPaise)} ready` : 'Copies the number, then opens';
+    return <Pressable key={app.packageName} disabled={disabled} onPress={() => void launch(app)} accessibilityRole="button" accessibilityState={{ disabled }}
+      accessibilityLabel={available ? `Pay with ${app.label}, ${subtitle.toLowerCase()}` : `${app.label}, not installed`}
+      style={{ minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 9, borderBottomWidth: last ? 0 : StyleSheet.hairlineWidth, borderColor: colors.border, opacity: disabled ? 0.5 : 1 }}>
+      <PaymentAppLogo appId={app.packageName} size={42} colors={colors} />
+      <View style={{ flex: 1, minWidth: 0 }}><Text style={{ color: colors.text, fontSize: 15, fontWeight: '500' }}>{app.label}</Text><Text style={{ color: colors.muted, fontSize: 12 }}>{subtitle}</Text></View>
+      {available ? <ChevronRight size={19} color={colors.muted} /> : null}
+    </Pressable>;
+  };
+  const card = [cardSurface(colors), { borderRadius: 18, overflow: 'hidden' as const }];
+  if (!loaded) return null;
+  return <>
+    <SectionLabel colors={colors}>Paying to</SectionLabel>
+    {state.kind === 'upi' || state.kind === 'phone' ? <View style={[card, { minHeight: 64, paddingHorizontal: 14, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', gap: 12 }]}>
+      <View style={{ width: 38, height: 38, borderRadius: 11, backgroundColor: colors.canvas2 ?? colors.canvas, alignItems: 'center', justifyContent: 'center' }}>
+        {state.kind === 'upi' ? <AtSign size={19} color={colors.muted} /> : <Phone size={19} color={colors.muted} />}
+      </View>
+      <View style={{ flex: 1, minWidth: 0 }}><Text numberOfLines={1} ellipsizeMode="middle" style={{ color: colors.text, fontSize: 14, fontWeight: '500' }}>{state.kind === 'upi' ? state.upiId : formatContactPhone(state.displayPhone)}</Text>
+        <Text style={{ color: colors.muted, fontSize: 12 }}>{state.kind === 'upi' ? 'UPI ID saved' : 'Mobile number saved'}</Text></View>
+      <Pressable accessibilityRole="button" accessibilityLabel={state.kind === 'upi' ? 'Copy UPI ID' : 'Copy number'} onPress={() => void copy(state.kind === 'upi' ? state.upiId : state.phone, state.kind === 'upi' ? 'UPI ID copied' : 'Number copied')}
+        style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}><Copy size={19} color={colors.muted} /></Pressable>
+    </View> : <View style={[card, { padding: 14 }]}><Text style={{ color: colors.muted, fontSize: 14, fontWeight: '500' }}>
+      {state.kind === 'ambiguous' ? `Payment details for ${first} are ambiguous` : `No payment details saved for ${first}`}</Text></View>}
+    {state.kind === 'phone' ? <View style={{ backgroundColor: palette.warningBg, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 12, marginTop: 10 }}>
+      <View style={{ flexDirection: 'row', gap: 10 }}><Info size={19} color={palette.amber} /><Text style={{ flex: 1, color: palette.amber, fontSize: 13, lineHeight: 19 }}>
+        With only a mobile number, apps can't open with the amount filled in. Velnora copies the number; paste it in the app, check the name, and pay {formatPaise(amountPaise)}.
+      </Text></View><View style={{ marginTop: 10, alignSelf: 'flex-start' }}><PillButton label="Add UPI ID for one-tap pay" colors={colors} icon={<Plus size={15} color={palette.report} />} onPress={() => begin('upi')} /></View>
+    </View> : state.kind === 'none' ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+      <PillButton label="Add UPI ID" colors={colors} onPress={() => begin('upi')} /><PillButton label="Add number" colors={colors} onPress={() => begin('phone')} />
     </View> : null}
-    <Text selectable style={{ ...typo.caption, color: colors.muted }}>{method === 'phone' ? `Mobile ${mobile}` : `UPI ID ${upi}`}</Text>
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'stretch' }}>
-      {PAYMENT_APPS.map((app) => { const available = installed.some((entry) => entry.packageName === app.packageName); return <Pressable key={app.packageName} disabled={!available} onPress={() => launch(app)} accessibilityRole="button" accessibilityState={{ disabled: !available }} accessibilityLabel={`${app.label}${available ? `, open to pay ${name}` : ', not installed'}`}
-        style={({ pressed }) => ({ width: '31.5%', minWidth: 0, alignItems: 'center', justifyContent: 'center', gap: 5, minHeight: 100, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, opacity: available ? pressed ? 0.7 : 1 : 0.48, padding: 7 })}>
-        <PaymentAppLogo appId={app.packageName} size={36} colors={colors} />
-        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={{ ...typo.captionStrong, color: colors.text, textAlign: 'center' }}>{app.label}</Text>
-        {!available ? <Text style={{ color: colors.muted, fontSize: 10 }}>Not installed</Text> : null}
-      </Pressable>; })}
+    {edit && state.kind !== 'ambiguous' ? <Animated.View style={[card, { padding: 14, marginTop: 10, gap: 8 }, editEntrance]}>
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}><Text style={{ color: colors.text, fontSize: 14, fontWeight: '500', flex: 1 }}>{edit === 'upi' ? `UPI ID for ${first}` : `Number for ${first}`}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Cancel" onPress={() => setEdit(null)} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}><X size={18} color={colors.muted} /></Pressable></View>
+      {edit === 'upi' ? <FormField colors={colors} label="UPI ID" icon={<AtSign size={17} color={colors.muted} />} value={draft} onChangeText={(value) => { setDraft(value); setInvalid(false); }} placeholder="name@bank" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoFocus />
+        : <PhoneField colors={colors} value={draft} onChangeText={(value) => { setDraft(value); setInvalid(false); }} dialCode={dialCode} onDialCode={setDialCode} autoFocus error={invalid} />}
+      {invalid && edit === 'upi' ? <Text style={{ color: palette.expenseText, fontSize: 12 }}>Enter a valid UPI ID</Text> : null}
+      <View style={{ flexDirection: 'row', gap: 8 }}><PillButton label={edit === 'upi' ? 'Save UPI ID' : 'Save number'} kind="filled" height={42} colors={colors} disabled={saving} onPress={() => void save()} />
+        <PillButton label="Cancel" kind="quiet" colors={colors} onPress={() => setEdit(null)} /></View>
+      <Text style={{ color: colors.muted, fontSize: 12 }}>Saved to {first}'s contact on this phone.</Text>
+    </Animated.View> : null}
+    <SectionLabel colors={colors}>Pay with</SectionLabel>
+    {!apps.available.length ? <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 8 }}>No UPI app found on this phone.</Text> : null}
+    <View style={card}>
+      {apps.available.map((app, index) => row(app, true, index === apps.available.length - 1 && apps.missing.length === 0))}
+      {apps.available.length > 0 && apps.missing.length > 0 ? <Pressable accessibilityRole="button" accessibilityLabel={expanded ? 'Hide not installed apps' : 'Show not installed apps'} onPress={() => setExpanded(v => !v)}
+        style={{ minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border, opacity: 0.7 }}>
+        <View style={{ width: 26 + 18 * (Math.min(apps.missing.length, 4) - 1), flexDirection: 'row' }}>{apps.missing.slice(0, 4).map((app, index) => <View key={app.packageName} style={{ marginLeft: index ? -8 : 0 }}><PaymentAppLogo appId={app.packageName} size={26} colors={colors} /></View>)}</View>
+        <Text style={{ color: colors.muted, flex: 1, fontSize: 13 }}>{apps.missing.length === 1 ? apps.missing[0].label : apps.missing.slice(0, -1).map(a => a.label).join(', ') + ' and ' + apps.missing[apps.missing.length - 1].label} · not installed{apps.missing.length > 4 ? ` · +${apps.missing.length - 4}` : ''}</Text>{expanded ? <ChevronUp size={19} color={colors.muted} /> : <ChevronDown size={19} color={colors.muted} />}
+      </Pressable> : null}
+      {(!apps.available.length || expanded) && apps.missing.map((app, index) => row(app, false, index === apps.missing.length - 1))}
     </View>
-    {!paymentAppsAvailable() ? <Text style={{ ...typo.caption, color: colors.muted }}>Payment app selection needs an updated Android build.</Text>
-      : installed.length === 0 ? <Text style={{ ...typo.caption, color: colors.muted }}>Install a supported UPI app to pay from here.</Text> : null}
-    <Text style={{ ...typo.caption, color: colors.muted }}>
-      Opens a payment for {formatPaise(amountPaise)} to {recipient}. Check the verified recipient name in the app before paying. Record it here only after the app confirms payment.
-    </Text>
-    {method === 'phone' ? <Text style={{ ...typo.caption, color: colors.muted }}>The mobile number must be registered as a UPI Number to receive this payment.</Text> : null}
-    {error ? <Text style={{ ...typo.caption, color: palette.expenseText }} accessibilityLiveRegion="polite">{error}</Text> : null}
-  </View>;
+    {state.kind === 'upi' ? <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 10 }}>The app shows the recipient's name before you confirm. Check it matches {first}.</Text> : null}
+  </>;
 }

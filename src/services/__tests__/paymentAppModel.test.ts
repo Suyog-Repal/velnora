@@ -7,5 +7,5 @@ assert.equal(paymentPhone('0919876543210'), null, 'a mistyped prefix must not si
 assert.equal(paymentPhone('+1 9876543210'), null, 'foreign contacts are not treated as Indian UPI numbers');
 assert.equal(paymentPhone('12345'), null);
 assert.equal(new Set(PAYMENT_APPS.map((app) => app.packageName)).size, 6);
-assert.deepEqual(PAYMENT_APPS.map((app) => app.label), ['Google Pay', 'PhonePe', 'Paytm', 'CRED', 'BHIM', 'Amazon Pay']);
+assert.deepEqual(PAYMENT_APPS.map((app) => app.label), ['Google Pay', 'PhonePe', 'Paytm', 'BHIM', 'CRED', 'Amazon Pay']);
 console.log('payment app recipients and picker choices passed');

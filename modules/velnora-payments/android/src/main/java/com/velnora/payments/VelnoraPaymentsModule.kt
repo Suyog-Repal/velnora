@@ -27,6 +27,14 @@ class VelnoraPaymentsModule : Module() {
       }
     }
 
+    Function("openApp") { packageName: String ->
+      val context = appContext.reactContext ?: return@Function "unavailable"
+      if (!supported.containsKey(packageName)) return@Function "unavailable"
+      val intent = context.packageManager.getLaunchIntentForPackage(packageName) ?: return@Function "unavailable"
+      try { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); "opened" }
+      catch (_: Exception) { "unavailable" }
+    }
+
     /** Handoff only: opening a UPI screen never proves that a payment completed. */
     Function("openPayment") { packageName: String, link: String ->
       val context = appContext.reactContext ?: return@Function "unavailable"

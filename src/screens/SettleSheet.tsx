@@ -1,8 +1,8 @@
 import { toTitleCase } from '../utils/format';
 import { PayeeAvatar } from '../components/PayeeAvatar';
-import { PillButton, SheetHero, SectionLabel } from '../ui/display';
+import { PillButton, SheetHero, SectionLabel, StatusChip, cardSurface } from '../ui/display';
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import { palette, radius, space } from '../../theme';
 import { Button, Initial, Input, Segmented, Sheet, currencySymbol, formatPaise, type Colors } from '../ui/common';
 import { hapticSuccess } from '../ui/haptics';
@@ -18,6 +18,7 @@ import { recordSettlement } from '../services/splitService';
 import { settleWithFriend } from '../services/splitSettle';
 import { getPaymentDetails, type PaymentDetails } from '../services/paymentDetails';
 import { buildReminderMessage, buildUpiLink, noPhoneNote } from '../services/upiLinks';
+import { amountChip } from '../services/paySheetModel';
 
 export interface SettleTarget {
   id: string; label: string; intent?: 'payment' | 'remind';
@@ -104,19 +105,25 @@ export function SettleSheet({ visible, onClose, scope, target, colors, onDone }:
 
   return <Sheet visible={visible} onClose={onClose} title={title} handlesOnly colors={colors} footerGap={space.xxl + space.sm} footer={<>
     {error ? <Text style={{ color: palette.expenseText, marginBottom: 8 }} accessibilityLiveRegion="polite">{error}</Text> : null}
+    {direction === 'i_pay' ? <Text style={{ color: colors.muted, fontSize: 12, textAlign: 'center', marginBottom: 8 }}>Record it here only after your app confirms the payment.</Text> : null}
     {remind && target.balancePaise > 0 ? <>
       <PopView popKey={pop}><PillButton colors={colors} kind="whatsapp" height={48} label="Send on WhatsApp" icon={<WhatsAppIcon size={18} color={palette.onNavy} />} onPress={() => void sendWhatsApp()} /></PopView>
       <Pressable onPress={() => void record()} disabled={busy} accessibilityRole="button" hitSlop={8} style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center', marginTop: 4 }}>
         <Text style={{ color: palette.report, fontWeight: '700' }}>{busy ? 'Saving…' : recordLabel}</Text>
       </Pressable>
-    </> : <PopView popKey={pop}><Button purple title={recordLabel} onPress={() => void record()} busy={busy} /></PopView>}
+    </> : <PopView popKey={pop}>{direction === 'i_pay' ? <PillButton kind="filled" height={50} label={recordLabel} colors={colors} disabled={busy} onPress={() => void record()} /> : <Button purple title={recordLabel} onPress={() => void record()} busy={busy} />}</PopView>}
   </>}>
     <SheetHero title={target.intent === 'remind' ? title : toTitleCase(target.label)} colors={colors} art={<PayeeAvatar name={toTitleCase(target.label)} size={56} dark={colors.canvas === palette.darkCanvas} />}
       caption={(settled ? 'You are settled up' : target.balancePaise > 0 ? 'Owes you ' + formatPaise(owed) : 'You owe ' + formatPaise(owed)) + (target.groupId ? ' in this group' : '')} />
     {settled ? <View style={{ marginBottom: 14 }}><Segmented purple colors={colors} value={direction} onChange={setDirection} options={[['they_pay', `${firstName.split(' ')[0]} paid me`], ['i_pay', 'I paid them']] as const} /></View> : null}
 
     <SectionLabel colors={colors}>Amount</SectionLabel>
-    <Input purple colors={colors} value={amount} onChangeText={(t) => { setAmount(t); setError(''); }} keyboardType="decimal-pad" placeholder={`${currencySymbol()} 0`} maxLength={14} accessibilityLabel="Amount" />
+    {direction === 'i_pay' ? <View style={[cardSurface(colors), { borderRadius: 18, paddingHorizontal: 16, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 64 }]}>
+      <Text style={{ color: colors.muted, fontSize: 22 }}>₹</Text>
+      <TextInput value={amount} onChangeText={(t) => { setAmount(t); setError(''); }} keyboardType="decimal-pad" placeholder="0" placeholderTextColor={colors.muted} accessibilityLabel="Amount" maxLength={14}
+        style={{ color: colors.text, fontSize: 32, fontWeight: '500', fontVariant: ['tabular-nums'], flex: 1, minWidth: 0, padding: 0 }} />
+      {amountChip(paise, outstanding) === 'full' ? <StatusChip label="Full amount" tone="success" colors={colors} /> : amountChip(paise, outstanding) === 'partial' ? <StatusChip label="Partial amount" colors={colors} /> : null}
+    </View> : <Input purple colors={colors} value={amount} onChangeText={(t) => { setAmount(t); setError(''); }} keyboardType="decimal-pad" placeholder={`${currencySymbol()} 0`} maxLength={14} accessibilityLabel="Amount" />}
     {paise !== null && paise > 0 && !over && outstanding > paise ? <Text style={{ color: colors.muted, marginTop: 6, fontSize: 12 }}>Partial payment: {formatPaise(outstanding - paise)} will still be owed.</Text> : null}
     {over && outstanding > 0 ? <Text style={{ color: palette.amber, marginTop: 6, fontSize: 12 }}>That is more than {formatPaise(outstanding)}. The balance will flip to the other direction.</Text> : null}
     {over && outstanding === 0 && !settled ? <Text style={{ color: palette.amber, marginTop: 6, fontSize: 12 }}>This goes the other way from what is owed, so it increases the balance.</Text> : null}
@@ -127,7 +134,7 @@ export function SettleSheet({ visible, onClose, scope, target, colors, onDone }:
       preview={<View style={{ borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, padding: 12 }}>
         {message ? <Text selectable style={{ color: colors.text, lineHeight: 20 }}>{message}</Text> : <Text style={{ color: colors.muted }}>Enter an amount to see the message.</Text>}
       </View>} />
-    : direction === 'i_pay' ? <PaymentAppChooser name={firstName} phone={target.phone} upiId={target.upiId} amountPaise={paise ?? 0} note={forWhat} colors={colors} /> : null}
-    <Text style={{ color: colors.muted, fontSize: 12, marginTop: 14 }}>Recording a payment only updates your balances in Velnora. It is not counted as income or expense, and nothing is sent to anyone unless you choose to.</Text>
+    : direction === 'i_pay' ? <PaymentAppChooser name={firstName} contactId={target.id} scope={scope} amountPaise={paise ?? 0} colors={colors} onSaved={onDone} /> : null}
+    {direction !== 'i_pay' ? <Text style={{ color: colors.muted, fontSize: 12, marginTop: 14 }}>Recording a payment only updates your balances in Velnora. It is not counted as income or expense, and nothing is sent to anyone unless you choose to.</Text> : null}
   </Sheet>;
 }

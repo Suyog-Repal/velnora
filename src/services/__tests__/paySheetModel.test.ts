@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import { NodeSqliteAdapter } from '../../db/__tests__/testAdapter.ts';
+import { runMigrations } from '../../db/migrations.ts';
+import type { IDatabase } from '../../db/types.ts';
+import { createContact, listContacts } from '../splitService.ts';
+import { amountChip, buildPayLink, copyFallback, copyablePhone, resolvePayState, savePayPhone, savePayUpi, splitPaymentApps, validUpi } from '../paySheetModel.ts';
+
+assert.equal(validUpi('ab@bank'), 'ab@bank');
+assert.equal(copyablePhone('+91 98765 43210'), '9876543210');
+assert.equal(copyablePhone('+12025550123'), '12025550123');
+for (const value of ['', 'a@bank', 'ab@b', 'ab@@bank', 'ab/b@bank']) assert.equal(validUpi(value), null);
+for (const [paise, expected] of [[1000, '10.00'], [1050, '10.50'], [Math.round((0.1 + 0.2) * 100), '0.30']] as const) {
+  const link = buildPayLink('ab@bank', 'Asha Rao', paise);
+  assert.equal(new URL(link!).searchParams.get('am'), expected);
+}
+const link = buildPayLink('ab@bank', 'A & B', 100, '  Settling   up  ');
+assert.equal(link, 'upi://pay?pa=ab%40bank&pn=A%20%26%20B&am=1.00&cu=INR&tn=Settling%20up');
+assert.deepEqual([...new URL(link!).searchParams.keys()], ['pa', 'pn', 'am', 'cu', 'tn']);
+assert.equal(new URL(buildPayLink('ab@bank', 'A', 100, 'x'.repeat(60))!).searchParams.get('tn')?.length, 50);
+for (const paise of [0, -1, Number.NaN]) assert.equal(buildPayLink('ab@bank', 'A', paise), null);
+assert.equal(buildPayLink('bad', 'A', 100), null);
+assert.equal(amountChip(1000, 1000), 'full'); assert.equal(amountChip(500, 1000), 'partial');
+assert.equal(amountChip(1500, 1000), null); assert.equal(amountChip(null, 1000), null);
+const split = splitPaymentApps(['com.phonepe.app', 'com.google.android.apps.nbu.paisa.user']);
+assert.deepEqual(split.available.map(a => a.label), ['Google Pay', 'PhonePe']);
+assert.deepEqual(split.missing.map(a => a.label), ['Paytm', 'BHIM', 'CRED', 'Amazon Pay']);
+assert.equal(splitPaymentApps([]).missing.length, 6);
+
+const db = new NodeSqliteAdapter() as unknown as IDatabase; await runMigrations(db);
+assert.equal(resolvePayState([], 'Asha').kind, 'none');
+await assert.rejects(savePayPhone(db, null, 'Asha', ''));
+assert.equal((await listContacts(db, null)).length, 0);
+await assert.rejects(savePayUpi(db, null, 'Asha', ''));
+await assert.rejects(savePayUpi(db, null, 'Asha', 'bad'));
+assert.equal((await listContacts(db, null)).length, 0);
+assert.equal((await savePayUpi(db, null, 'Asha', 'asha@bank')).kind, 'upi');
+let contacts = await listContacts(db, null);
+assert.equal(contacts.length, 1); assert.equal(contacts[0].upi_id, 'asha@bank');
+assert.equal(copyFallback(resolvePayState(contacts, 'Asha'), false), 'upi');
+assert.equal(copyFallback(resolvePayState(contacts, 'Asha'), true), null);
+await createContact(db, null, { name: 'Bala', phone: '+919876543210' });
+contacts = await listContacts(db, null); assert.equal(resolvePayState(contacts, 'Bala').kind, 'phone');
+assert.equal(copyFallback(resolvePayState(contacts, 'Bala'), false), 'phone');
+await savePayUpi(db, null, 'Bala', 'bala@bank');
+assert.equal(resolvePayState(await listContacts(db, null), 'Bala').kind, 'upi');
+await createContact(db, null, { name: 'Cora' });
+assert.equal(resolvePayState(await listContacts(db, null), 'Cora').kind, 'none');
+await createContact(db, null, { name: 'Cora', phone: '+919888888888' });
+assert.equal(resolvePayState(await listContacts(db, null), 'Cora').kind, 'ambiguous');
+await assert.rejects(savePayUpi(db, null, 'Cora', 'cora@bank'));
+assert.equal((await savePayPhone(db, null, 'Dana', '9876543210')).kind, 'phone');
+await createContact(db, null, { name: 'Dana', phone: '+919876543210' });
+assert.equal(resolvePayState(await listContacts(db, null), 'Dana').kind, 'phone');
+assert.equal((await savePayUpi(db, null, 'Dana', 'dana@bank')).kind, 'upi');
+assert.equal((await listContacts(db, null)).filter(c => c.name_key === 'dana').every(c => c.upi_id === 'dana@bank'), true);
+console.log('pay sheet model tests passed');

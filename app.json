@@ -8,7 +8,8 @@
     "userInterfaceStyle": "automatic",
     "backgroundColor": "#F6F7F9",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": { "LSApplicationQueriesSchemes": ["tez", "phonepe", "paytmmp"] }
     },
     "android": {
       "adaptiveIcon": {
