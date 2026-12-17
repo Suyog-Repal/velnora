@@ -11,8 +11,8 @@ import { PhoneField } from './PhoneField';
 import { showToast } from './Toast';
 import { useEntrance } from './motion';
 import { PAYMENT_APPS, type PaymentApp } from '../services/paymentAppModel';
-import { detectPaymentApps, openMobilePaymentApp, openPaymentApp } from '../services/paymentAppLauncher';
-import { copyFallback, resolvePayState, savePayPhone, savePayUpi, splitPaymentApps, validUpi } from '../services/paySheetModel';
+import { detectPaymentApps, openMobilePaymentApp } from '../services/paymentAppLauncher';
+import { resolvePayState, savePayPhone, savePayUpi, splitPaymentApps, validUpi } from '../services/paySheetModel';
 import { normalizeContactPhone, formatContactPhone } from '../services/expectedPhone';
 import { listContacts, type Contact } from '../services/splitService';
 import { getServiceDb } from '../services/transactionService';
@@ -40,11 +40,13 @@ export function PaymentAppChooser({ name, contactId, scope, amountPaise, colors,
     if (Platform.OS !== 'android' || Number(Platform.Version) < 33) showToast(message);
   };
   const launch = async (app: PaymentApp) => {
-    if (amountPaise <= 0 || state.kind === 'none' || state.kind === 'ambiguous') return;
-    if (state.kind === 'phone') await Clipboard.setStringAsync(state.phone);
-    const result = state.kind === 'upi' ? await openPaymentApp(app, { recipient: state.upiId, name, amountPaise }) : await openMobilePaymentApp(app);
-    if (state.kind === 'phone') { showToast(result === 'opened' ? 'Number copied' : `Couldn't open ${app.label}. Number copied.`, 'warning'); }
-    else if (state.kind === 'upi' && copyFallback(state, result === 'opened') === 'upi') { await Clipboard.setStringAsync(state.upiId); showToast(`Couldn't open ${app.label}. UPI ID copied.`, 'warning'); }
+    if (amountPaise <= 0 || (state.kind !== 'upi' && state.kind !== 'phone')) return;
+    const isUpi = state.kind === 'upi';
+    try { await Clipboard.setStringAsync(isUpi ? state.upiId : state.phone); }
+    catch { showToast(isUpi ? "Couldn't copy the UPI ID" : "Couldn't copy the number", 'warning'); return; }
+    const result = await openMobilePaymentApp(app);
+    if (result !== 'opened') showToast(`Couldn't open ${app.label}. ${isUpi ? 'UPI ID' : 'Number'} copied.`, 'warning');
+    else if (!isUpi || Platform.OS !== 'android' || Number(Platform.Version) < 33) showToast(isUpi ? 'UPI ID copied' : 'Number copied');
   };
   const save = async () => {
     if (saving) return;
@@ -61,7 +63,7 @@ export function PaymentAppChooser({ name, contactId, scope, amountPaise, colors,
   const begin = (kind: 'upi' | 'phone') => { setDraft(kind === 'upi' && state.kind === 'upi' ? state.upiId : ''); setInvalid(false); setEdit(kind); };
   const row = (app: PaymentApp, available: boolean, last = false) => {
     const disabled = !available || amountPaise <= 0 || state.kind === 'none' || state.kind === 'ambiguous';
-    const subtitle = !available ? 'Not installed' : state.kind === 'upi' ? `Opens with ${formatPaise(amountPaise)} ready` : 'Copies the number, then opens';
+    const subtitle = !available ? 'Not installed' : state.kind === 'upi' ? 'Copies the UPI ID, then opens' : 'Copies the number, then opens';
     return <Pressable key={app.packageName} disabled={disabled} onPress={() => void launch(app)} accessibilityRole="button" accessibilityState={{ disabled }}
       accessibilityLabel={available ? `Pay with ${app.label}, ${subtitle.toLowerCase()}` : `${app.label}, not installed`}
       style={{ minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 9, borderBottomWidth: last ? 0 : StyleSheet.hairlineWidth, borderColor: colors.border, opacity: disabled ? 0.5 : 1 }}>
@@ -87,10 +89,15 @@ export function PaymentAppChooser({ name, contactId, scope, amountPaise, colors,
     {state.kind === 'upi' && !edit ? <View style={{ marginTop: 10, alignSelf: 'flex-start' }}>
       <PillButton label="Edit UPI ID" colors={colors} icon={<Pencil size={15} color={palette.report} />} onPress={() => begin('upi')} />
     </View> : null}
+    {state.kind === 'upi' ? <View style={{ backgroundColor: palette.warningBg, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 12, marginTop: 10, flexDirection: 'row', gap: 10 }}>
+      <Info size={19} color={palette.amber} /><Text style={{ flex: 1, color: palette.amber, fontSize: 13, lineHeight: 19 }}>
+        UPI apps may decline a pre-filled payment to a person. Velnora copies the UPI ID and opens the app. Paste it, check the name, and enter {formatPaise(amountPaise)}.
+      </Text>
+    </View> : null}
     {state.kind === 'phone' ? <View style={{ backgroundColor: palette.warningBg, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 12, marginTop: 10 }}>
       <View style={{ flexDirection: 'row', gap: 10 }}><Info size={19} color={palette.amber} /><Text style={{ flex: 1, color: palette.amber, fontSize: 13, lineHeight: 19 }}>
         With only a mobile number, apps can't open with the amount filled in. Velnora copies the number; paste it in the app, check the name, and pay {formatPaise(amountPaise)}.
-      </Text></View><View style={{ marginTop: 10, alignSelf: 'flex-start' }}><PillButton label="Add UPI ID for one-tap pay" colors={colors} icon={<Plus size={15} color={palette.report} />} onPress={() => begin('upi')} /></View>
+      </Text></View><View style={{ marginTop: 10, alignSelf: 'flex-start' }}><PillButton label="Add UPI ID" colors={colors} icon={<Plus size={15} color={palette.report} />} onPress={() => begin('upi')} /></View>
     </View> : state.kind === 'none' ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
       <PillButton label="Add UPI ID" colors={colors} onPress={() => begin('upi')} /><PillButton label="Add number" colors={colors} onPress={() => begin('phone')} />
     </View> : null}
