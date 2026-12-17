@@ -10,24 +10,29 @@ export const themeStorageKey = 'velnora.theme.v1';
 const retiredAccentKey = 'velnora.accent.v1';
 
 /**
- * [mode, setMode, ready]. `ready` turns true once the stored preference has been read, so the app can wait for it
+ * [mode, setMode, ready, hasStoredMode]. `ready` turns true once the stored preference has been read, so the app can wait for it
  * instead of drawing the first frame in the default theme and then switching (no wrong-theme flash at startup).
  */
-export function useThemeMode(): [ThemeMode, (mode: ThemeMode) => void, boolean] {
+export function useThemeMode(): [ThemeMode, (mode: ThemeMode) => void, boolean, boolean] {
   const [mode, setMode] = useState<ThemeMode>(DEFAULT_THEME_MODE);
   const [ready, setReady] = useState(false);
+  const [hasStoredMode, setHasStoredMode] = useState(false);
   useEffect(() => {
     void AsyncStorage.removeItem(retiredAccentKey).catch(() => undefined);
     void AsyncStorage.getItem(themeStorageKey).then((value) => {
       const stored = parseThemeMode(value);
-      if (stored) setMode(stored);
+      if (stored) {
+        setMode(stored);
+        setHasStoredMode(true);
+      }
     }).catch(() => undefined).finally(() => setReady(true));
   }, []);
   const update = (next: ThemeMode) => {
     setMode(next);
+    setHasStoredMode(true);
     void AsyncStorage.setItem(themeStorageKey, next).catch(() => undefined);
   };
-  return [mode, update, ready];
+  return [mode, update, ready, hasStoredMode];
 }
 
 

@@ -301,9 +301,10 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
     enter.setValue(0);
     Animated.timing(enter, { toValue: 1, duration: TAB_ENTER.ms, easing: MOTION.easeOut, useNativeDriver: true }).start();
   };
-  const [mode, setMode, themeReady] = useThemeMode();
+  const [mode, setMode, themeReady, hasStoredMode] = useThemeMode();
   const [currency, setCurrency] = useCurrency(setActiveCurrency);
   const scheme = useResolvedScheme(mode);
+  const welcomeDark = useResolvedScheme(hasStoredMode ? mode : 'system') === 'dark';
   // The accent colour is baked into StyleSheet objects: rebuild them whenever the accent changes (before children render).
   if (stylesScheme !== scheme) { applyScheme(scheme === 'dark'); styles = buildStyles(); stylesScheme = scheme; }
 
@@ -941,7 +942,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
 
   if (!themeReady) return null; // a few ms: avoids drawing the default theme before the saved one is known
   if (!authReady || !dbReady) return <AuthLoading colors={colors} />;
-  if (!session && !inGuest) return <AuthScreens onGuest={continueAsGuest} screen={authScreen}
+  if (!session && !inGuest) return <AuthScreens onGuest={continueAsGuest} screen={authScreen} welcomeDark={welcomeDark}
     setScreen={screen => { setGoogleError(''); setAuthScreen(screen); }}
     fullName={fullName} setFullName={setFullName} email={email} setEmail={setEmail} password={password} setPassword={setPassword}
     confirmPassword={confirmPassword} setConfirmPassword={setConfirmPassword} showPassword={showPassword} setShowPassword={setShowPassword}
@@ -1140,6 +1141,7 @@ const TAB_ENTER = { ms: MOTION.base, offsetDp: 10 } as const;
 function AuthLoading({ colors }: { colors: Colors }) { return <View style={{ flex: 1, backgroundColor: colors.canvas }} />; } // plain canvas under the splash: no second logo screen
 type AuthProps = {
   onGuest: (name: string) => Promise<void>;
+  welcomeDark: boolean;
   screen: 'welcome' | 'signup' | 'signin' | 'forgot' | 'guestName';
   setScreen: (screen: AuthProps['screen']) => void;
   fullName: string; setFullName: (value: string) => void;
@@ -1167,7 +1169,7 @@ function AuthScreens(props: AuthProps) {
   const link = pending?.kind === 'link';
   const dark = colors.canvas === palette.darkCanvas;
   if (props.screen === 'welcome') {
-    return <WelcomeScreen dark={dark} onGetStarted={() => props.setScreen('signup')}
+    return <WelcomeScreen dark={props.welcomeDark} onGetStarted={() => props.setScreen('signup')}
       onSignIn={() => props.setScreen('signin')} onGuest={() => props.setScreen('guestName')} />;
   }
   if (props.screen === 'guestName') {

@@ -1,8 +1,8 @@
-import { activeCurrency, formatMinor } from './currency.ts';
+import { activeCurrency, formatMinor, type CurrencyInfo } from './currency.ts';
 
-export function amountDisplay(paise: number, sign: 'signed' | 'plain' = 'signed') {
+export function amountDisplay(paise: number, sign: 'signed' | 'plain' = 'signed', currency?: CurrencyInfo) {
   return {
-    text: (paise < 0 ? '−' : paise > 0 && sign === 'signed' ? '+' : '') + formatMinor(Math.abs(paise)),
+    text: (paise < 0 ? '−' : paise > 0 && sign === 'signed' ? '+' : '') + formatMinor(Math.abs(paise), currency),
     tone: paise > 0 && sign === 'signed' ? 'success' : 'neutral',
   };
 }

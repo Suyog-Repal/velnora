@@ -6,14 +6,14 @@ import { useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { WELCOME_TOKENS } from './WelcomeScreen';
+import { GUEST_NAME_TOKENS } from './guestNameTokens';
 import { NAME_MAX_LENGTH, normalizeDisplayName } from '../services/profileService';
 
 type Props = { dark: boolean; onContinue: (name: string) => Promise<void> | void; onBack: () => void };
 
 export function WelcomeName({ dark, onContinue, onBack }: Props) {
-  const c = dark ? WELCOME_TOKENS.dark : WELCOME_TOKENS.light;
-  const t = WELCOME_TOKENS;
+  const c = dark ? GUEST_NAME_TOKENS.dark : GUEST_NAME_TOKENS.light;
+  const t = GUEST_NAME_TOKENS;
   const [value, setValue] = useState('');
   const [focused, setFocused] = useState(true);
   const [busy, setBusy] = useState(false);

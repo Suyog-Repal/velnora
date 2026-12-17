@@ -21,12 +21,12 @@ export const activeCurrency = (): CurrencyInfo => active;
 export const currencySymbol = (): string => active.symbol.trim();
 
 /** Formats integer minor units (paise/cents). Negative values keep their sign. */
-export function formatMinor(minor: number): string {
+export function formatMinor(minor: number, currency: CurrencyInfo = active): string {
   const sign = minor < 0 ? '-' : '';
   const abs = Math.abs(minor);
   const whole = Math.floor(abs / 100);
   const frac = abs % 100;
-  return `${sign}${active.symbol}${whole.toLocaleString(active.locale)}${frac ? `.${String(frac).padStart(2, '0')}` : ''}`;
+  return `${sign}${currency.symbol}${whole.toLocaleString(currency.locale)}${frac ? `.${String(frac).padStart(2, '0')}` : ''}`;
 }
 
 /** Formats a decimal amount (e.g. 12.5) the same way. */

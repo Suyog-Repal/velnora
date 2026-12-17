@@ -51,6 +51,10 @@ export const palette = {
   purpleFormBorder: '#E1DDED',
   splashBase: '#2D174E',
   purpleHeroStart: '#42247F',
+  purpleGradientBright: '#7B5CF6',
+  welcomeBorder: '#E6E3F0',
+  foodOrange: '#F97316',
+  black: '#000000',
   amber: '#A86B12',
   // Text/icons drawn on the navy hero surfaces (balance card, profile header, splash).
   onNavy: '#FFFFFF',
@@ -109,6 +113,7 @@ export function shade(color: string, factor: number): string {
 
 let currentDark = false;
 export const BRAND_EMERALD = { dark: '#5FD3A6', light: '#12805C', darkSoft: '#12302A', lightSoft: '#E3F6EE' } as const;
+export const PURPLE_ACCENT_TEXT = { light: '#4A32C4', dark: '#C9BDFF' } as const;
 export function applyScheme(dark: boolean): void {
   currentDark = dark;
   palette.emerald = purpleFill;
@@ -126,7 +131,7 @@ export function applyScheme(dark: boolean): void {
   palette.heroEnd = dark ? '#1E1239' : '#5032B0';
   palette.info = dark ? '#63B7F5' : '#2F6FB5';
   palette.investmentText = dark ? '#A9B7FF' : '#3B4FC4';
-  palette.report = dark ? '#C9BDFF' : '#4A32C4';
+  palette.report = dark ? PURPLE_ACCENT_TEXT.dark : PURPLE_ACCENT_TEXT.light;
   palette.amber = dark ? '#F0C36B' : '#8A5300';
   // Text colours must read on every surface of the scheme, so they are checked against the least contrasting one
   // (light: the secondary background; dark: the elevated surface), which covers cards, page and inputs too.
