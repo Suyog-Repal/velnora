@@ -4,11 +4,13 @@ import { PillButton, SectionLabel } from './src/ui/display';
 import { loadClassifications, type Classification } from './src/ui/transactionPresentation';
 import { toTitleCase } from './src/utils/format';
 import { StatusBar } from 'expo-status-bar';
-import { AccessibilityInfo, Alert, Animated, AppState, Image, Keyboard, KeyboardAvoidingView, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Alert, Animated, AppState, Image, Keyboard, KeyboardAvoidingView, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { clearSession, flushPendingSession, loadSession, loadSessionDetailed, login, logout, refreshSessionShared as refreshSession, register, requestPasswordReset, saveSession, type Session } from './auth';
+import { createGoogleAuthApi, googleAuthFailure, type GoogleAuthStep } from './src/services/googleAuthApi';
+import { chooseGoogleAccount, clearGoogleSignIn, googleSignInEnabled } from './src/services/googleSignIn';
 import { restoreSession } from './src/services/sessionRestore';
 import { refreshFailureKind } from './src/services/sessionRefresh';
 import { NOTICE_SESSION_ENDED, launchNotice, launchNoticeText, setSignedInMarker, wasSignedIn } from './src/services/sessionNotices';
@@ -40,7 +42,8 @@ import { FloatingNav, floatingControls, floatingFabOffset } from './src/componen
 import { findOpenForPerson, outstandingPaise, recordPayment } from './src/services/expectedPaymentService';
 import { PrivacyPage, SettingsPage } from './src/screens/SettingsPages';
 import { CURRENCIES } from './src/ui/currency';
-import { ArrowDownLeft, ArrowUpRight, Bell, CalendarDays, ChevronRight, CirclePlus, Eye, EyeOff, KeyRound, LockKeyhole, LogOut, PiggyBank, Plus, Search, Settings, Sliders, Target, UserRound, WalletCards, X } from './icons';
+import { ArrowDownLeft, ArrowUpRight, Bell, CalendarDays, ChevronRight, CirclePlus, Eye, EyeOff, LockKeyhole, LogOut, PiggyBank, Plus, Search, Settings, Sliders, Target, UserRound, WalletCards, X } from './icons';
+import { Mail } from 'lucide-react-native';
 import {
   initTransactionService,
   getTransactions,
@@ -132,11 +135,23 @@ export default function App() {
   return <SafeAreaProvider><View style={{ flex: 1 }}><AppInner onReady={() => setAppReady(true)} settled={splashDone} /><Splash ready={appReady} onFinish={() => setSplashDone(true)} /><PermissionSetup enabled={splashDone} /></View></SafeAreaProvider>;
 }
 
+const googleAuth = createGoogleAuthApi({ baseUrl: API_URL });
+type GooglePending =
+  | { kind: 'registration'; email: string; idToken: string }
+  | { kind: 'link'; email: string; proof: string; expiresAt: number };
+
 function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean }) {
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authScreen, setAuthScreen] = useState<'welcome' | 'signup' | 'signin' | 'forgot' | 'guestName'>('welcome');
   const [authBusy, setAuthBusy] = useState(false);
+  const authInFlight = useRef(false);
+  const googleRetryAt = useRef(0);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [googleError, setGoogleError] = useState('');
+  const [googlePending, setGooglePending] = useState<GooglePending | null>(null);
+  const [googleName, setGoogleName] = useState('');
+  const [googleTerms, setGoogleTerms] = useState(false);
   const [authError, setAuthError] = useState('');
   const [authNotice, setAuthNotice] = useState('');
   const [fullName, setFullName] = useState('');
@@ -634,22 +649,130 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
     return () => { active = false; if (settleTimer) clearTimeout(settleTimer); staged?.remove(); appState.remove(); };
   }, [session, inGuest, dbReady, settled]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const finishAuthentication = async (next: Session) => {
+    await saveSession(next);
+    // Guest data is never attached silently: ask first, and only if there is something to import.
+    const guest = await getGuestDataSummary().catch(() => ({ transactionCount: 0, budgetCount: 0, categoryCount: 0, expectedCount: 0 }));
+    const guestSplits = await countGuestSplitData(getServiceDb()).catch(() => 0);
+    const guestPayments = await getServiceDb().getFirstAsync('SELECT 1 FROM payment_schedules WHERE user_id IS NULL LIMIT 1').catch(() => null);
+    const guestInvest = await countGuestInvestmentData(getServiceDb()).catch(() => 0);
+    setSession(next);
+    setSessionStale(false);
+    setShowAuth(false);
+    setPassword('');
+    setConfirmPassword('');
+    setGuestMode(false);
+    void setGuestModeChosen(false).catch(() => undefined);
+    if (guest.transactionCount + guest.budgetCount + guest.categoryCount + guest.expectedCount + guestSplits + guestInvest > 0 || guestPayments) {
+      setImportPrompt({ count: guest.transactionCount });
+    }
+  };
+
+  const runAuthRequest = async (work: () => Promise<void>, googleStep?: GoogleAuthStep) => {
+    if (authInFlight.current) return;
+    if (googleStep && Date.now() < googleRetryAt.current) {
+      setGoogleError(`Too many attempts. Try again in ${Math.ceil((googleRetryAt.current - Date.now()) / 1000)} seconds.`);
+      return;
+    }
+    authInFlight.current = true;
+    setAuthBusy(true);
+    setAuthError('');
+    setGoogleError('');
+    if (googleStep) setGoogleBusy(true);
+    try {
+      await work();
+    } catch (caught) {
+      if (googleStep) {
+        const failure = googleAuthFailure(caught, googleStep);
+        if (failure.retryAfter) googleRetryAt.current = Date.now() + failure.retryAfter * 1000;
+        if (failure.restart) clearGooglePrompt();
+        setGoogleError(failure.message);
+      } else {
+        setAuthError(caught instanceof Error ? caught.message : 'Authentication failed. Try again.');
+      }
+    } finally {
+      authInFlight.current = false;
+      setGoogleBusy(false);
+      setAuthBusy(false);
+    }
+  };
+
+  const clearGooglePrompt = () => {
+    setGooglePending(null);
+    setGoogleName('');
+    setGoogleTerms(false);
+    setPassword('');
+    setShowPassword(false);
+  };
+
+  const startGoogle = () => runAuthRequest(async () => {
+    const selection = await chooseGoogleAccount();
+    if (selection.status === 'cancelled') return;
+    if (selection.status === 'error') {
+      setGoogleError(selection.message);
+      return;
+    }
+    const result = await googleAuth.start(selection.idToken);
+    clearGooglePrompt();
+    setAuthNotice('');
+    if (result.status === 'signed_in') {
+      await finishAuthentication(result.session);
+    } else if (result.status === 'registration_required') {
+      setGoogleName(result.suggested_name);
+      setGooglePending({ kind: 'registration', email: result.email, idToken: selection.idToken });
+    } else {
+      setEmail(result.email);
+      setAuthScreen('signin');
+      setGooglePending({
+        kind: 'link', email: result.email, proof: result.linking_proof,
+        expiresAt: Date.now() + result.expires_in * 1000,
+      });
+    }
+  }, 'start');
+
+  const submitGoogle = () => {
+    if (authInFlight.current || !googlePending) return;
+    if (googlePending.kind === 'registration') {
+      const name = googleName.trim();
+      if (!name || !googleTerms) {
+        setGoogleError('Confirm your name and accept the terms to create your account.');
+        return;
+      }
+      return runAuthRequest(async () => {
+        const next = await googleAuth.register(googlePending.idToken, name);
+        clearGooglePrompt();
+        await finishAuthentication(next);
+      }, 'registration');
+    }
+    if (Date.now() >= googlePending.expiresAt) {
+      clearGooglePrompt();
+      setGoogleError('The link request expired. Choose Continue with Google again.');
+      return;
+    }
+    if (!password) {
+      setGoogleError('Enter your Velnora password.');
+      return;
+    }
+    return runAuthRequest(async () => {
+      const next = await googleAuth.link(googlePending.proof, password);
+      clearGooglePrompt();
+      await finishAuthentication(next);
+    }, 'link');
+  };
+
   const submitAuth = async (screen: 'signup' | 'signin') => {
     const normalizedEmail = email.trim().toLowerCase();
     const error = !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) ? 'Enter a valid email address.' : screen === 'signup' && (!fullName.trim() || password.length < 8 || !/[A-Z]/.test(password) || !/\d/.test(password) || password !== confirmPassword || !termsAccepted) ? 'Complete the sign-up fields, password requirements, and terms.' : screen === 'signin' && !password ? 'Enter your password.' : '';
     if (error) { setAuthError(error); return; }
-    setAuthBusy(true); setAuthError('');
-    try { const next = screen === 'signup' ? await register(fullName.trim(), normalizedEmail, password) : await login(normalizedEmail, password); await saveSession(next);
-      // Guest data is never attached silently: ask first, and only if there is something to import.
-      const guest = await getGuestDataSummary().catch(() => ({ transactionCount: 0, budgetCount: 0, categoryCount: 0, expectedCount: 0 }));
-      const guestSplits = await countGuestSplitData(getServiceDb()).catch(() => 0); // friends and split expenses move with the guest data
-      const guestPayments = await getServiceDb().getFirstAsync('SELECT 1 FROM payment_schedules WHERE user_id IS NULL LIMIT 1').catch(() => null);
-      const guestInvest = await countGuestInvestmentData(getServiceDb()).catch(() => 0); // so do investment plans (local only)
-      setSession(next); setSessionStale(false); setShowAuth(false); setPassword(''); setConfirmPassword('');
-      setGuestMode(false); void setGuestModeChosen(false).catch(() => undefined); // an account session replaces the guest choice
-      if (guest.transactionCount + guest.budgetCount + guest.categoryCount + guest.expectedCount + guestSplits + guestInvest > 0 || guestPayments) setImportPrompt({ count: guest.transactionCount }); } catch (caught) { setAuthError(caught instanceof Error ? caught.message : 'Authentication failed. Try again.'); } finally { setAuthBusy(false); }
+    await runAuthRequest(async () => {
+      const next = screen === 'signup' ? await register(fullName.trim(), normalizedEmail, password) : await login(normalizedEmail, password);
+      await finishAuthentication(next);
+    });
   };
-  const submitForgot = async () => { setAuthBusy(true); setAuthError(''); try { await requestPasswordReset(email.trim().toLowerCase()); setAuthNotice('Password reset delivery is not configured in this environment.'); } catch (caught) { setAuthError(caught instanceof Error ? caught.message : 'Password reset is unavailable.'); } finally { setAuthBusy(false); } };
+  const submitForgot = () => runAuthRequest(async () => {
+    await requestPasswordReset(email.trim().toLowerCase());
+    setAuthNotice('Password reset delivery is not configured in this environment.');
+  });
 
   /** Category names offered for a type (the form only ever shows and saves categories of the selected type). */
   const categoriesFor = (dir: Direction): string[] => {
@@ -818,7 +941,18 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
 
   if (!themeReady) return null; // a few ms: avoids drawing the default theme before the saved one is known
   if (!authReady || !dbReady) return <AuthLoading colors={colors} />;
-  if (!session && !inGuest) return <AuthScreens onGuest={continueAsGuest} screen={authScreen} setScreen={setAuthScreen} fullName={fullName} setFullName={setFullName} email={email} setEmail={setEmail} password={password} setPassword={setPassword} confirmPassword={confirmPassword} setConfirmPassword={setConfirmPassword} showPassword={showPassword} setShowPassword={setShowPassword} termsAccepted={termsAccepted} setTermsAccepted={setTermsAccepted} busy={authBusy} error={authError} notice={authNotice} onSubmit={submitAuth} onForgot={submitForgot} colors={colors} />;
+  if (!session && !inGuest) return <AuthScreens onGuest={continueAsGuest} screen={authScreen}
+    setScreen={screen => { setGoogleError(''); setAuthScreen(screen); }}
+    fullName={fullName} setFullName={setFullName} email={email} setEmail={setEmail} password={password} setPassword={setPassword}
+    confirmPassword={confirmPassword} setConfirmPassword={setConfirmPassword} showPassword={showPassword} setShowPassword={setShowPassword}
+    termsAccepted={termsAccepted} setTermsAccepted={setTermsAccepted} busy={authBusy} error={authError} notice={authNotice}
+    onSubmit={submitAuth} onForgot={submitForgot} colors={colors}
+    google={{
+      busy: googleBusy, error: googleError, pending: googlePending && { kind: googlePending.kind, email: googlePending.email },
+      name: googleName, setName: value => { setGoogleName(value); setGoogleError(''); },
+      terms: googleTerms, setTerms: setGoogleTerms, onStart: () => void startGoogle(), onSubmit: () => void submitGoogle(),
+      onCancel: () => { clearGooglePrompt(); setGoogleError(''); }, clearError: () => setGoogleError(''),
+    }} />;
 
   return <SafeAreaView edges={['top', 'left', 'right']} style={[styles.safe, { backgroundColor: colors.canvas }]}><StatusBar style={dark ? 'light' : 'dark'} /><NameSheet visible={namePromptDue && inGuest && settled} colors={colors} onSave={saveName} onClose={dismissNamePrompt} /><View style={styles.shell}>
     <ScrollView ref={scrollRef} onScroll={(e) => { const n = e.nativeEvent; scrollY.current[tab] = n.contentOffset.y; if (n.contentSize.height - (n.contentOffset.y + n.layoutMeasurement.height) < 1200) notifyNearEnd(); }} scrollEventThrottle={64} keyboardDismissMode="on-drag"
@@ -844,7 +978,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
               onAddSplit={(g) => { openForm('expense'); split.reset(g ? setGroup({ ...emptyDraft(), enabled: true }, g.id, g.memberIds) : { ...emptyDraft(), enabled: true }); }} /></KeepAlive>}
       {visited.has('profile') && <KeepAlive active={tab === 'profile'}><ProfileView refreshKey={dataTick} active={tab === 'profile' && !showSettings} onEditProfile={() => { setEditProfileName(true); setShowSettings(true); }} session={session} displayName={shownName} photoUri={photoUri} colors={colors} transactions={transactions} cashFlow={cashFlow} health={ledgerHealth} online={online} onOpenSettings={() => setShowSettings(true)} onOpenPrivacy={() => setShowPrivacy(true)}
         onOpenCategories={() => setShowCats(true)} onOpenAliases={() => setShowAliases(true)} reviewCount={ledgerHealth.needsReviewCount} onOpenReview={() => setShowReview(true)} onOpenAccounts={() => setShowAccounts(true)} onOpenInvestments={() => setShowInvestments(true)} onOpenImport={() => setShowImport('csv')} onOpenImportPdf={() => setShowImport('pdf')} onSignIn={() => openAuth('signin')} onCreate={() => openAuth('signup')}
-        onLogout={async () => { if (!session) return; await clearReviewNotifications(getServiceDb(), session.user.id).catch(() => undefined); await logout(session); setSession(null); setSessionStale(false); setTransactions([]); setAuthScreen('welcome'); setShowAuth(true); }} /></KeepAlive>}
+        onLogout={async () => { if (!session) return; await clearReviewNotifications(getServiceDb(), session.user.id).catch(() => undefined); await logout(session); clearGoogleSignIn(); setSession(null); setSessionStale(false); setTransactions([]); setAuthScreen('welcome'); setShowAuth(true); }} /></KeepAlive>}
       </Animated.View>
     </View></ScrollView>
     {!keyboard && <Pressable style={({ pressed }) => [styles.fab, { bottom: insets.bottom + floatingFabOffset, backgroundColor: palette.purpleFill }, pressed && { opacity: 0.9, transform: [{ scale: 0.96 }] }]} onPress={() => openForm('expense')} accessibilityRole="button" accessibilityLabel="Add transaction"><Plus color={palette.onNavy} size={24} strokeWidth={2.4} /></Pressable>}
@@ -1004,10 +1138,179 @@ function EmptyState({ colors, onAdd }: { colors: Colors; onAdd: () => void }) { 
 const TAB_ENTER = { ms: MOTION.base, offsetDp: 10 } as const;
 
 function AuthLoading({ colors }: { colors: Colors }) { return <View style={{ flex: 1, backgroundColor: colors.canvas }} />; } // plain canvas under the splash: no second logo screen
-type AuthProps = { onGuest: (name: string) => Promise<void>; screen: 'welcome' | 'signup' | 'signin' | 'forgot' | 'guestName'; setScreen: (screen: 'welcome' | 'signup' | 'signin' | 'forgot' | 'guestName') => void; fullName: string; setFullName: (value: string) => void; email: string; setEmail: (value: string) => void; password: string; setPassword: (value: string) => void; confirmPassword: string; setConfirmPassword: (value: string) => void; showPassword: boolean; setShowPassword: (value: boolean) => void; termsAccepted: boolean; setTermsAccepted: (value: boolean) => void; busy: boolean; error: string; notice: string; onSubmit: (screen: 'signup' | 'signin') => Promise<void>; onForgot: () => Promise<void>; colors: Colors };
-function AuthScreens(props: AuthProps) { const signup = props.screen === 'signup'; const forgot = props.screen === 'forgot'; if (props.screen === 'welcome') return <WelcomeScreen dark={props.colors.canvas === palette.darkCanvas} onGetStarted={() => props.setScreen('signup')} onSignIn={() => props.setScreen('signin')} onGuest={() => props.setScreen('guestName')} />; if (props.screen === 'guestName') return <WelcomeName dark={props.colors.canvas === palette.darkCanvas} onContinue={props.onGuest} onBack={() => props.setScreen('welcome')} />; return <SafeAreaView style={[styles.safe, { backgroundColor: props.colors.canvas }]}><StatusBar style={props.colors.canvas === palette.darkCanvas ? 'light' : 'dark'} /><KeyboardAvoidingView style={styles.safe} behavior="padding"><ScrollView contentContainerStyle={[styles.formScreen, { paddingBottom: 160 }]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"><Pressable onPress={() => props.setScreen(forgot ? 'signin' : 'welcome')}><Text style={styles.link}>‹ Back</Text></Pressable><View style={{ marginTop: 28 }}><VelnoraLogo size={64} /></View><Text style={[styles.brand, { marginTop: 10 }]}>VELNORA</Text><Text style={[styles.authTitle, { color: props.colors.text }]}>{signup ? 'Create your account' : forgot ? 'Reset your password' : 'Welcome back'}</Text><Text style={[styles.subtitle, { color: props.colors.muted }]}>{signup ? 'Start building a clearer view of your finances.' : 'Sign in to continue managing your money.'}</Text>{signup && <AuthField label="FULL NAME" value={props.fullName} onChangeText={props.setFullName} placeholder="Your name" colors={props.colors} icon={<UserRound color={props.colors.muted} size={17} />} />}{<AuthField label="EMAIL" value={props.email} onChangeText={props.setEmail} placeholder="you@example.com" colors={props.colors} icon={<KeyRound color={props.colors.muted} size={17} />} />}{!forgot && <PasswordField label="PASSWORD" value={props.password} onChangeText={props.setPassword} visible={props.showPassword} toggle={() => props.setShowPassword(!props.showPassword)} colors={props.colors} />}{signup && <PasswordField label="CONFIRM PASSWORD" value={props.confirmPassword} onChangeText={props.setConfirmPassword} visible={props.showPassword} toggle={() => props.setShowPassword(!props.showPassword)} colors={props.colors} />}{signup && <Pressable style={styles.termsRow} onPress={() => props.setTermsAccepted(!props.termsAccepted)}><View style={[styles.checkbox, props.termsAccepted && styles.checkboxActive]}>{props.termsAccepted && <Text>✓</Text>}</View><Text style={[styles.caption, { color: props.colors.muted }]}>I accept the terms and privacy policy.</Text></Pressable>}{props.error ? <Text style={styles.errorText}>{props.error}</Text> : null}{props.notice ? <Text style={styles.noticeText}>{props.notice}</Text> : null}<Pressable disabled={props.busy} style={styles.primaryButton} onPress={() => forgot ? props.onForgot() : props.onSubmit(signup ? 'signup' : 'signin')}><Text style={styles.primaryButtonText}>{props.busy ? 'Please wait...' : signup ? 'Create account' : forgot ? 'Check reset options' : 'Sign in'}</Text></Pressable>{!signup && !forgot && <Pressable onPress={() => props.setScreen('forgot')}><Text style={[styles.link, { textAlign: 'center', marginTop: 18 }]}>Forgot password?</Text></Pressable>}{!forgot && <Pressable onPress={() => props.setScreen(signup ? 'signin' : 'signup')}><Text style={[styles.caption, { color: props.colors.muted, textAlign: 'center', marginTop: 22 }]}>{signup ? 'Already have an account? ' : 'New to Velnora? '}<Text style={styles.link}>{signup ? 'Sign in' : 'Create account'}</Text></Text></Pressable>}</ScrollView></KeyboardAvoidingView></SafeAreaView>; }
-function AuthField({ label, value, onChangeText, placeholder, icon, colors }: { label: string; value: string; onChangeText: (value: string) => void; placeholder: string; icon: React.ReactNode; colors: Colors }) { return <View style={styles.authField}><Text style={[styles.label, { color: colors.muted }]}>{label}</Text><View style={[styles.authInputWrap, { backgroundColor: colors.card, borderColor: colors.border }]}>{icon}<TextInput value={value} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor={colors.muted} style={[styles.inputBare, { color: colors.text }]} autoCapitalize="none" /></View></View>; }
-function PasswordField({ label, value, onChangeText, visible, toggle, colors }: { label: string; value: string; onChangeText: (value: string) => void; visible: boolean; toggle: () => void; colors: Colors }) { return <View style={styles.authField}><Text style={[styles.label, { color: colors.muted }]}>{label}</Text><View style={[styles.authInputWrap, { backgroundColor: colors.card, borderColor: colors.border }]}><LockKeyhole color={colors.muted} size={17} /><TextInput value={value} onChangeText={onChangeText} placeholder="8+ characters" placeholderTextColor={colors.muted} secureTextEntry={!visible} style={[styles.inputBare, { color: colors.text }]} /><Pressable onPress={toggle}>{visible ? <EyeOff color={colors.muted} size={18} /> : <Eye color={colors.muted} size={18} />}</Pressable></View></View>; }
+type AuthProps = {
+  onGuest: (name: string) => Promise<void>;
+  screen: 'welcome' | 'signup' | 'signin' | 'forgot' | 'guestName';
+  setScreen: (screen: AuthProps['screen']) => void;
+  fullName: string; setFullName: (value: string) => void;
+  email: string; setEmail: (value: string) => void;
+  password: string; setPassword: (value: string) => void;
+  confirmPassword: string; setConfirmPassword: (value: string) => void;
+  showPassword: boolean; setShowPassword: (value: boolean) => void;
+  termsAccepted: boolean; setTermsAccepted: (value: boolean) => void;
+  busy: boolean; error: string; notice: string; colors: Colors;
+  onSubmit: (screen: 'signup' | 'signin') => Promise<void>;
+  onForgot: () => Promise<void>;
+  google: {
+    busy: boolean; error: string; pending: Pick<GooglePending, 'kind' | 'email'> | null;
+    name: string; setName: (value: string) => void;
+    terms: boolean; setTerms: (value: boolean) => void;
+    onStart: () => void; onSubmit: () => void; onCancel: () => void; clearError: () => void;
+  };
+};
+
+function AuthScreens(props: AuthProps) {
+  const { busy, colors, google } = props;
+  const signup = props.screen === 'signup';
+  const forgot = props.screen === 'forgot';
+  const pending = google.pending;
+  const link = pending?.kind === 'link';
+  const dark = colors.canvas === palette.darkCanvas;
+  if (props.screen === 'welcome') {
+    return <WelcomeScreen dark={dark} onGetStarted={() => props.setScreen('signup')}
+      onSignIn={() => props.setScreen('signin')} onGuest={() => props.setScreen('guestName')} />;
+  }
+  if (props.screen === 'guestName') {
+    return <WelcomeName dark={dark} onContinue={props.onGuest} onBack={() => props.setScreen('welcome')} />;
+  }
+
+  const passwordField = (confirm = false) => (
+    <PasswordField label={confirm ? 'Confirm password' : 'Password'} value={confirm ? props.confirmPassword : props.password}
+      onChangeText={value => { (confirm ? props.setConfirmPassword : props.setPassword)(value); google.clearError(); }}
+      visible={props.showPassword} toggle={() => props.setShowPassword(!props.showPassword)} colors={colors}
+      disabled={busy} autoFocus={link} />
+  );
+  const terms = pending ? google.terms : props.termsAccepted;
+  const onTerms = pending ? google.setTerms : props.setTermsAccepted;
+  const termsRow = <Pressable disabled={busy} accessibilityRole="checkbox" accessibilityState={{ checked: terms, disabled: busy }}
+    style={styles.termsRow} onPress={() => { onTerms(!terms); google.clearError(); }}>
+    <View style={[styles.checkbox, terms && styles.checkboxActive]}>{terms && <Text>✓</Text>}</View>
+    <Text style={[styles.caption, { color: colors.muted }]}>I accept the terms and privacy policy.</Text>
+  </Pressable>;
+  const title = link ? 'Link your Google account' : pending || signup ? 'Create your account' : forgot ? 'Reset your password' : 'Welcome back';
+  const subtitle = link ? 'An account with this email already exists. Sign in with your password once to link Google.'
+    : pending ? 'Confirm your name and accept the terms to continue.'
+    : signup ? 'Start building a clearer view of your finances.' : 'Sign in to continue managing your money.';
+
+  return <SafeAreaView style={[styles.safe, { backgroundColor: colors.canvas }]}>
+    <StatusBar style={dark ? 'light' : 'dark'} />
+    <KeyboardAvoidingView style={styles.safe} behavior="padding">
+      <ScrollView contentContainerStyle={[styles.formScreen, { paddingBottom: 160 }]}
+        keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+        <Pressable disabled={busy} accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }}
+          onPress={() => pending ? google.onCancel() : props.setScreen(forgot ? 'signin' : 'welcome')}>
+          <Text style={styles.link}>‹ Back</Text>
+        </Pressable>
+        <View style={{ marginTop: 14 }}><VelnoraLogo size={64} /></View>
+        <Text style={[styles.brand, { marginTop: 10 }]}>VELNORA</Text>
+        <Text style={[styles.authTitle, { color: colors.text }]}>{title}</Text>
+        <Text style={[styles.subtitle, { color: colors.muted }]}>{subtitle}</Text>
+
+        {googleSignInEnabled && !pending && !forgot && <>
+          <GoogleAuthButton dark={dark} busy={google.busy} disabled={busy} onPress={google.onStart} />
+          {google.error ? <Text accessibilityLiveRegion="polite" style={styles.errorText}>{google.error}</Text> : null}
+          <View style={googleAuthStyles.divider}>
+            <View style={[googleAuthStyles.rule, { backgroundColor: colors.border }]} />
+            <Text style={[styles.caption, { color: colors.muted, textAlign: 'center', flexShrink: 1 }]}>or continue with email</Text>
+            <View style={[googleAuthStyles.rule, { backgroundColor: colors.border }]} />
+          </View>
+        </>}
+
+        <View style={google.busy ? { opacity: 0.5 } : undefined}>
+          {pending?.kind === 'registration' || (signup && !pending) ?
+            <AuthField label="Full name" value={pending ? google.name : props.fullName}
+              onChangeText={pending ? google.setName : props.setFullName} placeholder="Your name" colors={colors}
+              disabled={busy} maxLength={pending ? 120 : undefined}
+              icon={<UserRound color={colors.muted} size={17} />} /> : null}
+          <AuthField label="Email" value={pending?.email ?? props.email} placeholder="you@example.com" colors={colors}
+            onChangeText={value => { props.setEmail(value); google.clearError(); }}
+            disabled={busy || !!pending} email icon={<Mail color={colors.muted} size={17} />} />
+          {(link || (!pending && !forgot)) && passwordField()}
+          {signup && !pending && passwordField(true)}
+          {(signup && !pending) || pending?.kind === 'registration' ? termsRow : null}
+          {pending && google.error ? <Text accessibilityLiveRegion="polite" style={styles.errorText}>{google.error}</Text> : null}
+          {!pending && props.error ? <Text style={styles.errorText}>{props.error}</Text> : null}
+          {!pending && props.notice ? <Text style={styles.noticeText}>{props.notice}</Text> : null}
+          {!pending && !signup && !forgot && <Pressable disabled={busy} onPress={() => props.setScreen('forgot')}
+            style={{ alignSelf: 'flex-end', minHeight: 44, justifyContent: 'center' }}>
+            <Text style={styles.link}>Forgot password?</Text>
+          </Pressable>}
+          <Pressable disabled={busy} accessibilityRole="button" accessibilityState={{ busy, disabled: busy }}
+            style={styles.primaryButton} onPress={() => pending ? google.onSubmit() : forgot ? props.onForgot() : props.onSubmit(signup ? 'signup' : 'signin')}>
+            <Text style={styles.primaryButtonText}>
+              {busy && (!google.busy || pending) ? 'Please wait…' : link ? 'Sign in and link Google'
+                : pending || signup ? 'Create account' : forgot ? 'Check reset options' : 'Sign in'}
+            </Text>
+          </Pressable>
+        </View>
+        {pending ? <Pressable disabled={busy} accessibilityRole="button" style={googleAuthStyles.footer} onPress={google.onCancel}>
+          <Text style={styles.link}>Cancel</Text>
+        </Pressable> : !forgot && <Pressable disabled={busy} style={googleAuthStyles.footer} onPress={() => props.setScreen(signup ? 'signin' : 'signup')}>
+          <Text style={[styles.caption, { color: colors.muted, textAlign: 'center' }]}>
+            {signup ? 'Already have an account? ' : 'New to Velnora? '}
+            <Text style={styles.link}>{signup ? 'Sign in' : 'Create account'}</Text>
+          </Text>
+        </Pressable>}
+      </ScrollView>
+    </KeyboardAvoidingView>
+  </SafeAreaView>;
+}
+
+const googleAuthStyles = StyleSheet.create({
+  button: { borderWidth: 1, borderRadius: 999, minHeight: 52, paddingHorizontal: 16, paddingVertical: 10, marginTop: 14,
+    flexDirection: 'row', gap: 12, alignItems: 'center', justifyContent: 'center' },
+  divider: { flexDirection: 'row', gap: 12, alignItems: 'center', marginTop: 18 },
+  rule: { flex: 1, height: StyleSheet.hairlineWidth },
+  footer: { minHeight: 44, justifyContent: 'center', alignItems: 'center', marginTop: 12 },
+});
+
+function GoogleAuthButton({ busy, dark, disabled, onPress }: { busy: boolean; dark: boolean; disabled: boolean; onPress: () => void }) {
+  const foreground = dark ? '#E3E3E3' : '#1F1F1F';
+  return <Pressable accessibilityRole="button" accessibilityLabel={busy ? 'Signing in with Google' : 'Continue with Google'}
+    accessibilityState={{ busy, disabled }} disabled={disabled} onPress={onPress}
+    style={[googleAuthStyles.button, { backgroundColor: dark ? '#131314' : '#FFFFFF', borderColor: dark ? '#8E918F' : '#747775',
+      opacity: disabled && !busy ? 0.5 : 1 }]}>
+    {busy ? <ActivityIndicator color={palette.accentText} size={18} /> :
+      <Image source={require('./assets/google-g.png')} style={{ width: 20, height: 20 }} resizeMode="contain" />}
+    <Text style={{ color: foreground, fontSize: 15, fontWeight: '500', flexShrink: 1 }}>{busy ? 'Signing in…' : 'Continue with Google'}</Text>
+  </Pressable>;
+}
+
+function AuthField({ label, value, onChangeText, placeholder, icon, colors, disabled, email, maxLength }: {
+  label: string; value: string; onChangeText: (value: string) => void; placeholder: string;
+  icon: React.ReactNode; colors: Colors; disabled?: boolean; email?: boolean; maxLength?: number;
+}) {
+  return <View style={styles.authField}>
+    <Text style={[styles.label, { color: colors.muted }]}>{label}</Text>
+    <View style={[styles.authInputWrap, { backgroundColor: colors.card, borderColor: colors.border }]}>
+      {icon}
+      <TextInput accessibilityLabel={label} value={value} onChangeText={onChangeText} placeholder={placeholder}
+        placeholderTextColor={colors.muted} style={[styles.inputBare, { color: colors.text }]} editable={!disabled}
+        maxLength={maxLength} autoCapitalize="none" autoCorrect={!email} keyboardType={email ? 'email-address' : 'default'}
+        autoComplete={email ? 'email' : undefined} />
+    </View>
+  </View>;
+}
+
+function PasswordField({ label, value, onChangeText, visible, toggle, colors, disabled, autoFocus }: {
+  label: string; value: string; onChangeText: (value: string) => void; visible: boolean;
+  toggle: () => void; colors: Colors; disabled?: boolean; autoFocus?: boolean;
+}) {
+  return <View style={styles.authField}>
+    <Text style={[styles.label, { color: colors.muted }]}>{label}</Text>
+    <View style={[styles.authInputWrap, { backgroundColor: colors.card, borderColor: colors.border }]}>
+      <LockKeyhole color={colors.muted} size={17} />
+      <TextInput accessibilityLabel={label} value={value} onChangeText={onChangeText} placeholder="8+ characters"
+        placeholderTextColor={colors.muted} secureTextEntry={!visible} style={[styles.inputBare, { color: colors.text }]}
+        autoCapitalize="none" autoCorrect={false} editable={!disabled} autoFocus={autoFocus}
+        autoComplete={autoFocus ? 'current-password' : undefined} />
+      <Pressable disabled={disabled} accessibilityRole="button" accessibilityLabel={visible ? 'Hide password' : 'Show password'}
+        onPress={toggle} style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
+        {visible ? <EyeOff color={colors.muted} size={18} /> : <Eye color={colors.muted} size={18} />}
+      </Pressable>
+    </View>
+  </View>;
+}
 
 const buildStyles = () => StyleSheet.create({
   safe: { flex: 1 }, shell: { flex: 1 }, content: { padding: 20, paddingBottom: 150 }, header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }, overline: { ...type.overline }, title: { ...type.display, marginTop: 6 }, iconButton: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', borderWidth: 1 }, avatarText: { ...type.bodyStrong }, heroCard: { borderRadius: radius.xl, padding: 22, marginBottom: 12, overflow: 'hidden', backgroundColor: palette.heroEnd }, flowRow: { flexDirection: 'row', gap: 12 }, flowCard: { flex: 1, minWidth: 0, borderRadius: radius.lg, borderWidth: 1, padding: 14 }, flowCardHead: { flexDirection: 'row', alignItems: 'center', gap: 8 }, flowIcon: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' }, flowCardLabel: { ...type.caption, flex: 1 }, flowCardValue: { ...type.amountMd, marginTop: 10 }, listCard: { borderRadius: radius.lg, borderWidth: 1, paddingHorizontal: 14, overflow: 'hidden' }, homeHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 20 }, headerAvatar: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' }, headerText: { flex: 1, minWidth: 0 }, homeGreeting: { ...type.cardTitle, marginTop: 2 }, headerBtn: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: 'center', justifyContent: 'center' }, badge: { position: 'absolute', top: -3, right: -3, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, backgroundColor: palette.dangerDeep, alignItems: 'center', justifyContent: 'center' }, badgeText: { color: '#FFFFFF', fontSize: 11, lineHeight: 14, fontWeight: '700' }, heroLabel: { ...type.label, color: palette.onNavyMuted }, heroValue: { ...type.amountHero, color: palette.onNavy, marginTop: 8 }, heroHint: { ...type.caption, color: palette.onNavySoft, marginTop: 8 }, heroTitle: { ...type.heading, color: palette.onNavy, marginTop: 14 }, metricRow: { flexDirection: 'row', alignItems: 'stretch', borderTopWidth: 1, borderTopColor: palette.navyBorder, marginTop: 20, paddingTop: 16 }, metric: { flex: 1, minWidth: 0 }, metricDivider: { width: 1, backgroundColor: palette.navyBorder, marginHorizontal: 14 }, metricLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 6 }, metricLabel: { flex: 1, flexShrink: 1 }, metricIcon: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' }, metricValue: { ...type.amountMd, marginTop: 8 }, sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 24, marginBottom: 12, minHeight: 28 }, sectionTitle: { ...type.section }, link: { ...type.link, color: palette.accentText, paddingVertical: 6 }, actionRow: { flexDirection: 'row', gap: 12 }, actionButton: { flex: 1, minHeight: 76, borderRadius: radius.lg, borderWidth: 1, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12, overflow: 'hidden' }, actionIcon: { width: 44, height: 44, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' }, actionLabel: { ...type.bodyStrong }, actionHint: { ...type.caption, marginTop: 3 }, card: { borderRadius: radius.lg, borderWidth: 1, padding: 18 }, cardTitle: { ...type.cardTitle }, flowValue: { ...type.amountLg, marginTop: 8 }, flowHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }, flowMonth: { ...type.captionStrong }, flowSplit: { flexDirection: 'row', gap: 16, marginTop: 12 }, flowItem: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }, flowDot: { width: 8, height: 8, borderRadius: 4 }, flowItemLabel: { ...type.caption }, flowItemValue: { ...type.amountSm, marginLeft: 'auto' }, progressTrack: { height: 8, borderRadius: 4, backgroundColor: palette.border, overflow: 'hidden', marginTop: 14 }, progressFill: { height: '100%', borderRadius: 4 }, caption: { ...type.caption, marginTop: 7 }, transactionRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 14, borderBottomWidth: 1 }, transactionIcon: { width: 44, height: 44, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', marginRight: 12 }, rowBody: { flex: 1 }, rowTitle: { ...type.cardTitle }, rowAmount: { ...type.amountSm }, sourceLabel: { ...type.label, marginTop: 3, textTransform: 'uppercase' }, searchBox: { minHeight: 48, borderRadius: 14, borderWidth: 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, gap: 9 }, searchInput: { ...type.body, flex: 1 }, filterRow: { flexDirection: 'row', gap: 8, marginTop: 14 }, filterChip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, backgroundColor: isDarkScheme() ? palette.darkElevated : palette.canvas2 }, filterChipActive: { backgroundColor: palette.emeraldSoft }, filterChipText: { ...type.chip }, categoryScroll: { marginTop: 10 }, chip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 18, marginRight: 7, backgroundColor: isDarkScheme() ? palette.darkElevated : palette.canvas2 }, chipActive: { backgroundColor: palette.emeraldSoft }, chipText: { ...type.chip }, chart: { height: 160, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center', gap: 18, paddingTop: 16 }, chartBar: { width: 46, borderRadius: 10 }, legend: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 12 }, budgetRow: { flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 15 }, emptyCard: { borderRadius: 18, borderWidth: 1, padding: 20, alignItems: 'flex-start', gap: 7 }, emptyTitle: { ...type.cardTitle }, personRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 13, borderBottomWidth: 1 }, personAvatar: { width: 42, height: 42, borderRadius: 21, backgroundColor: palette.emeraldSoft, alignItems: 'center', justifyContent: 'center', marginRight: 12 }, personInitial: { ...type.cardTitle, color: palette.accentText }, profileCard: { borderRadius: 20, borderWidth: 1, alignItems: 'center', padding: 22 }, profileAvatar: { width: 64, height: 64, borderRadius: 32, backgroundColor: palette.emeraldSoft, alignItems: 'center', justifyContent: 'center' }, profileInitial: { color: palette.accentText, fontSize: 26, fontWeight: '700' }, profileName: { ...type.heading, marginTop: 12 }, settingRow: { minHeight: 66, flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, gap: 12 }, settingIcon: { width: 34, height: 34, borderRadius: 11, backgroundColor: palette.emeraldSoft, alignItems: 'center', justifyContent: 'center' }, logoutButton: { flexDirection: 'row', alignItems: 'center', gap: 9, paddingVertical: 20 }, fab: { position: 'absolute', right: 20, width: floatingControls.fabSize, height: floatingControls.fabSize, borderRadius: floatingControls.fabSize / 2, ...elevation.fab, alignItems: 'center', justifyContent: 'center' }, modalBackdrop: { flex: 1, backgroundColor: '#00000066', justifyContent: 'flex-end' }, modal: { borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 22, paddingBottom: 34 }, modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }, modalTitle: { ...type.heading }, label: { ...type.label, marginTop: 15, marginBottom: 7 }, segment: { flexDirection: 'row', gap: 10 }, segmentItem: { flex: 1, minHeight: 45, borderRadius: 12, backgroundColor: isDarkScheme() ? palette.darkElevated : palette.canvas2, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 }, segmentActive: { backgroundColor: palette.emeraldSoft }, segmentText: { ...type.link }, input: { ...type.body, minHeight: 48, borderWidth: 1, borderRadius: 12, paddingHorizontal: 13 }, amountBox: { minHeight: 60, borderRadius: 14, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, gap: 8 }, amountSymbol: { ...type.amountLg }, amountInput: { ...type.amountInput, flex: 1, paddingVertical: 8 }, scanLink: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 18, paddingVertical: 12, borderRadius: 13, borderWidth: 1, borderStyle: 'dashed' }, primaryButton: { minHeight: 52, borderRadius: 14, backgroundColor: palette.emerald, alignItems: 'center', justifyContent: 'center', marginTop: 22 }, primaryButtonText: { ...type.button, color: readableOn(palette.emerald) }, outlineButton: { alignSelf: 'flex-start', paddingHorizontal: 15, paddingVertical: 10, borderRadius: 12, borderWidth: 1, borderColor: palette.emerald, marginTop: 18 }, outlineButtonText: { ...type.button, color: palette.accentText }, loading: { flex: 1, alignItems: 'center', justifyContent: 'center' }, brand: { color: palette.accentText, fontSize: 13, fontWeight: '700', letterSpacing: 3 }, welcome: { flexGrow: 1, justifyContent: 'center', padding: 26 }, logoMark: { width: 62, height: 62, borderRadius: 20, backgroundColor: palette.navyBorder, alignItems: 'center', justifyContent: 'center', marginBottom: 20 }, welcomeTitle: { color: '#FFFFFF', fontSize: 40, lineHeight: 46, fontWeight: '700', marginTop: 30 }, welcomeDescription: { color: palette.onNavySoft, fontSize: 17, lineHeight: 25, marginTop: 18 }, productDescriptor: { color: palette.accentText, fontSize: 12, fontWeight: '700', marginTop: 22 }, secondaryButton: { minHeight: 52, borderRadius: 13, borderWidth: 1, borderColor: palette.navyBorder, alignItems: 'center', justifyContent: 'center', marginTop: 12 }, secondaryButtonText: { ...type.button, color: '#FFFFFF' }, formScreen: { padding: 24, paddingBottom: 50 }, authTitle: { ...type.title, marginTop: 18 }, subtitle: { ...type.body, marginBottom: 12 }, authField: { marginTop: 17 }, authInputWrap: { minHeight: 50, borderRadius: 12, borderWidth: 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 13, gap: 9 }, inputBare: { ...type.body, flex: 1, paddingVertical: 12 }, termsRow: { flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 18 }, checkbox: { width: 21, height: 21, borderRadius: 6, borderWidth: 1, borderColor: palette.muted, alignItems: 'center', justifyContent: 'center' }, checkboxActive: { backgroundColor: palette.emerald, borderColor: palette.emerald }, errorText: { ...type.caption, color: palette.expenseText, marginTop: 15 }, noticeText: { ...type.caption, color: palette.warning, marginTop: 15 },

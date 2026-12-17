@@ -17,6 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import and_, delete, or_, select, text, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import configure_logging, get_settings
@@ -60,6 +61,7 @@ def to_paise(amount: Decimal) -> int:
 from app.sync import router as sync_router
 from app.receipts import router as receipts_router
 from app.statements import router as statements_router
+from .google_auth import router as google_auth_router
 
 settings = get_settings()
 configure_logging(settings)
@@ -69,6 +71,7 @@ app = FastAPI(title="Velnora API", version="0.2.0", docs_url="/api/docs")
 app.include_router(sync_router)
 app.include_router(receipts_router)
 app.include_router(statements_router)
+app.include_router(google_auth_router)
 # CORS: explicit origins from VELNORA_CORS_ORIGINS. Credentials are never combined with the "*" wildcard (and "*" is
 # rejected outright in production by config.py). Native mobile requests are not subject to CORS; this protects web clients.
 app.add_middleware(
@@ -209,6 +212,13 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> AuthRes
         user = store.register(payload.full_name, str(payload.email), payload.password, db=db)
     except ValueError:
         raise HTTPException(status_code=409, detail="An account with that email already exists") from None
+    except IntegrityError:
+        db.rollback()
+        # Password and Google registrations share the unique email constraint.
+        email = str(payload.email).strip().lower()
+        if db.scalar(select(UserModel.id).where(UserModel.email == email)) is not None:
+            raise HTTPException(status_code=409, detail="An account with that email already exists") from None
+        raise
 
     access_token, refresh_token = issue_tokens(user, db=db)
     return AuthResponse(user=user_response(user), access_token=access_token, refresh_token=refresh_token)

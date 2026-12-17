@@ -5,6 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { AUTH_PATHS, AuthRequestError, MESSAGES, apiRequest, expectSession, readErrorDetail, registerBody, type ApiClientOptions } from '../apiClient.ts';
+import { createGoogleAuthApi, googleAuthFailure } from '../googleAuthApi.ts';
 
 let passed = 0;
 const test = async (name: string, fn: () => Promise<void> | void) => { await fn(); passed++; console.log(`✓ ${name}`); };
@@ -119,6 +120,65 @@ await test('readErrorDetail understands both FastAPI error shapes', () => {
   assert.equal(readErrorDetail({ detail: [] }), null);
   assert.equal(readErrorDetail(null), null);
   assert.equal(readErrorDetail('<html>'), null);
+});
+
+await test('Google returns a session, a registration prompt, or a linking proof', async () => {
+  const registration = { status: 'registration_required', email: 'asha@example.test', suggested_name: 'Asha' };
+  const link = { status: 'linking_required', email: 'asha@example.test', linking_proof: 'private-proof', expires_in: 300 };
+  const replies = [SESSION, registration, link, SESSION, SESSION];
+  const h = harness(async () => json(200, replies.shift()));
+  const google = createGoogleAuthApi(h.opts);
+  assert.deepEqual(await google.start('google-id-token'), { status: 'signed_in', session: SESSION });
+  assert.deepEqual(await google.start('google-id-token'), registration);
+  assert.deepEqual(await google.start('google-id-token'), link);
+  assert.deepEqual(await google.register('google-id-token', 'Confirmed name'), SESSION);
+  assert.deepEqual(await google.link(link.linking_proof, PASSWORD), SESSION);
+  const path = BASE + '/api/v1/auth/google';
+  assert.deepEqual(h.calls.map(call => [call.url, call.init.method, JSON.parse(String(call.init.body))]), [
+    ...Array.from({ length: 3 }, () => [path, 'POST', { id_token: 'google-id-token' }]),
+    [path + '/register', 'POST', { id_token: 'google-id-token', full_name: 'Confirmed name', terms_accepted: true }],
+    [path + '/link', 'POST', { linking_proof: 'private-proof', password: PASSWORD }],
+  ]);
+});
+
+await test('Google distinguishes a bad password from an expired or already consumed linking proof', async () => {
+  const cases = [
+    [401, 'Invalid email or password', false],
+    [401, 'Invalid or expired linking proof', true],
+    [409, 'Google account cannot be linked or created for this request', true],
+  ] as const;
+  for (const [status, detail, restart] of cases) {
+    const h = harness(async () => json(status, { detail }));
+    const error = await failure(createGoogleAuthApi(h.opts).link('private-proof', PASSWORD));
+    assert.equal(!!googleAuthFailure(error, 'link').restart, restart);
+  }
+});
+
+await test('Google honors Retry-After and keeps credentials out of logs and UI errors', async () => {
+  const h = harness(async () => new Response(JSON.stringify({ detail: 'private-proof ' + PASSWORD }), {
+    status: 429, headers: { 'Retry-After': '12' },
+  }));
+  const result = googleAuthFailure(await failure(createGoogleAuthApi(h.opts).link('private-proof', PASSWORD)), 'link');
+  assert.deepEqual(result, { message: 'Too many attempts. Try again in 12 seconds.', retryAfter: 12 });
+  assert.doesNotMatch(h.logs.join(' '), /private-proof|Hunter2/);
+  const network = harness(async () => { throw new Error('network failure with private-proof'); });
+  const offline = googleAuthFailure(await failure(createGoogleAuthApi(network.opts).start('private-proof')), 'start');
+  assert.equal(offline.message, MESSAGES.connection);
+  assert.doesNotMatch(network.logs.join(' '), /private-proof/);
+});
+
+await test('Google rejects an invalid prompt or incomplete session', async () => {
+  for (const reply of [{ status: 'linking_required', email: 'asha@example.test', linking_proof: 'p', expires_in: 0 },
+    { ...SESSION, refresh_token: '' }, { ...SESSION, token_type: undefined }]) {
+    const h = harness(async () => json(200, reply));
+    assert.equal((await failure(createGoogleAuthApi(h.opts).start('google-id-token'))).kind, 'server');
+  }
+});
+
+await test('Google credentials never leave the app over an HTTP server connection', async () => {
+  const h = harness(async () => json(200, SESSION), { baseUrl: 'http://localhost:8000' });
+  assert.equal((await failure(createGoogleAuthApi(h.opts).start('google-id-token'))).kind, 'config');
+  assert.equal(h.calls.length, 0);
 });
 
 console.log(`\n${passed} API client tests passed`);

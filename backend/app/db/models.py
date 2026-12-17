@@ -15,6 +15,7 @@ from sqlalchemy import (
     Float,
     LargeBinary,
     Boolean,
+    CheckConstraint,
     Column,
     DateTime,
     ForeignKey,
@@ -62,6 +63,19 @@ class User(Base):
 
     def __repr__(self) -> str:
         return f"<User id={self.id} email={self.email}>"
+
+
+class UserGoogleIdentity(Base):
+    """Google subject linked to a Velnora account. The table is managed outside Alembic."""
+
+    __tablename__ = "user_google_identities"
+    __table_args__ = (
+        CheckConstraint("length(google_sub) > 0", name="user_google_identities_google_sub_nonempty"),
+        {"schema": "public"},
+    )
+
+    google_sub = Column(String(255), primary_key=True)
+    user_id = Column(UUID(as_uuid=True), ForeignKey(User.id, ondelete="CASCADE"), unique=True, nullable=False)
 
 
 class UserProfile(Base):

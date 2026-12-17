@@ -16,12 +16,14 @@ export type RequestErrorKind = 'config' | 'connection' | 'timeout' | 'client' | 
 export class AuthRequestError extends Error {
   readonly kind: RequestErrorKind;
   readonly status?: number;
+  readonly retryAfterSeconds?: number;
 
-  constructor(message: string, kind: RequestErrorKind, status?: number) {
+  constructor(message: string, kind: RequestErrorKind, status?: number, retryAfterSeconds?: number) {
     super(message);
     this.name = 'AuthRequestError';
     this.kind = kind;
     this.status = status;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -54,6 +56,8 @@ export interface ApiClientOptions {
   timeoutMs?: number;
   log?: (level: 'info' | 'warn', line: string) => void;
   now?: () => number;
+  /** Log endpoint and status, never the server detail or transport exception. */
+  sensitive?: boolean;
 }
 
 const defaultLog = (level: 'info' | 'warn', line: string): void => { (level === 'warn' ? console.warn : console.log)(line); };
@@ -103,8 +107,8 @@ export async function apiRequest<T>(options: ApiClientOptions, path: string, ini
     });
   } catch (error) {
     const timedOut = controller.signal.aborted;
-    const reason = error instanceof Error ? `${error.name}: ${clip(error.message, 100)}` : 'unknown error';
-    log('warn', `[Velnora API] ${method} ${url} -> no response (${timedOut ? 'timeout' : 'network failure'}: ${reason}) after ${now() - started} ms`);
+    const reason = !options.sensitive && error instanceof Error ? `: ${error.name}: ${clip(error.message, 100)}` : '';
+    log('warn', `[Velnora API] ${method} ${url} -> no response (${timedOut ? 'timeout' : 'network failure'}${reason}) after ${now() - started} ms`);
     throw new AuthRequestError(timedOut ? MESSAGES.timeout : MESSAGES.connection, timedOut ? 'timeout' : 'connection');
   } finally {
     clearTimeout(timer);
@@ -117,8 +121,10 @@ export async function apiRequest<T>(options: ApiClientOptions, path: string, ini
     const kind: RequestErrorKind = response.status >= 500 ? 'server' : 'client';
     const message = detail
       ?? ([502, 503, 504].includes(response.status) ? MESSAGES.starting : response.status >= 500 ? MESSAGES.unavailable : MESSAGES.generic4xx);
-    log('warn', `[Velnora API] ${method} ${url} -> HTTP ${response.status} (${kind} error) in ${took} ms${detail ? `: "${clip(detail)}"` : ' (no error message in the response)'}`);
-    throw new AuthRequestError(message, kind, response.status);
+    const logDetail = options.sensitive ? '' : detail ? `: "${clip(detail)}"` : ' (no error message in the response)';
+    log('warn', `[Velnora API] ${method} ${url} -> HTTP ${response.status} (${kind} error) in ${took} ms${logDetail}`);
+    const retryAfter = Number(response.headers.get('Retry-After'));
+    throw new AuthRequestError(message, kind, response.status, Number.isSafeInteger(retryAfter) && retryAfter > 0 ? retryAfter : undefined);
   }
   log('info', `[Velnora API] ${method} ${url} -> HTTP ${response.status} in ${took} ms`);
   return body as T;

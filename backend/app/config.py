@@ -86,6 +86,7 @@ class Settings:
     jwt_refresh_token_expire_days: int
     cors_origins: tuple[str, ...]
     log_level: str
+    google_web_client_id: Optional[str] = None
 
     @property
     def is_production(self) -> bool:
@@ -177,6 +178,7 @@ def load_settings(env: Optional[Mapping[str, str]] = None) -> Settings:
         jwt_refresh_token_expire_days=refresh_days,
         cors_origins=origins,
         log_level=log_level,
+        google_web_client_id=_first(env, "GOOGLE_WEB_CLIENT_ID"),
     )
 
 

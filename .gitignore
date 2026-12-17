@@ -70,3 +70,5 @@ __pycache__/
 .vscode/
 .idea/
 Thumbs.db
+
+.tmp-google-auth-pg-*/
