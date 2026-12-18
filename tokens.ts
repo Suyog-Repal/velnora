@@ -53,6 +53,7 @@ export const palette = {
   purpleHeroStart: '#42247F',
   purpleGradientBright: '#7B5CF6',
   welcomeBorder: '#E6E3F0',
+  checkboxBorder: '#746E83',
   foodOrange: '#F97316',
   black: '#000000',
   amber: '#A86B12',
@@ -132,6 +133,7 @@ export function applyScheme(dark: boolean): void {
   palette.info = dark ? '#63B7F5' : '#2F6FB5';
   palette.investmentText = dark ? '#A9B7FF' : '#3B4FC4';
   palette.report = dark ? PURPLE_ACCENT_TEXT.dark : PURPLE_ACCENT_TEXT.light;
+  palette.checkboxBorder = dark ? '#AAA5B9' : '#746E83';
   palette.amber = dark ? '#F0C36B' : '#8A5300';
   // Text colours must read on every surface of the scheme, so they are checked against the least contrasting one
   // (light: the secondary background; dark: the elevated surface), which covers cards, page and inputs too.

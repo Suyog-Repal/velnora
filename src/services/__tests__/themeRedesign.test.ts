@@ -10,6 +10,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import './welcomeScreen.test.ts';
+import './transactionsFilters.test.ts';
 import { DEFAULT_THEME_MODE, applyScheme, contrastRatio, palette, parseThemeMode, semantic, themeColors } from '../../../tokens.ts';
 import {
   DEFAULT_QUICK_ACCESS, QUICK_ACCESS_LABELS, move, normalizeQuickAccess, reviewCta, serializeQuickAccess, setVisible, todaySummaryLine, visibleShortcuts,

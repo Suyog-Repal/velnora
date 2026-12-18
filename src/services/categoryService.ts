@@ -27,7 +27,7 @@ export function fallbackColor(name: string): string {
 interface CategoryRow { id: string; user_id: string | null; name: string; transaction_type: string; icon: string | null; color: string | null; is_custom: number }
 
 /** Categories visible to a scope: shared defaults/system + that scope's own custom categories. Duplicate names collapse. */
-export async function listCategories(db: IDatabase, scope: Scope): Promise<CategoryView[]> {
+export async function listCategories(db: IDatabase, scope: Scope, opts: { includeDuplicateNames?: boolean } = {}): Promise<CategoryView[]> {
   const rows = await db.getAllAsync<CategoryRow>(
     `SELECT id, user_id, name, transaction_type, icon, color, is_custom FROM categories
      WHERE archived_at IS NULL AND (is_custom = 0 OR (is_custom = 1 AND (user_id = ? OR (user_id IS NULL AND ? IS NULL))))
@@ -39,7 +39,7 @@ export async function listCategories(db: IDatabase, scope: Scope): Promise<Categ
   for (const r of rows) {
     const type: 'income' | 'expense' = r.transaction_type === 'income' ? 'income' : 'expense';
     const key = `${r.name.trim().toLowerCase()}|${type}`;
-    if (seen.has(key)) continue;
+    if (!opts.includeDuplicateNames && seen.has(key)) continue;
     seen.add(key);
     out.push({ id: r.id, name: r.name, type, icon: r.icon ?? 'Tag', color: r.color ?? fallbackColor(r.name), isCustom: r.is_custom === 1 });
   }
