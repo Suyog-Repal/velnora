@@ -55,13 +55,20 @@ const sessionStore = createSessionStore<Session>(failureInjector.wrap({
   onEvent: (event, detail) => diag(event, event === 'load_session' ? { result: detail?.result } : { retry: detail?.retry }),
 });
 
-export const saveSession = (session: Session): Promise<void> => sessionStore.save(session);
+let sessionVersion = 0;
+let sessionClearsInProgress = 0;
+export const saveSession = (session: Session): Promise<void> => { sessionVersion += 1; return sessionStore.save(session); };
 /** The stored session, or null for any reason it cannot be had. Never deletes anything (safe for background tasks). */
 export const loadSession = (): Promise<Session | null> => sessionStore.load();
 /** Like loadSession, but says why there is none (missing, read_error, parse_error, invalid_shape) so the app can explain. */
 export const loadSessionDetailed = () => sessionStore.loadDetailed();
 /** `site` names the call site (e.g. 'logout', 'launch_expired') so diagnostics can say WHY a session ended. */
-export const clearSession = (site: string): Promise<void> => { diag('session_cleared', { site }); return sessionStore.clear(); };
+export const clearSession = async (site: string): Promise<void> => {
+  sessionVersion += 1;
+  sessionClearsInProgress += 1;
+  diag('session_cleared', { site });
+  try { await sessionStore.clear(); } finally { sessionClearsInProgress -= 1; }
+};
 /** Tries a deferred session write again now (call when the app returns to the foreground). */
 export const flushPendingSession = (): Promise<boolean> => sessionStore.flushPending();
 
@@ -82,6 +89,11 @@ export async function login(email: string, password: string): Promise<Session> {
 }
 
 export async function refreshSession(session: Session): Promise<Session> {
+  const startedVersion = sessionVersion;
+  const active = await loadSession();
+  if (!active || active.user.id !== session.user.id || startedVersion !== sessionVersion || sessionClearsInProgress > 0) {
+    throw new Error('Session changed during refresh');
+  }
   let next: Session;
   try {
     next = expectSession<Session>(await request<unknown>(AUTH_PATHS.refresh, { method: 'POST', body: JSON.stringify({ refresh_token: session.refresh_token }) }));
@@ -89,8 +101,11 @@ export async function refreshSession(session: Session): Promise<Session> {
   } catch (err) {
     // The HTTP status when the server answered, otherwise what kind of failure it was (timeout / connection / config).
     diag('refresh_http', err instanceof AuthRequestError ? { status: err.status, kind: err.kind } : { kind: 'unknown' });
+    if (startedVersion !== sessionVersion || sessionClearsInProgress > 0) throw new Error('Session changed during refresh');
     throw err;
   }
+  // A refresh started before sign-out or a different sign-in must not restore the old account.
+  if (startedVersion !== sessionVersion || sessionClearsInProgress > 0) throw new Error('Session changed during refresh');
   // The server has already rotated the token: these are the only valid tokens now. A failed write must not lose them.
   failureInjector.arm(); // debug builds only: no effect otherwise
   await sessionStore.persistIssued(next);
@@ -128,17 +143,14 @@ export async function clearLocalUserData(): Promise<void> {
 }
 
 export async function logout(session: Session): Promise<void> {
-  try {
-    await request(AUTH_PATHS.logout, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${session.access_token}` },
-      body: JSON.stringify({ refresh_token: session.refresh_token }),
-    });
-  } finally {
-    await clearSession('logout');
-    // Do NOT delete local SQLite records or sync_queue on logout!
-    // Unsynchronized SMS and offline transactions are preserved for session.user.id.
-  }
+  await clearSession('logout');
+  // Server revocation is best effort. A sleeping or unreachable server must not hold the sign-out screen open.
+  void request(AUTH_PATHS.logout, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${session.access_token}` },
+    body: JSON.stringify({ refresh_token: session.refresh_token }),
+  }).catch(() => undefined);
+  // Local SQLite records and sync_queue remain owned by this account.
 }
 
 export function requestPasswordReset(email: string): Promise<{ detail: string }> {

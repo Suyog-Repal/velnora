@@ -5,11 +5,13 @@ import { reservedCategories, type Classification } from '../ui/transactionPresen
  * The one transaction row of the app: the Transactions list, Home's recent list and a person's payments all use it.
  * Display only; formatting comes from transactionRowModel (unit tested).
  */
-import { memo } from 'react';
+import { memo, useState, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { palette, tint } from '../../theme';
 import { type } from '../../typography';
 import { ArrowDownLeft, CATEGORY_ICON_MAP, CloudOff, MapPin, MessageSquare, ReceiptIcon } from '../../icons';
+import { RowMetaTag, ROW_META_TAG } from './RowMetaTag';
+import { rowMetaParts, rowTagsWrap } from './transactionRowMetaModel';
 import type { Colors } from '../ui/common';
 import type { TransactionEntity } from '../db/types';
 import { relativeDay, rowModel, timeOfDay, type RowDirection, type RowSyncState, type SourceTag } from './transactionRowModel';
@@ -57,21 +59,44 @@ function CategoryTile({ direction, color, icon }: { direction: RowDirection; col
   </View>;
 }
 
-function SourceChip({ tag, colors }: { tag: SourceTag; colors: Colors }) {
-  const sms = tag.kind === 'sms';
-  const fg = sms ? palette.report : colors.muted;
-  const appLogo = hasPaymentAppLogo(tag.label);
-  return <View style={{ flexDirection: 'row', alignItems: 'center', borderRadius: 6, paddingHorizontal: 7, paddingVertical: 1, marginLeft: 6, flexShrink: 0,
-    backgroundColor: sms ? tint(palette.report, 0.14) : (colors.canvas2 ?? colors.border) }}>
-    {appLogo ? <View style={{ marginRight: 5 }}><PaymentAppLogo appId={tag.label} size={14} colors={colors} /></View> : sms ? <MessageSquare size={10} color={fg} strokeWidth={2.4} style={{ marginRight: 3 }} /> : null}
-    <Text style={{ fontSize: 11, lineHeight: 15, fontWeight: '600', color: fg }} numberOfLines={1}>{tag.label}</Text>
-  </View>;
-}
-
-function ClassificationChip({ label, investment, colors }: { label: string; investment: boolean; colors: Colors }) {
-  return <View style={{ borderRadius: 6, paddingHorizontal: 7, paddingVertical: 1, marginLeft: 6, flexShrink: 0,
-    backgroundColor: investment ? palette.emeraldSoft : palette.neutralBg }}>
-    <Text numberOfLines={1} style={{ fontSize: 11, lineHeight: 15, fontWeight: '600', color: investment ? palette.report : colors.muted }}>{label}</Text>
+function TransactionRowMeta(p: TransactionRowProps & { reserved: (typeof reservedCategories)[Classification] | null }) {
+  const { category, time } = rowMetaParts(p.category, p.when, p.metadata, !!p.reserved);
+  const [widths, setWidths] = useState<{ available: number; time: number; tags: Record<string, number> }>({ available: 0, time: 0, tags: {} });
+  const measure = (key: string, width: number) => setWidths((current) => {
+    if (Math.abs((key === 'available' ? current.available : key === 'time' ? current.time : current.tags[key]) - width) < 0.5) return current;
+    if (key === 'available') return { ...current, available: width };
+    if (key === 'time') return { ...current, time: width };
+    return { ...current, tags: { ...current.tags, [key]: width } };
+  });
+  const sourceIcon = hasPaymentAppLogo(p.source.label)
+    ? <PaymentAppLogo appId={p.source.label} size={ROW_META_TAG.logoSize} colors={p.colors} />
+    : p.source.kind === 'sms' ? <MessageSquare size={12} color={palette.report} strokeWidth={2.4} /> : undefined;
+  const tags: { key: string; node: ReactNode }[] = [];
+  if (p.reserved) tags.push({ key: 'classification', node: <RowMetaTag label={p.reserved.chip}
+    color={p.classification === 'investment' ? palette.report : p.colors.muted}
+    backgroundColor={p.classification === 'investment' ? palette.emeraldSoft : palette.neutralBg} /> });
+  tags.push({ key: 'source', node: <RowMetaTag label={p.source.label}
+    color={p.source.kind === 'sms' ? palette.report : p.colors.muted}
+    backgroundColor={p.source.kind === 'sms' ? tint(palette.report, 0.14) : (p.colors.canvas2 ?? p.colors.border)} icon={sourceIcon} /> });
+  if (p.hasLocation) tags.push({ key: 'location', node: <View accessibilityLabel="Has location"><MapPin size={12} color={p.colors.muted} /></View> });
+  if (p.hasReceipt) tags.push({ key: 'receipt', node: <View accessibilityLabel="Has receipt"><ReceiptIcon size={12} color={p.colors.muted} /></View> });
+  const ready = widths.available > 0 && (!time || widths.time > 0) && tags.every(({ key }) => widths.tags[key] > 0);
+  const wrap = ready && rowTagsWrap(widths.available, widths.time, tags.map(({ key }) => widths.tags[key]), !!category);
+  const renderTags = () => tags.map(({ key, node }) => <View key={key} style={{ flexShrink: 0 }}
+    onLayout={(event) => measure(key, event.nativeEvent.layout.width)}>{node}</View>);
+  const tagStyle = wrap
+    ? { flexDirection: 'row' as const, flexWrap: 'wrap' as const, alignItems: 'center' as const, columnGap: 6, rowGap: 4, marginTop: 4 }
+    : { flexDirection: 'row' as const, alignItems: 'center' as const, columnGap: 6, marginLeft: 6, flexShrink: 0 };
+  return <View style={{ minWidth: 0, marginTop: 2 }} onLayout={(event) => measure('available', event.nativeEvent.layout.width)}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', minWidth: 0 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1, minWidth: 0 }}>
+        {category ? <Text numberOfLines={1} ellipsizeMode="tail" style={{ ...type.caption, color: p.colors.muted, flexShrink: 1, minWidth: 0 }}>{category}</Text> : null}
+        {time ? <Text onLayout={(event) => measure('time', event.nativeEvent.layout.width)}
+          style={{ ...type.caption, color: p.colors.muted, flexShrink: 0 }}>{category ? ` · ${time}` : time}</Text> : null}
+      </View>
+      {!wrap ? <View style={tagStyle}>{renderTags()}</View> : null}
+    </View>
+    {wrap ? <View style={tagStyle}>{renderTags()}</View> : null}
   </View>;
 }
 
@@ -88,13 +113,7 @@ function TransactionRowBase(p: TransactionRowProps) {
     <CategoryTile direction={reserved ? 'expense' : p.direction} color={reserved?.color ?? p.categoryColor} icon={reserved?.icon ?? p.categoryIcon} />
     <View style={{ flex: 1, minWidth: 0, marginLeft: 12, marginRight: 10 }}>
       <Text numberOfLines={1} style={{ fontSize: 15, lineHeight: 20, fontWeight: '500', color: p.colors.text }}>{p.name}</Text>
-      <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2 }}>
-        <Text numberOfLines={1} style={{ ...type.caption, color: p.colors.muted, flexShrink: 1 }}>{p.metadata ?? (reserved ? p.when : `${p.category} · ${p.when}`)}</Text>
-        {reserved && <ClassificationChip label={reserved.chip} investment={p.classification === 'investment'} colors={p.colors} />}
-        <SourceChip tag={p.source} colors={p.colors} />
-        {p.hasLocation ? <View style={{ marginLeft: 5 }} accessibilityLabel="Has location"><MapPin size={12} color={p.colors.muted} /></View> : null}
-        {p.hasReceipt ? <View style={{ marginLeft: 5 }} accessibilityLabel="Has receipt"><ReceiptIcon size={12} color={p.colors.muted} /></View> : null}
-      </View>
+      <TransactionRowMeta {...p} reserved={reserved} />
     </View>
     <View style={{ alignItems: 'flex-end', flexShrink: 0, maxWidth: '40%' }}>
       <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}

@@ -99,6 +99,7 @@ export function createSessionStore<S>(port: SessionStorePort, options: SessionSt
   let cancelRetry: (() => void) | null = null;
   let attempt = 0;
   let writing = false;
+  let activeWrite: Promise<void> | null = null;
 
   const stopRetrying = () => { cancelRetry?.(); cancelRetry = null; attempt = 0; };
 
@@ -107,7 +108,8 @@ export function createSessionStore<S>(port: SessionStorePort, options: SessionSt
     writing = true;
     const snapshot = pending;
     try {
-      await port.write(JSON.stringify(snapshot));
+      activeWrite = port.write(JSON.stringify(snapshot));
+      await activeWrite;
       emit('save_session_ok', attempt > 0 ? { retry: attempt } : undefined);
       if (pending === snapshot) { pending = null; stopRetrying(); } // a newer pending session keeps retrying
       return true;
@@ -115,6 +117,7 @@ export function createSessionStore<S>(port: SessionStorePort, options: SessionSt
       emit('save_session_fail', { retry: attempt });
       return false;
     } finally {
+      activeWrite = null;
       writing = false;
     }
   }
@@ -184,6 +187,8 @@ export function createSessionStore<S>(port: SessionStorePort, options: SessionSt
     async clear(): Promise<void> {
       stopRetrying();
       pending = null;
+      // A refresh write already in flight must finish before removal, or it could restore a signed-out session.
+      await activeWrite?.catch(() => undefined);
       await port.remove();
     },
   };

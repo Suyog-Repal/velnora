@@ -124,6 +124,23 @@ async function main() {
     assert.equal(port.removed, 1);
   });
 
+  await test('sign out waits for an in-flight refresh write before removing the session', async () => {
+    let stored: string | null = null;
+    let releaseWrite!: () => void;
+    const writeGate = new Promise<void>((resolve) => { releaseWrite = resolve; });
+    const store = createSessionStore<S>({
+      read: async () => stored,
+      write: async (value) => { await writeGate; stored = value; },
+      remove: async () => { stored = null; },
+    });
+    const saving = store.persistIssued(session('r2'));
+    const clearing = store.clear();
+    releaseWrite();
+    await Promise.all([saving, clearing]);
+    assert.equal(stored, null);
+    assert.equal(await store.load(), null);
+  });
+
   await test('login save reports a failed write to the caller and clears an older pending session', async () => {
     const port = new FakeStore(); const clock = fakeClock();
     port.failWrites = 1;
