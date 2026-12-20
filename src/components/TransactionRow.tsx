@@ -64,7 +64,7 @@ function SourceChip({ tag, colors }: { tag: SourceTag; colors: Colors }) {
   return <View style={{ flexDirection: 'row', alignItems: 'center', borderRadius: 6, paddingHorizontal: 7, paddingVertical: 1, marginLeft: 6, flexShrink: 0,
     backgroundColor: sms ? tint(palette.report, 0.14) : (colors.canvas2 ?? colors.border) }}>
     {appLogo ? <View style={{ marginRight: 5 }}><PaymentAppLogo appId={tag.label} size={14} colors={colors} /></View> : sms ? <MessageSquare size={10} color={fg} strokeWidth={2.4} style={{ marginRight: 3 }} /> : null}
-    <Text style={{ fontSize: 11, lineHeight: 15, fontWeight: '600', color: fg }} numberOfLines={1}>{tag.label === 'Google Pay' ? 'GPay' : tag.label}</Text>
+    <Text style={{ fontSize: 11, lineHeight: 15, fontWeight: '600', color: fg }} numberOfLines={1}>{tag.label}</Text>
   </View>;
 }
 
