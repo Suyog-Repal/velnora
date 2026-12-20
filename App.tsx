@@ -78,8 +78,9 @@ import { WelcomeName } from './src/screens/WelcomeName';
 import { NameSheet } from './src/components/NameSheet';
 import { getProfilePhoto } from './src/services/profilePhoto';
 import { getDisplayName, initialOf, markNamePrompted, resolveDisplayName, setDisplayName, shouldPromptForName } from './src/services/profileService';
-import { appLock } from './src/services/appLock';
+import { appLock, appLockPrompt } from './src/services/appLock';
 import { AppLockGate } from './src/screens/AppLockGate';
+import { AppLockSetup } from './src/components/AppLockSetup';
 import { VelnoraLogo } from './src/ui/VelnoraLogo';
 import { PermissionSetup } from './src/components/PermissionSetup';
 import { QuickAddSheet } from './src/screens/QuickAddSheet';
@@ -139,11 +140,30 @@ export default function App() {
   const [lockBusy, setLockBusy] = useState(false);
   const [lockToggleBusy, setLockToggleBusy] = useState(false);
   const [lockError, setLockError] = useState('');
+  const [lockPromptReady, setLockPromptReady] = useState(false);
+  const [lockPromptPending, setLockPromptPending] = useState(false);
+  const [mainAccess, setMainAccess] = useState(false);
   const authenticating = useRef(false);
   const autoPromptPending = useRef(false);
 
+  useEffect(() => {
+    void appLockPrompt.pending().then(setLockPromptPending).catch(() => undefined).finally(() => setLockPromptReady(true));
+  }, []);
+  const onboardingCompleted = useCallback(() => {
+    if (lockEnabled) return;
+    void appLockPrompt.start().then((started) => { if (started) setLockPromptPending(true); }).catch(() => undefined);
+  }, [lockEnabled]);
+  const finishLockPrompt = useCallback(() => {
+    setLockPromptPending(false);
+    void appLockPrompt.finish().catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    if (lockEnabled && lockPromptPending) finishLockPrompt();
+  }, [lockEnabled, lockPromptPending, finishLockPrompt]);
+
   const checkLock = useCallback(async () => {
     setLockState('checking'); setLockError('');
+    setMainAccess(false);
     try {
       const enabled = await appLock.enabled();
       setLockEnabled(enabled);
@@ -176,15 +196,17 @@ export default function App() {
   }, []);
 
   const changeLock = useCallback(async (enabled: boolean) => {
-    if (authenticating.current) return;
+    if (authenticating.current) return 'cancelled' as const;
     authenticating.current = true;
     setLockToggleBusy(true);
     try {
       const result = await appLock.change(enabled);
       if (result === 'not_configured') Alert.alert('Set up a phone screen lock', 'Add a PIN, pattern, password, or biometric unlock in your phone settings first.');
       if (result === 'changed') setLockEnabled(enabled);
+      return result;
     } catch {
       Alert.alert('Could not change app lock', 'Please try again. Your current setting was kept.');
+      return 'error' as const;
     } finally {
       authenticating.current = false;
       setLockToggleBusy(false);
@@ -196,6 +218,7 @@ export default function App() {
       if (state === 'background' && lockEnabled && !authenticating.current) {
         autoPromptPending.current = true;
         setLockError('');
+        setMainAccess(false);
         setLockState('locked');
       }
       if (state === 'active' && lockState === 'locked' && autoPromptPending.current && !authenticating.current) void unlock();
@@ -209,8 +232,12 @@ export default function App() {
   }, [lockState, unlock]);
   // SafeAreaProvider: required by useSafeAreaInsets (tab bar / FAB sit above the system navigation bar, edge-to-edge).
   return <SafeAreaProvider><View style={{ flex: 1 }}>
-    {lockState === 'unlocked' ? <><AppInner onReady={() => setAppReady(true)} settled={splashDone} lockEnabled={lockEnabled} lockBusy={lockToggleBusy} onLockChange={changeLock} />
-      {!splashDone && <Splash ready={appReady} onFinish={() => setSplashDone(true)} />}<PermissionSetup enabled={splashDone} /></> :
+    {lockState === 'unlocked' ? <><AppInner onReady={() => setAppReady(true)} settled={splashDone} lockEnabled={lockEnabled} lockBusy={lockToggleBusy} onLockChange={changeLock} onOnboardingComplete={onboardingCompleted} onMainAccessChange={setMainAccess} />
+      {!splashDone && <Splash ready={appReady} onFinish={() => setSplashDone(true)} />}
+      <PermissionSetup enabled={splashDone && lockPromptReady && !lockPromptPending} />
+      <AppLockSetup visible={splashDone && lockPromptReady && lockPromptPending && mainAccess && !lockEnabled} busy={lockToggleBusy}
+        onEnable={() => { void changeLock(true).then((result) => { if (result === 'changed') finishLockPrompt(); }); }}
+        onNotNow={finishLockPrompt} /></> :
       <AppLockGate checking={lockState === 'checking'} readError={lockState === 'error'} busy={lockBusy} error={lockError} onUnlock={() => void unlock()} onRetry={() => void checkLock()} />}
   </View></SafeAreaProvider>;
 }
@@ -220,7 +247,7 @@ type GooglePending =
   | { kind: 'registration'; email: string; idToken: string }
   | { kind: 'link'; email: string; proof: string; expiresAt: number };
 
-function AppInner({ onReady, settled, lockEnabled, lockBusy, onLockChange }: { onReady: () => void; settled: boolean; lockEnabled: boolean; lockBusy: boolean; onLockChange: (enabled: boolean) => void }) {
+function AppInner({ onReady, settled, lockEnabled, lockBusy, onLockChange, onOnboardingComplete, onMainAccessChange }: { onReady: () => void; settled: boolean; lockEnabled: boolean; lockBusy: boolean; onLockChange: (enabled: boolean) => void; onOnboardingComplete: () => void; onMainAccessChange: (allowed: boolean) => void }) {
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authScreen, setAuthScreen] = useState<'welcome' | 'signup' | 'signin' | 'forgot' | 'guestName'>('welcome');
@@ -527,6 +554,9 @@ function AppInner({ onReady, settled, lockEnabled, lockBusy, onLockChange }: { o
   // Reactive transaction loading: scoped to the signed-in user, or to local guest records when in guest mode.
   const inGuest = !session && guestMode && !showAuth;
   useEffect(() => {
+    onMainAccessChange(authReady && dbReady && (!!session || inGuest) && !showAuth && !namePromptDue && importPrompt === null);
+  }, [authReady, dbReady, session, inGuest, showAuth, namePromptDue, importPrompt, onMainAccessChange]);
+  useEffect(() => {
     let isMounted = true;
     if (session?.user?.id) {
       void getTransactions(session.user.id).then((storedTx) => {
@@ -823,6 +853,7 @@ function AppInner({ onReady, settled, lockEnabled, lockBusy, onLockChange }: { o
         const next = await googleAuth.register(googlePending.idToken, name);
         clearGooglePrompt();
         await finishAuthentication(next);
+        onOnboardingComplete();
       }, 'registration');
     }
     if (Date.now() >= googlePending.expiresAt) {
@@ -848,6 +879,7 @@ function AppInner({ onReady, settled, lockEnabled, lockBusy, onLockChange }: { o
     await runAuthRequest(async () => {
       const next = screen === 'signup' ? await register(fullName.trim(), normalizedEmail, password) : await login(normalizedEmail, password);
       await finishAuthentication(next);
+      if (screen === 'signup') onOnboardingComplete();
     });
   };
   const submitForgot = () => runAuthRequest(async () => {
@@ -980,6 +1012,7 @@ function AppInner({ onReady, settled, lockEnabled, lockBusy, onLockChange }: { o
     setLocalName(await getDisplayName(db));
     try { await setGuestModeChosen(true); } catch { /* guest mode still works for this run */ }
     setGuestMode(true); setShowAuth(false);
+    onOnboardingComplete();
   };
   const saveName = async (name: string) => {
     const db = getServiceDb();

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createAppLock } from '../appLockCore.ts';
+import { createAppLock, createAppLockPrompt } from '../appLockCore.ts';
 
 let saved: string | null = null;
 let level = 0;
@@ -36,4 +36,17 @@ assert.equal(await lock.enabled(), false);
 saved = 'unexpected';
 await assert.rejects(lock.enabled(), /Invalid app lock setting/, 'an unreadable preference must not silently turn the lock off');
 assert.deepEqual(prompts, ['enable', 'enable', 'unlock', 'disable', 'unlock', 'disable']);
+
+let promptAnswer: string | null = null;
+const onboarding = createAppLockPrompt({
+  read: async () => promptAnswer,
+  write: async (value) => { promptAnswer = value; },
+});
+assert.equal(await onboarding.pending(), false);
+assert.equal(await onboarding.start(), true, 'first setup offers app lock');
+assert.equal(await onboarding.pending(), true, 'interrupted setup keeps the prompt pending');
+assert.equal(await onboarding.start(), false, 'a second account cannot restart the prompt');
+await onboarding.finish();
+assert.equal(await onboarding.pending(), false);
+assert.equal(await onboarding.start(), false, 'Not now is remembered across account changes');
 console.log('app lock tests passed');

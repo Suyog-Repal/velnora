@@ -129,7 +129,7 @@ export function PermissionSetup({ enabled }: { enabled: boolean }) {
   const ink = dark ? palette.darkText : palette.ink;
   const sub = dark ? palette.darkMuted : palette.muted;
   const Icon = copy?.icon ?? Bell;
-  return <Modal visible={!!copy && !systemDialogOpen} transparent animationType="fade" statusBarTranslucent onRequestClose={() => { if (step) finish(step, 'declined'); }}>
+  return <Modal visible={enabled && !!copy && !systemDialogOpen} transparent animationType="fade" statusBarTranslucent onRequestClose={() => { if (step) finish(step, 'declined'); }}>
     <View style={s.backdrop}>
       <View style={[s.card, { backgroundColor: surface, borderColor: dark ? palette.darkBorder : 'transparent', borderWidth: dark ? 1 : 0 }]} accessibilityViewIsModal>
         <View style={[s.iconWrap, { backgroundColor: `${accent}22` }]}><Icon size={30} color={accent} /></View>

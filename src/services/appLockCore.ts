@@ -1,5 +1,19 @@
 /** Device-local app lock policy. Authentication is delegated to the operating system. */
 export const APP_LOCK_KEY = 'velnora.app-lock.enabled.v1';
+export const APP_LOCK_PROMPT_KEY = 'velnora.app-lock.onboarding.v1';
+
+/** A device-wide, one-time choice. A pending prompt survives an interrupted onboarding. */
+export function createAppLockPrompt(port: { read(): Promise<string | null>; write(value: 'pending' | 'done'): Promise<void> }) {
+  return {
+    async pending(): Promise<boolean> { return (await port.read()) === 'pending'; },
+    async start(): Promise<boolean> {
+      if (await port.read() !== null) return false;
+      await port.write('pending');
+      return true;
+    },
+    async finish(): Promise<void> { await port.write('done'); },
+  };
+}
 
 export interface AppLockPort {
   read(): Promise<string | null>;

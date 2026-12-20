@@ -1,6 +1,12 @@
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
-import { APP_LOCK_KEY, createAppLock } from './appLockCore';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { APP_LOCK_KEY, APP_LOCK_PROMPT_KEY, createAppLock, createAppLockPrompt } from './appLockCore';
+
+export const appLockPrompt = createAppLockPrompt({
+  read: () => AsyncStorage.getItem(APP_LOCK_PROMPT_KEY),
+  write: (value) => AsyncStorage.setItem(APP_LOCK_PROMPT_KEY, value),
+});
 
 export const appLock = createAppLock({
   read: () => SecureStore.getItemAsync(APP_LOCK_KEY),
