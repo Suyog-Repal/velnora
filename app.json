@@ -51,6 +51,7 @@
         }
       ],
       "expo-secure-store",
+      ["expo-local-authentication", { "faceIDPermission": "Allow Velnora to use Face ID to unlock the app." }],
       "expo-sharing",
       "expo-status-bar",
       [

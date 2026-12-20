@@ -1,4 +1,4 @@
-import { CircleCheck, Store, QrCode, ChevronRight } from 'lucide-react-native';
+import { CircleCheck, Store, QrCode, ChevronRight, Fingerprint } from 'lucide-react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { BankLogo } from '../ui/BankLogo';
 import { payeeInitials } from '../components/payeeRowModel';
@@ -13,7 +13,7 @@ import { isSmsDetectionAvailable } from '../../sms';
 import { CaptureHealthSheet } from './CaptureHealthView';
 import { Segmented, Sheet, type Colors } from '../ui/common';
 import { AmountText, cardSurface, StatusChip } from '../ui/display';
-import { Group, NavRow, Tap } from '../ui/rows';
+import { Group, NavRow, SwitchRow, Tap } from '../ui/rows';
 import { PaymentDetailsSheet } from './PaymentDetails';
 import { useReduceMotion } from '../ui/motion';
 import { profileCashFigures, type CashFlowSummary, type LedgerHealth } from '../services/cashFlowService';
@@ -76,10 +76,12 @@ export function profileStats(transactions: TransactionEntity[]) {
   return { pending, failed };
 }
 
-export function ProfileView({ refreshKey, active, onEditProfile, session, displayName, photoUri, colors, transactions, cashFlow, health, online, onOpenSettings, onOpenPrivacy, onOpenCategories, onOpenAliases, onOpenReview, onOpenAccounts, onOpenInvestments, onOpenImport, onOpenImportPdf, reviewCount, onSignIn, onCreate, onLogout }: {
+export function ProfileView({ refreshKey, active, onEditProfile, session, displayName, photoUri, colors, transactions, cashFlow, health, online, lockEnabled, lockBusy, onLockChange, onOpenSettings, onOpenPrivacy, onOpenCategories, onOpenAliases, onOpenReview, onOpenAccounts, onOpenInvestments, onOpenImport, onOpenImportPdf, reviewCount, onSignIn, onCreate, onLogout }: {
   /** Name and photo are changed in Settings › Profile. */
   refreshKey: number; active: boolean; onEditProfile: () => void; session: Session | null; displayName: string | null; photoUri: string | null; colors: Colors;
-  transactions: TransactionEntity[]; cashFlow: CashFlowSummary; health: LedgerHealth; online: boolean; onOpenSettings: () => void; onOpenPrivacy: () => void; onOpenCategories: () => void; onOpenAliases: () => void; onOpenReview: () => void; onOpenAccounts: () => void; onOpenInvestments: () => void; onOpenImport: () => void; onOpenImportPdf: () => void; reviewCount: number; onSignIn: () => void; onCreate: () => void; onLogout: () => void;
+  transactions: TransactionEntity[]; cashFlow: CashFlowSummary; health: LedgerHealth; online: boolean;
+  lockEnabled: boolean; lockBusy: boolean; onLockChange: (enabled: boolean) => void;
+  onOpenSettings: () => void; onOpenPrivacy: () => void; onOpenCategories: () => void; onOpenAliases: () => void; onOpenReview: () => void; onOpenAccounts: () => void; onOpenInvestments: () => void; onOpenImport: () => void; onOpenImportPdf: () => void; reviewCount: number; onSignIn: () => void; onCreate: () => void; onLogout: () => void;
 }) {
   const cash = profileCashFigures(cashFlow, health);
   const accounts = useAccountsTotal(session?.user.id ?? null, refreshKey, active, true);
@@ -141,6 +143,14 @@ export function ProfileView({ refreshKey, active, onEditProfile, session, displa
         <NavRow iconColor={colors.muted} icon={<Settings size={18} color={colors.muted} />} title="Settings" subtitle="Appearance, sync and reminders" colors={colors} onPress={onOpenSettings} last />
       </Group>
       {session ? <Group title="Account" colors={colors}><NavRow icon={<ShieldCheck size={18} color={palette.emerald} />} title="Privacy and data" subtitle="Delete local data, how messages are read" colors={colors} onPress={onOpenPrivacy} last /></Group> : null}
+    </Reveal>
+
+    <Reveal index={i++}>
+      <Group title="Security" colors={colors}>
+        <SwitchRow icon={<Fingerprint size={20} color={palette.purpleFill} />} title="Biometric & screen lock"
+          subtitle="Use biometrics or your phone PIN to open Velnora" value={lockEnabled} onValueChange={onLockChange}
+          disabled={lockBusy} colors={colors} last />
+      </Group>
     </Reveal>
 
     {session ? <Reveal index={i++}>

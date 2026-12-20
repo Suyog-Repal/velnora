@@ -90,6 +90,9 @@ jobs:
       - name: Test transaction parser
         run: npm test
 
+      - name: Test app lock
+        run: npm run test:app-lock
+
       - name: Inspect Expo prebuild configuration
         run: npx expo config --type prebuild
 

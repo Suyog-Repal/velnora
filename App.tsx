@@ -4,6 +4,7 @@ import { PillButton, SectionLabel } from './src/ui/display';
 import { loadClassifications, type Classification } from './src/ui/transactionPresentation';
 import { toTitleCase } from './src/utils/format';
 import { StatusBar } from 'expo-status-bar';
+import * as SplashScreen from 'expo-splash-screen';
 import { AccessibilityInfo, ActivityIndicator, Alert, Animated, AppState, Image, Keyboard, KeyboardAvoidingView, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg';
@@ -77,6 +78,8 @@ import { WelcomeName } from './src/screens/WelcomeName';
 import { NameSheet } from './src/components/NameSheet';
 import { getProfilePhoto } from './src/services/profilePhoto';
 import { getDisplayName, initialOf, markNamePrompted, resolveDisplayName, setDisplayName, shouldPromptForName } from './src/services/profileService';
+import { appLock } from './src/services/appLock';
+import { AppLockGate } from './src/screens/AppLockGate';
 import { VelnoraLogo } from './src/ui/VelnoraLogo';
 import { PermissionSetup } from './src/components/PermissionSetup';
 import { QuickAddSheet } from './src/screens/QuickAddSheet';
@@ -131,8 +134,85 @@ export default function App() {
   const [splashDone, setSplashDone] = useState(false);
   // True once the local database and the stored-session read are done (never waits for the network).
   const [appReady, setAppReady] = useState(false);
+  const [lockState, setLockState] = useState<'checking' | 'locked' | 'unlocked' | 'error'>('checking');
+  const [lockEnabled, setLockEnabled] = useState(false);
+  const [lockBusy, setLockBusy] = useState(false);
+  const [lockToggleBusy, setLockToggleBusy] = useState(false);
+  const [lockError, setLockError] = useState('');
+  const authenticating = useRef(false);
+  const autoPromptPending = useRef(false);
+
+  const checkLock = useCallback(async () => {
+    setLockState('checking'); setLockError('');
+    try {
+      const enabled = await appLock.enabled();
+      setLockEnabled(enabled);
+      autoPromptPending.current = enabled;
+      setLockState(enabled ? 'locked' : 'unlocked');
+    } catch {
+      setLockError('Could not check your app lock. Try again.');
+      setLockState('error');
+    }
+  }, []);
+  useEffect(() => { void checkLock(); }, [checkLock]);
+  useEffect(() => {
+    if (lockState === 'locked' || lockState === 'error') void SplashScreen.hideAsync().catch(() => undefined);
+  }, [lockState]);
+
+  const unlock = useCallback(async () => {
+    if (authenticating.current) return;
+    authenticating.current = true;
+    autoPromptPending.current = false;
+    setLockBusy(true); setLockError('');
+    try {
+      if (await appLock.unlock()) setLockState('unlocked');
+      else setLockError('Your phone did not unlock Velnora. Tap Unlock to try again.');
+    } catch {
+      setLockError('Could not verify your phone’s screen lock. Tap Unlock to try again.');
+    } finally {
+      authenticating.current = false;
+      setLockBusy(false);
+    }
+  }, []);
+
+  const changeLock = useCallback(async (enabled: boolean) => {
+    if (authenticating.current) return;
+    authenticating.current = true;
+    setLockToggleBusy(true);
+    try {
+      const result = await appLock.change(enabled);
+      if (result === 'not_configured') Alert.alert('Set up a phone screen lock', 'Add a PIN, pattern, password, or biometric unlock in your phone settings first.');
+      if (result === 'changed') setLockEnabled(enabled);
+    } catch {
+      Alert.alert('Could not change app lock', 'Please try again. Your current setting was kept.');
+    } finally {
+      authenticating.current = false;
+      setLockToggleBusy(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'background' && lockEnabled && !authenticating.current) {
+        autoPromptPending.current = true;
+        setLockError('');
+        setLockState('locked');
+      }
+      if (state === 'active' && lockState === 'locked' && autoPromptPending.current && !authenticating.current) void unlock();
+    });
+    return () => sub.remove();
+  }, [lockEnabled, lockState, unlock]);
+  useEffect(() => {
+    if (lockState !== 'locked' || AppState.currentState !== 'active' || !autoPromptPending.current) return;
+    const timer = setTimeout(() => { if (autoPromptPending.current) void unlock(); }, 300);
+    return () => clearTimeout(timer);
+  }, [lockState, unlock]);
   // SafeAreaProvider: required by useSafeAreaInsets (tab bar / FAB sit above the system navigation bar, edge-to-edge).
-  return <SafeAreaProvider><View style={{ flex: 1 }}><AppInner onReady={() => setAppReady(true)} settled={splashDone} /><Splash ready={appReady} onFinish={() => setSplashDone(true)} /><PermissionSetup enabled={splashDone} /></View></SafeAreaProvider>;
+  return <SafeAreaProvider><View style={{ flex: 1 }}>
+    {lockState === 'unlocked' ? <><AppInner onReady={() => setAppReady(true)} settled={splashDone} lockEnabled={lockEnabled} lockBusy={lockToggleBusy} onLockChange={changeLock} />
+      {!splashDone && <Splash ready={appReady} onFinish={() => setSplashDone(true)} />}<PermissionSetup enabled={splashDone} /></> :
+      <AppLockGate checking={lockState === 'checking'} readError={lockState === 'error'} busy={lockBusy} error={lockError} onUnlock={() => void unlock()} onRetry={() => void checkLock()} />}
+  </View></SafeAreaProvider>;
 }
 
 const googleAuth = createGoogleAuthApi({ baseUrl: API_URL });
@@ -140,7 +220,7 @@ type GooglePending =
   | { kind: 'registration'; email: string; idToken: string }
   | { kind: 'link'; email: string; proof: string; expiresAt: number };
 
-function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean }) {
+function AppInner({ onReady, settled, lockEnabled, lockBusy, onLockChange }: { onReady: () => void; settled: boolean; lockEnabled: boolean; lockBusy: boolean; onLockChange: (enabled: boolean) => void }) {
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authScreen, setAuthScreen] = useState<'welcome' | 'signup' | 'signin' | 'forgot' | 'guestName'>('welcome');
@@ -977,7 +1057,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
       {visited.has('budgets') && <KeepAlive active={tab === 'budgets'}><BudgetsView onSeeSpending={(period) => { navTo('analytics'); setAnalyticsPeriod(period); }} scope={scope} categories={catViews} colors={colors} refreshKey={dataTick} /></KeepAlive>}
             {visited.has('people') && <KeepAlive active={tab === 'people'}><PeopleView key={`${peoplePreset}:${payTarget?.nonce ?? 0}`} initialTab={peoplePreset} initialFilter={payTarget ? 'pay' : undefined} initialExpectedId={payTarget?.itemId} transactions={transactions} categories={catViews} session={session} colors={colors} refreshKey={dataTick} onOpenTx={setOpenTx} onRetryTx={retrySync} onChanged={() => void reloadData()} onAddTransaction={() => openForm('expense')}
               onAddSplit={(g) => { openForm('expense'); split.reset(g ? setGroup({ ...emptyDraft(), enabled: true }, g.id, g.memberIds) : { ...emptyDraft(), enabled: true }); }} /></KeepAlive>}
-      {visited.has('profile') && <KeepAlive active={tab === 'profile'}><ProfileView refreshKey={dataTick} active={tab === 'profile' && !showSettings} onEditProfile={() => { setEditProfileName(true); setShowSettings(true); }} session={session} displayName={shownName} photoUri={photoUri} colors={colors} transactions={transactions} cashFlow={cashFlow} health={ledgerHealth} online={online} onOpenSettings={() => setShowSettings(true)} onOpenPrivacy={() => setShowPrivacy(true)}
+      {visited.has('profile') && <KeepAlive active={tab === 'profile'}><ProfileView refreshKey={dataTick} active={tab === 'profile' && !showSettings} onEditProfile={() => { setEditProfileName(true); setShowSettings(true); }} session={session} displayName={shownName} photoUri={photoUri} colors={colors} transactions={transactions} cashFlow={cashFlow} health={ledgerHealth} online={online} lockEnabled={lockEnabled} lockBusy={lockBusy} onLockChange={onLockChange} onOpenSettings={() => setShowSettings(true)} onOpenPrivacy={() => setShowPrivacy(true)}
         onOpenCategories={() => setShowCats(true)} onOpenAliases={() => setShowAliases(true)} reviewCount={ledgerHealth.needsReviewCount} onOpenReview={() => setShowReview(true)} onOpenAccounts={() => setShowAccounts(true)} onOpenInvestments={() => setShowInvestments(true)} onOpenImport={() => setShowImport('csv')} onOpenImportPdf={() => setShowImport('pdf')} onSignIn={() => openAuth('signin')} onCreate={() => openAuth('signup')}
         onLogout={async () => { if (!session) return; const userId = session.user.id; try { await logout(session); } catch { Alert.alert('Could not sign out', 'Velnora could not clear your saved sign-in. Please try again.'); return; } clearGoogleSignIn(); setSession(null); setSessionStale(false); setTransactions([]); setAuthScreen('welcome'); setShowAuth(true); void clearReviewNotifications(getServiceDb(), userId).catch(() => undefined); }} /></KeepAlive>}
       </Animated.View>
