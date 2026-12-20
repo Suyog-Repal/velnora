@@ -4,6 +4,7 @@ import { withWriteLock } from '../db/writeLock.ts';
 import { claimGuestSplitData } from './splitService.ts';
 import { claimGuestPaymentDetails } from './paymentDetails.ts';
 import { claimGuestInvestmentData } from '../investments/guestClaim.ts';
+import { claimGuestCashBalance } from './accountBalanceService.ts';
 import type { IDatabase } from '../db/types.ts';
 
 /**
@@ -163,6 +164,7 @@ export async function importGuestData(userId: string, database?: IDatabase): Pro
       // Split data (friends, groups, expenses, shares, settlements) is local-only: it changes owner with its transactions and is never queued.
       await claimGuestSplitData(db, id, skippedTo, now);
       await claimGuestPaymentDetails(db, id);
+      await claimGuestCashBalance(db, id);
       // Investments and the bank accounts they use (local only, never queued) go with the transactions.
       await claimGuestInvestmentData(db, id, skippedTo, now);
       // The account claim may have merged a guest account into an existing one.

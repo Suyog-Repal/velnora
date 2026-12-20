@@ -1,6 +1,7 @@
 import { getDatabase } from '../db/database.ts';
 import { withWriteLock } from '../db/writeLock.ts';
 import { deletePaymentDetails } from './paymentDetails.ts';
+import { deleteCashBalance } from './accountBalanceService.ts';
 import type { IDatabase } from '../db/types.ts';
 
 export interface LocalDataSummary {
@@ -76,6 +77,7 @@ export async function deleteUserLocalData(
       await db.runAsync('DELETE FROM group_members WHERE group_id IN (SELECT id FROM split_groups WHERE user_id = ?)', id);
       for (const table of ['split_expenses', 'split_groups', 'settlements', 'contacts']) await db.runAsync(`DELETE FROM ${table} WHERE user_id = ?`, id);
       await deletePaymentDetails(db, id);
+      await deleteCashBalance(db, id);
       const deleted = await db.runAsync('DELETE FROM transactions WHERE user_id = ?', id);
       await db.runAsync(
         'DELETE FROM app_metadata WHERE key IN (?, ?)',

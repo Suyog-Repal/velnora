@@ -1001,7 +1001,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
   }} />
   <ReviewSheet visible={showReview} session={session} colors={colors} onClose={() => setShowReview(false)} onComplete={setReviewTxId} />
   <CompleteTransactionSheet transactionId={reviewTxId} session={session} categories={catViews} colors={colors} onClose={() => setReviewTxId(null)} onChanged={() => void reloadData()} onEdit={(t) => { setOpenTxMode('edit'); setOpenTxState(t); }} />
-  <AccountsSheet visible={showAccounts} scope={scope} colors={colors} onClose={() => setShowAccounts(false)} onChanged={() => void reloadData()} />
+  <AccountsSheet visible={showAccounts} scope={scope} colors={colors} refreshKey={dataTick} onClose={() => setShowAccounts(false)} onChanged={() => void reloadData()} />
   <InvestmentsPage visible={showInvestments} scope={scope} colors={colors} onClose={() => setShowInvestments(false)} onOpenAccounts={() => { setShowInvestments(false); setShowAccounts(true); }} />
   <StatementImportSheet visible={showImport !== null} mode={showImport ?? 'csv'} scope={scope} session={session} categories={catViews} refreshSession={(stale) => sessionRefresher.current?.(stale) ?? Promise.resolve(null)} colors={colors} onClose={() => setShowImport(null)} onImported={() => { void reloadData(); if (session) void syncPendingTransactions(session); }} />
   <Sheet visible={showForm} onClose={closeForm} title="New transaction" handlesOnly colors={colors} footer={<>
@@ -1033,7 +1033,7 @@ function AppInner({ onReady, settled }: { onReady: () => void; settled: boolean 
     <RecordCategoryPicker names={formCategories} categories={catViews.filter((item) => item.type === direction)} value={category} colors={colors}
       onChange={(value) => { setCategory(value); setCategoryTouched(true); }} />
     <SectionLabel colors={colors}>{direction === 'income' ? 'Deposited to' : 'Paid from'}</SectionLabel>
-    <AccountPicker purple scope={scope} value={txAccount} onChange={setTxAccount} colors={colors} noneLabel="Cash or other" />
+    <AccountPicker purple cashHelper scope={scope} value={txAccount} onChange={setTxAccount} colors={colors} noneLabel="Cash or other" />
     {direction === 'expense' && <SplitSection split={split} totalPaise={manualPaise} colors={colors} />}
     <AttachmentSection purple draft={attachDraft} onChange={setAttachDraft} colors={colors} signedIn={!!session} receipt={{
       session, categories: catViews,

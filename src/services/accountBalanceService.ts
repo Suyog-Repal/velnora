@@ -3,6 +3,8 @@ import { withWriteLock } from '../db/writeLock.ts';
 import type { IDatabase } from '../db/types.ts';
 import type { Scope } from './categoryService.ts';
 import { parseMoneyToPaise } from './splitDraft.ts';
+import { MetadataRepository } from '../db/repositories/metadataRepository.ts';
+import { SQL_COUNTS_AS_EXPENSE } from './ledgerRules.ts';
 
 /**
  * Account balances, local only (never queued for sync). A stored balance is only ever what someone or something stated:
@@ -170,6 +172,84 @@ export interface BalanceView extends BalanceSnapshot {
   changes: number;
 }
 
+export interface CashBalanceView {
+  balance: BalanceView | null;
+  transactionCount: number;
+  monthSpentPaise: number;
+}
+
+const cashKey = (scope: Scope) => `cash_balance_${scope ?? 'guest'}`;
+
+function cashSnapshot(value: string | null, scope: Scope): BalanceSnapshot | null {
+  if (!value) return null;
+  try {
+    const data: unknown = JSON.parse(value);
+    if (!data || typeof data !== 'object') return null;
+    const { amount_paise, captured_at } = data as { amount_paise?: unknown; captured_at?: unknown };
+    if (!Number.isSafeInteger(amount_paise) || Number(amount_paise) < 0 || typeof captured_at !== 'string' || !Number.isFinite(Date.parse(captured_at))) return null;
+    return { id: cashKey(scope), user_id: scope, account_id: cashKey(scope), amount_paise: Number(amount_paise), captured_at,
+      source: 'manual', reliable: 1, source_ref: null, created_at: captured_at };
+  } catch { return null; }
+}
+
+export async function latestCashBalance(db: IDatabase, scope: Scope): Promise<BalanceSnapshot | null> {
+  return cashSnapshot(await new MetadataRepository(db).get(cashKey(scope)), scope);
+}
+
+/** One local baseline per person. The balance itself is always derived from transactions. */
+export async function setCashBalance(db: IDatabase, scope: Scope, amountPaise: number, now = new Date()): Promise<void> {
+  if (!Number.isSafeInteger(amountPaise) || amountPaise < 0 || amountPaise > MAX_ABS_PAISE || !Number.isFinite(now.getTime())) throw new Error('Enter a valid cash balance.');
+  await withWriteLock(() => new MetadataRepository(db).set(cashKey(scope), JSON.stringify({ amount_paise: amountPaise, captured_at: now.toISOString() })));
+  notifyAccountDataChanged(scope);
+}
+
+/** Called inside the guest-import transaction. A user's existing cash baseline always wins. */
+export async function claimGuestCashBalance(db: IDatabase, userId: string): Promise<void> {
+  const m = new MetadataRepository(db);
+  const guest = await m.get(cashKey(null));
+  if (guest && cashSnapshot(guest, null) && !(await m.get(cashKey(userId)))) {
+    await m.set(cashKey(userId), guest);
+    await m.delete(cashKey(null));
+  }
+}
+
+export async function deleteCashBalance(db: IDatabase, scope: Scope): Promise<void> {
+  await new MetadataRepository(db).delete(cashKey(scope));
+}
+
+async function deriveBalance(db: IDatabase, scope: Scope, base: BalanceSnapshot, matchSql: string, matchArgs: (string | null)[], now: Date): Promise<BalanceView> {
+  const plain: BalanceView = { ...base, estimated: false, stated_paise: base.amount_paise, stated_at: base.captured_at, changes: 0 };
+  const statedBy = base.source_ref?.startsWith('txn:') ? base.source_ref.slice(4) : '';
+  const row = await db.getFirstAsync<{ n: number; delta: number | null; last: string | null }>(
+    `SELECT COUNT(*) AS n, SUM(CASE WHEN direction = 'income' THEN amount_paise ELSE -amount_paise END) AS delta, MAX(transaction_date) AS last
+     FROM transactions WHERE deleted_at IS NULL AND possible_duplicate_of IS NULL AND ${scopeWhere}
+       AND ${matchSql} AND transaction_date > ? AND id <> ?`,
+    scope, scope, ...matchArgs, base.captured_at, statedBy,
+  );
+  const n = row?.n ?? 0;
+  if (n === 0) return plain;
+  const lastMs = Math.min(Date.parse(row?.last ?? ''), now.getTime());
+  const asOf = Number.isFinite(lastMs) && lastMs > Date.parse(base.captured_at) ? new Date(lastMs).toISOString() : base.captured_at;
+  return { ...plain, amount_paise: base.amount_paise + Number(row?.delta ?? 0), captured_at: asOf, estimated: true, changes: n };
+}
+
+const CASH_MATCH = "COALESCE(bank_name, '') = '' AND COALESCE(account_last4, '') = ''";
+
+export async function cashBalance(db: IDatabase, scope: Scope, now = new Date()): Promise<CashBalanceView> {
+  const start = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+  const end = new Date(now.getFullYear(), now.getMonth() + 1, 1).toISOString();
+  const [base, stats] = await Promise.all([
+    latestCashBalance(db, scope),
+    db.getFirstAsync<{ n: number; spent: number | null }>(
+      `SELECT COUNT(*) AS n, SUM(CASE WHEN ${SQL_COUNTS_AS_EXPENSE} AND transaction_date >= ? AND transaction_date < ? THEN amount_paise ELSE 0 END) AS spent
+       FROM transactions WHERE deleted_at IS NULL AND ${scopeWhere} AND ${CASH_MATCH}`,
+      start, end, scope, scope,
+    ),
+  ]);
+  return { balance: base ? await deriveBalance(db, scope, base, CASH_MATCH, [], now) : null,
+    transactionCount: stats?.n ?? 0, monthSpentPaise: stats?.spent ?? 0 };
+}
+
 /**
  * The newest stated balance plus money in and minus money out on this account (matched by bank and last 4 digits, the
  * same rule the account list uses) dated after it. Every kind counts, because each moved money in the bank: payments,
@@ -180,22 +260,9 @@ export interface BalanceView extends BalanceSnapshot {
 export async function currentBalance(db: IDatabase, scope: Scope, accountId: string, now = new Date()): Promise<BalanceView | null> {
   const base = await latestBalance(db, scope, accountId);
   if (!base) return null;
-  const plain: BalanceView = { ...base, estimated: false, stated_paise: base.amount_paise, stated_at: base.captured_at, changes: 0 };
   const account = await db.getFirstAsync<{ bank_name: string | null; last4: string | null }>('SELECT bank_name, last4 FROM account_profiles WHERE id = ?', accountId);
-  if (!account) return plain;
-  const statedBy = base.source_ref?.startsWith('txn:') ? base.source_ref.slice(4) : '';
-  const row = await db.getFirstAsync<{ n: number; delta: number | null; last: string | null }>(
-    `SELECT COUNT(*) AS n, SUM(CASE WHEN direction = 'income' THEN amount_paise ELSE -amount_paise END) AS delta, MAX(transaction_date) AS last
-     FROM transactions
-     WHERE deleted_at IS NULL AND possible_duplicate_of IS NULL AND ${scopeWhere}
-       AND COALESCE(bank_name, '') = ? AND COALESCE(account_last4, '') = ? AND transaction_date > ? AND id <> ?`,
-    scope, scope, account.bank_name ?? '', account.last4 ?? '', base.captured_at, statedBy,
-  );
-  const n = row?.n ?? 0;
-  if (n === 0) return plain;
-  const lastMs = Math.min(Date.parse(row?.last ?? ''), now.getTime());
-  const asOf = Number.isFinite(lastMs) && lastMs > Date.parse(base.captured_at) ? new Date(lastMs).toISOString() : base.captured_at;
-  return { ...plain, amount_paise: base.amount_paise + Number(row?.delta ?? 0), captured_at: asOf, estimated: true, changes: n };
+  if (!account) return { ...base, estimated: false, stated_paise: base.amount_paise, stated_at: base.captured_at, changes: 0 };
+  return deriveBalance(db, scope, base, "COALESCE(bank_name, '') = ? AND COALESCE(account_last4, '') = ?", [account.bank_name ?? '', account.last4 ?? ''], now);
 }
 
 export async function balanceHistory(db: IDatabase, scope: Scope, accountId: string, limit = 20): Promise<BalanceSnapshot[]> {

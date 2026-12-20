@@ -1,5 +1,5 @@
 import { ACCOUNT_BALANCE_EXPLANATION } from '../ui/profileDisplayModel';
-import { Info, Plus, RefreshCw } from 'lucide-react-native';
+import { Banknote, Info, Plus, RefreshCw } from 'lucide-react-native';
 import { AmountText, PillButton, StatusChip, cardSurface } from '../ui/display';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -12,20 +12,24 @@ import { getServiceDb } from '../services/transactionService';
 import { accountLabel, confirmAccount, createAccount, deleteArchivedAccount, listAccounts, mergeAccounts, setAccountArchived, updateAccount, summarizeAccounts, type AccountView } from '../services/accountService';
 import {
   SOURCE_LABELS, balanceHistory, balanceStatus, deleteManualBalance, getStaleHours, parseBalanceInput, recordBalance, relativeAge,
-  balanceFreshness, type BalanceSnapshot, type FreshnessState,
+  balanceFreshness, cashBalance, setCashBalance, type CashBalanceView, type BalanceSnapshot, type FreshnessState,
 } from '../services/accountBalanceService';
 import { PICKABLE_BANKS, bankIdentity, type BankKey } from '../services/bankRegistry';
 
-type Mode = { kind: 'list' } | { kind: 'add' } | { kind: 'edit'; id: string } | { kind: 'balance'; id: string };
+type Mode = { kind: 'list' } | { kind: 'add' } | { kind: 'edit'; id: string } | { kind: 'balance'; id: string } | { kind: 'cash-balance' };
 
 /**
  * Accounts and balances (Profile > Accounts). Accounts come from bank messages or are added here; balances are only what
  * the person types or a bank SMS clearly states, never worked out from transactions. Local only: nothing here syncs.
  */
-export function AccountsSheet({ visible, scope, colors, onClose, onChanged }: { visible: boolean; scope: string | null; colors: Colors; onClose: () => void; onChanged: () => void }) {
+export function AccountsSheet({ visible, scope, colors, refreshKey, onClose, onChanged }: { visible: boolean; scope: string | null; colors: Colors; refreshKey?: number; onClose: () => void; onChanged: () => void }) {
   const [explanation, setExplanation] = useState(false);
   const [mode, setMode] = useState<Mode>({ kind: 'list' });
   const [rows, setRows] = useState<AccountView[]>([]);
+  const [cash, setCash] = useState<CashBalanceView>({ balance: null, transactionCount: 0, monthSpentPaise: 0 });
+  const [cashText, setCashText] = useState('');
+  const [cashError, setCashError] = useState('');
+  const [cashSaved, setCashSaved] = useState(false);
   const [loading, setLoading] = useState(true);
   const [staleHours, setStale] = useState(48);
   const [showArchived, setShowArchived] = useState(false);
@@ -36,16 +40,33 @@ export function AccountsSheet({ visible, scope, colors, onClose, onChanged }: { 
 
   const load = async () => {
     const db = getServiceDb();
-    const [list, hours] = await Promise.all([listAccounts(db, scope, new Date(), { includeArchived: true }), getStaleHours(db)]);
-    setRows(list); setStale(hours); setLoading(false);
+    const [list, hours, cashView] = await Promise.all([listAccounts(db, scope, new Date(), { includeArchived: true }), getStaleHours(db), cashBalance(db, scope)]);
+    setRows(list); setStale(hours); setCash(cashView); setLoading(false);
   };
   useEffect(() => {
     if (!visible) return;
-    setMode({ kind: 'list' }); setExplanation(false); setError(''); setMergeFrom(null); setLoading(true);
+    setMode({ kind: 'list' }); setExplanation(false); setError(''); setMergeFrom(null); setLoading(true); setCashSaved(false);
     void load().catch(() => { setLoading(false); setError('Could not load accounts.'); });
   }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (visible) void load().catch(() => undefined);
+  }, [refreshKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!cashSaved) return;
+    const timer = setTimeout(() => setCashSaved(false), 2800);
+    return () => clearTimeout(timer);
+  }, [cashSaved]);
 
   const go = (next: Mode) => { animate(); setError(''); setMode(next); };
+  const openCashBalance = () => { setCashText(''); setCashError(''); go({ kind: 'cash-balance' }); };
+  const saveCash = () => {
+    const paise = parseBalanceInput(cashText);
+    if (paise === null || paise < 0) { setCashError('Enter a valid cash balance of zero or more.'); return; }
+    setCashError('');
+    void act(() => setCashBalance(getServiceDb(), scope, paise), { kind: 'list' }).then((saved) => {
+      if (saved) setCashSaved(true);
+    });
+  };
   const act = async (task: () => Promise<unknown>, after?: Mode) => {
     setError(''); setBusy(true);
     try { await task(); await load(); onChanged(); if (after) go(after); return true; }
@@ -68,12 +89,14 @@ export function AccountsSheet({ visible, scope, colors, onClose, onChanged }: { 
   const allEstimated = total.estimated && active.filter((account) => account.balance?.reliable).every((account) => account.balance?.estimated);
   const archived = rows.filter((r) => r.archived_at);
   const current = mode.kind === 'edit' || mode.kind === 'balance' ? rows.find((r) => r.id === mode.id) ?? null : null;
-  const title = mode.kind === 'add' ? 'Add account' : mode.kind === 'edit' ? 'Edit account' : mode.kind === 'balance' ? 'Update balance' : 'Accounts and balances';
+  const title = mode.kind === 'add' ? 'Add account' : mode.kind === 'edit' ? 'Edit account' : mode.kind === 'balance' ? 'Update balance'
+    : mode.kind === 'cash-balance' ? (cash.balance ? 'Update cash balance' : 'Set cash balance') : 'Accounts and balances';
   const back = mode.kind !== 'list' ? <IconButton label="Back" colors={colors} size={36} onPress={() => go({ kind: 'list' })}><ChevronLeft size={20} color={colors.text} /></IconButton> : undefined;
   const errorLine = error ? <Text style={{ color: palette.expenseText, marginBottom: space.sm }} accessibilityLiveRegion="polite">{error}</Text> : null;
 
   return <Sheet visible={visible} onClose={onClose} title={title} colors={colors} handlesOnly headerAction={back}
-    footer={mode.kind === 'list' ? <>{errorLine}<PillButton label="Add account" colors={colors} kind="filled" height={50} icon={<Plus size={18} color={palette.onNavy} />} onPress={() => go({ kind: 'add' })} /></> : undefined}>
+    footer={mode.kind === 'list' ? <>{errorLine}{cashSaved ? <View accessibilityRole="alert" style={{ alignSelf: 'center', backgroundColor: palette.navy, borderRadius: 14, paddingHorizontal: 16, paddingVertical: 10, marginBottom: 10 }}><Text style={{ color: palette.onNavy, fontSize: 13, fontWeight: '500' }}>Cash balance saved</Text></View> : null}<PillButton label="Add account" colors={colors} kind="filled" height={50} icon={<Plus size={18} color={palette.onNavy} />} onPress={() => go({ kind: 'add' })} /></>
+      : mode.kind === 'cash-balance' ? <Button purple title="Save" busy={busy} onPress={saveCash} /> : undefined}>
     <Text style={{ color: colors.text, fontSize: 20, fontWeight: '500', marginBottom: 10 }}>{title}</Text>
     {mode.kind === 'list' ? <>
       <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 19 }}>
@@ -83,7 +106,7 @@ export function AccountsSheet({ visible, scope, colors, onClose, onChanged }: { 
       {explanation && <Text style={{ color: colors.muted, marginTop: 8, fontSize: 13, lineHeight: 19 }}>Accounts are found from your bank messages or added here. Velnora never connects to your bank. A balance starts from what you enter or a bank SMS states, then moves with each payment tagged to that bank. It stays on this phone.</Text>}
       {!loading && total.counted > 0 && <View style={[cardSurface(colors), { padding: 14, flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 12 }]}>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={{ color: colors.muted, fontSize: 12 }}>Total of {total.counted} {total.counted === 1 ? 'account' : 'accounts'}</Text>
+          <Text style={{ color: colors.muted, fontSize: 12 }}>Total of {total.counted} bank account{total.counted === 1 ? '' : 's'}</Text>
           <AmountText fit paise={total.totalPaise} sign="plain" colors={colors} style={{ fontSize: 28 }} />
         </View>
         {total.estimated && <StatusChip colors={colors} tone="warning" label="Estimated" icon={<Info size={14} color={palette.amber} />}
@@ -98,6 +121,7 @@ export function AccountsSheet({ visible, scope, colors, onClose, onChanged }: { 
       {active.map((a) => <AccountRow key={a.id} account={a} showEstimate={!allEstimated} staleHours={staleHours} colors={colors} mergeFrom={mergeFrom}
         onBalance={() => go({ kind: 'balance', id: a.id })} onEdit={() => go({ kind: 'edit', id: a.id })} onMerge={() => pressMerge(a)}
         onConfirm={() => void act(() => confirmAccount(getServiceDb(), scope, a.id))} />)}
+      {!loading && <CashCard cash={cash} colors={colors} onBalance={openCashBalance} />}
       {archived.length ? <Pressable onPress={() => { animate(); setShowArchived((v) => !v); }} accessibilityRole="button" style={{ paddingVertical: space.md }}>
         <Text style={{ color: palette.accentText, fontWeight: '700' }}>{showArchived ? 'Hide' : 'Show'} archived ({archived.length})</Text>
       </Pressable> : null}
@@ -123,7 +147,55 @@ export function AccountsSheet({ visible, scope, colors, onClose, onChanged }: { 
     {mode.kind === 'balance' && current ? <BalanceForm account={current} scope={scope} staleHours={staleHours} colors={colors} busy={busy} error={errorLine}
       onSave={(paise) => act(() => recordBalance(getServiceDb(), scope, current.id, paise, { source: 'manual' }), { kind: 'list' })}
       onRemove={(id) => act(() => deleteManualBalance(getServiceDb(), scope, id))} /> : null}
+    {mode.kind === 'cash-balance' ? <>
+      <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 19, marginBottom: 16 }}>Counts from now. Earlier payments don't change it.</Text>
+      <Text style={{ color: colors.muted, fontSize: 13, fontWeight: '500', marginBottom: 8 }}>Cash balance</Text>
+      <View style={{ justifyContent: 'center' }}>
+        <Text style={{ position: 'absolute', left: 14, zIndex: 1, color: colors.muted, fontSize: 18 }}>₹</Text>
+        <Input purple colors={colors} value={cashText} onChangeText={(value) => { setCashText(value); setCashError(''); }} placeholder="0.00" keyboardType="decimal-pad"
+          maxLength={18} accessibilityLabel="Cash balance" autoFocus style={{ paddingLeft: 40 }} />
+      </View>
+      {cashError ? <Text style={{ color: palette.expenseText, fontSize: 12, marginTop: 6 }}>{cashError}</Text> : null}
+      {errorLine}
+    </> : null}
   </Sheet>;
+}
+
+function CashCard({ cash, colors, onBalance }: { cash: CashBalanceView; colors: Colors; onBalance: () => void }) {
+  const balance = cash.balance;
+  const age = balance ? balanceFreshness(balance, new Date()).ageMs : null;
+  return <View style={{ marginTop: 16 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
+      <Text accessibilityRole="header" style={{ color: colors.muted, fontSize: 13, fontWeight: '500' }}>Cash</Text>
+      <Text style={{ color: colors.muted, fontSize: 12, flexShrink: 1, textAlign: 'right' }}>Not included in the total</Text>
+    </View>
+    <View style={[cardSurface(colors), { borderRadius: 20, borderStyle: balance ? 'solid' : 'dashed', borderWidth: balance ? StyleSheet.hairlineWidth : 1, padding: 14 }]}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <View style={{ width: 46, height: 46, borderRadius: 14, backgroundColor: palette.successBg, alignItems: 'center', justifyContent: 'center' }}>
+          <Banknote size={24} color={palette.incomeText} />
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text accessibilityLabel="Cash balance, not included in the bank total" style={{ color: colors.text, fontSize: 15, fontWeight: '500' }}>Cash</Text>
+          <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>{balance ? 'Cash in hand' : 'Track what you spend in cash. Payments marked “Cash” will update it.'}</Text>
+        </View>
+        {balance ? <View style={{ maxWidth: '42%', alignItems: 'flex-end' }}>
+          <AmountText paise={balance.amount_paise} sign="plain" colors={colors} fit style={{ fontSize: 17 }} />
+          {balance.amount_paise < 0 ? <View style={{ marginTop: 5 }}><StatusChip colors={colors} tone="warning" label="Check this balance" /></View> : null}
+        </View> : null}
+      </View>
+      {balance ? <>
+        <Text style={{ color: colors.muted, fontSize: 12, marginTop: 12 }}>Entered by you, then {balance.changes} payment{balance.changes === 1 ? '' : 's'} · {relativeAge(age)}</Text>
+        <Text style={{ color: colors.muted, fontSize: 12, marginTop: 3 }}>{cash.transactionCount} transaction{cash.transactionCount === 1 ? '' : 's'} · {formatPaise(cash.monthSpentPaise)} spent this month</Text>
+      </> : null}
+      <View style={{ marginTop: 12, paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, alignItems: 'flex-start' }}>
+        <PillButton label={balance ? 'Update balance' : 'Set cash balance'} accessibilityLabel={balance ? 'Update cash balance' : 'Set cash balance'} colors={colors}
+          icon={balance ? <RefreshCw size={16} color={palette.report} /> : <Plus size={16} color={palette.report} />} onPress={onBalance} />
+      </View>
+    </View>
+    <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 17.4, marginTop: 8 }}>
+      Payments paid from “Cash or other” reduce this balance, and income received in cash adds to it.
+    </Text>
+  </View>;
 }
 
 function stateColor(state: FreshnessState, colors: Colors): string {

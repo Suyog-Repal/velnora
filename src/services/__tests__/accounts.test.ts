@@ -400,3 +400,4 @@ await test('deleting a person\'s local data removes their accounts and balances,
 });
 
 console.log(`\n${passed} accounts tests passed`);
+await import('./cashBalance.test.ts');

@@ -88,13 +88,13 @@ export const QuickActionTile = memo(function QuickActionTile({ label, icon, onPr
   </Pressable>;
 });
 
-export const PillButton = memo(function PillButton({ label, onPress, colors, kind = 'tonal', icon, disabled, grow, height = 44 }: {
-  label: string; onPress: () => void; colors: Colors; kind?: 'filled' | 'tonal' | 'quiet' | 'green' | 'whatsapp';
+export const PillButton = memo(function PillButton({ label, onPress, colors, kind = 'tonal', icon, disabled, grow, height = 44, accessibilityLabel }: {
+  label: string; onPress: () => void; colors: Colors; accessibilityLabel?: string; kind?: 'filled' | 'tonal' | 'quiet' | 'green' | 'whatsapp';
   icon?: ReactNode; disabled?: boolean; grow?: boolean; height?: number;
 }) {
   const color = kind === 'filled' || kind === 'whatsapp' ? palette.onNavy : kind === 'quiet' ? palette.expenseText : kind === 'green' ? palette.incomeText : palette.report;
   const backgroundColor = disabled ? colors.canvas2 ?? colors.canvas : kind === 'filled' ? palette.purpleFill : kind === 'whatsapp' ? palette.emeraldDeep : kind === 'green' ? tint(palette.income, 0.13) : kind === 'tonal' ? palette.emeraldSoft : undefined;
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} onPress={onPress} disabled={disabled}
+  return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label} accessibilityState={{ disabled: !!disabled }} onPress={onPress} disabled={disabled}
     style={({ pressed }) => ({ flex: grow ? 1 : undefined, minHeight: height, minWidth: 44, borderRadius: radius.pill, paddingHorizontal: 10, backgroundColor, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, opacity: disabled ? 0.5 : pressed ? 0.75 : 1 })}>
     {icon}<Text style={{ color: disabled ? colors.muted : color, fontSize: height >= 48 ? 15 : 13, fontWeight: '500', flexShrink: 1, textAlign: 'center' }}>{label}</Text>
   </Pressable>;

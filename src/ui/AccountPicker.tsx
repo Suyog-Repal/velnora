@@ -8,7 +8,7 @@ import { BankLogo } from './BankLogo';
 import { type Colors } from './common';
 import { getServiceDb } from '../services/transactionService';
 import { accountLabel, listAccounts, type AccountView } from '../services/accountService';
-import { onAccountDataChanged } from '../services/accountBalanceService';
+import { latestCashBalance, onAccountDataChanged } from '../services/accountBalanceService';
 
 /** What a transaction stores about its bank: the same two fields an SMS fills in. Null = no bank chosen. */
 export interface AccountChoice { bank_name: string | null; account_last4: string | null }
@@ -22,17 +22,22 @@ export function sameAccount(a: Pick<AccountView, 'bank_name' | 'last4'>, value: 
  * transaction as bank name and last 4 digits (the same fields an SMS fills in), so the account's estimated balance
  * follows it. Archived accounts are not offered. "None" leaves it unknown (cash, a wallet, a bank not added).
  */
-export function AccountPicker({ scope, value, onChange, colors, noneLabel = 'None', purple = false }: {
-  scope: string | null; value: AccountChoice | null; onChange: (next: AccountChoice | null) => void; colors: Colors; noneLabel?: string; purple?: boolean;
+export function AccountPicker({ scope, value, onChange, colors, noneLabel = 'None', purple = false, cashHelper = false }: {
+  scope: string | null; value: AccountChoice | null; onChange: (next: AccountChoice | null) => void; colors: Colors; noneLabel?: string; purple?: boolean; cashHelper?: boolean;
 }) {
   const [accounts, setAccounts] = useState<AccountView[] | null>(null);
+  const [cashSetUp, setCashSetUp] = useState(false);
   useEffect(() => {
     let live = true;
-    const load = () => { void listAccounts(getServiceDb(), scope).then((list) => { if (live) setAccounts(list); }).catch(() => { if (live) setAccounts([]); }); };
+    const load = () => {
+      const db = getServiceDb();
+      void listAccounts(db, scope).then((list) => { if (live) setAccounts(list); }).catch(() => { if (live) setAccounts([]); });
+      if (cashHelper) void latestCashBalance(db, scope).then((balance) => { if (live) setCashSetUp(!!balance); }).catch(() => { if (live) setCashSetUp(false); });
+    };
     load();
     const off = onAccountDataChanged((s) => { if (s === scope) load(); });
     return () => { live = false; off(); };
-  }, [scope]);
+  }, [scope, cashHelper]);
 
   if (accounts === null) return <View style={{ height: 52 }} />;
   if (accounts.length === 0 && !purple) {
@@ -48,7 +53,7 @@ export function AccountPicker({ scope, value, onChange, colors, noneLabel = 'Non
       <Text style={{ color: colors.text, ...type.chip, marginLeft: logo ? 8 : 0, ...(active ? { fontWeight: '700' as const } : null) }} numberOfLines={1}>{label}</Text>
     </Pressable>;
 
-  return <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingRight: 8 }}>
+  const picker = <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingRight: 8 }}>
     {tile('none', !value || (!value.bank_name && !value.account_last4), () => onChange(null), noneLabel, purple ? <BankLogo colors={colors} size={30} cash /> : null, `${noneLabel}: no bank account`)}
     {unknown ? tile('unknown', true, () => undefined, `${value!.bank_name ?? 'Bank'}${value!.account_last4 ? ` ··${value!.account_last4}` : ''}`,
       <BankLogo name={value!.bank_name} size={32} colors={colors} />, 'Bank named on this payment, not one of your saved accounts') : null}
@@ -59,4 +64,6 @@ export function AccountPicker({ scope, value, onChange, colors, noneLabel = 'Non
         <BankLogo bankKey={a.bank_key} name={a.bank_name} size={purple ? 30 : 32} colors={colors} />, `${label}${sameAccount(a, value) ? ', selected' : ''}`);
     })}
   </ScrollView>;
+  return cashHelper ? <View>{picker}{cashSetUp && (!value || (!value.bank_name && !value.account_last4)) ?
+    <Text style={{ color: colors.muted, fontSize: 12, marginTop: 8 }}>Your cash balance follows this payment.</Text> : null}</View> : picker;
 }

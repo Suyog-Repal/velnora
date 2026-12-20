@@ -429,9 +429,9 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
     </View>
     <View style={{ marginBottom: 16 }}>
       {label(direction === 'income' ? 'Received in' : 'Paid from')}
-      <AccountPicker purple scope={t.user_id ?? null} value={{ bank_name: bank.trim() || null, account_last4: last4.trim() || null }} noneLabel="Cash or other" colors={formColors}
+      <AccountPicker purple cashHelper scope={t.user_id ?? null} value={{ bank_name: bank.trim() || null, account_last4: last4.trim() || null }} noneLabel="Cash or other" colors={formColors}
         onChange={(v) => { setBank(v?.bank_name ?? ''); setLast4(v?.account_last4 ?? ''); }} />
-      <Text style={{ color: formColors.muted, fontSize: 12, marginTop: 8 }}>The account’s estimated balance follows this payment.</Text>
+      {(bank.trim() || last4.trim()) ? <Text style={{ color: formColors.muted, fontSize: 12, marginTop: 8 }}>The account’s estimated balance follows this payment.</Text> : null}
       {t.payment_app ? <Text style={{ color: formColors.muted, fontSize: 12, marginTop: 5 }}>Seen in {t.payment_app}. The app does not show which bank paid.</Text> : null}
     </View>
     <View style={{ marginBottom: 16 }}>
