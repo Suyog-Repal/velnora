@@ -9,8 +9,8 @@ import { StatusChip } from '../ui/display';
 import { memo } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { palette, tint } from '../../theme';
-import { type } from '../../typography';
 import { ArrowDownLeft, CATEGORY_ICON_MAP, CloudOff, MapPin, MessageSquare, ReceiptIcon } from '../../icons';
+import { rowMetaTagStyle } from '../ui/rowMetaTagStyle';
 import type { Colors } from '../ui/common';
 import type { TransactionEntity } from '../db/types';
 import { relativeDay, rowModel, timeOfDay, type RowDirection, type RowSyncState, type SourceTag } from './transactionRowModel';
@@ -58,36 +58,28 @@ function CategoryTile({ direction, color, icon }: { direction: RowDirection; col
   </View>;
 }
 
-function SourceChip({ tag, colors }: { tag: SourceTag; colors: Colors }) {
-  const sms = tag.kind === 'sms';
-  const fg = sms ? palette.report : colors.muted;
-  const appLogo = hasPaymentAppLogo(tag.label);
-  return <View style={{ flexDirection: 'row', alignItems: 'center', borderRadius: 6, paddingHorizontal: 7, paddingVertical: 1, marginLeft: 6, flexShrink: 0,
-    backgroundColor: sms ? tint(palette.report, 0.14) : (colors.canvas2 ?? colors.border) }}>
-    {appLogo ? <View style={{ marginRight: 5 }}><PaymentAppLogo appId={tag.label} size={14} colors={colors} /></View> : sms ? <MessageSquare size={10} color={fg} strokeWidth={2.4} style={{ marginRight: 3 }} /> : null}
-    <Text style={{ fontSize: 11, lineHeight: 15, fontWeight: '600', color: fg }} numberOfLines={1}>{tag.label === 'Google Pay' ? 'GPay' : tag.label}</Text>
-  </View>;
-}
-
 function TransactionRowBase(p: TransactionRowProps) {
   const income = p.direction === 'income';
   const reserved = p.classification ? reservedCategories[p.classification] : null;
   const syncWords = p.sync === 'failed' ? ', sync failed' : p.sync === 'pending' ? ', pending sync' : '';
   const spokenAmount = p.amount.replace('−', 'minus ');
   const details = p.metadata === undefined ? `${p.category}, ${spokenAmount}, ${p.when}` : `${p.metadata}, ${spokenAmount}`;
+  const sourceIcon = hasPaymentAppLogo(p.source.label)
+    ? <PaymentAppLogo appId={p.source.label} size={rowMetaTagStyle.iconSize} colors={p.colors} />
+    : p.source.kind === 'sms' ? <MessageSquare size={rowMetaTagStyle.iconSize} color={palette.report} strokeWidth={2.4} /> : undefined;
   return <Pressable onPress={p.onPress} disabled={!p.onPress} accessibilityRole="button"
-    accessibilityLabel={`${income ? 'Income' : 'Expense'}, ${p.name}, ${details}, ${p.source.label}${p.needsReview ? ', needs review' : ''}${syncWords}`}
+    accessibilityLabel={`${income ? 'Income' : 'Expense'}, ${p.name}, ${details}, ${reserved ? `${reserved.chip}, ` : ''}${p.source.label}${p.needsReview ? ', needs review' : ''}${syncWords}`}
     android_ripple={{ color: tint(palette.emerald, 0.1) }}
     style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', minHeight: 64, paddingVertical: 11, opacity: pressed ? 0.85 : 1 })}>
     <CategoryTile direction={reserved ? 'expense' : p.direction} color={reserved?.color ?? p.categoryColor} icon={reserved?.icon ?? p.categoryIcon} />
     <View style={{ flex: 1, minWidth: 0, marginLeft: 12, marginRight: 10 }}>
       <Text numberOfLines={1} style={{ fontSize: 15, lineHeight: 20, fontWeight: '500', color: p.colors.text }}>{p.name}</Text>
-      <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2, flexWrap: reserved ? 'wrap' : undefined }}>
-        <Text numberOfLines={1} style={{ ...type.caption, color: p.colors.muted, flexShrink: 1 }}>{p.metadata ?? (reserved ? p.when : `${p.category} · ${p.when}`)}</Text>
-        {reserved && <StatusChip label={reserved.chip} tone={p.classification === 'investment' ? 'accent' : 'neutral'} colors={p.colors} />}
-        <SourceChip tag={p.source} colors={p.colors} />
-        {p.hasLocation ? <View style={{ marginLeft: 5 }} accessibilityLabel="Has location"><MapPin size={12} color={p.colors.muted} /></View> : null}
-        {p.hasReceipt ? <View style={{ marginLeft: 5 }} accessibilityLabel="Has receipt"><ReceiptIcon size={12} color={p.colors.muted} /></View> : null}
+      <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 2, flexWrap: 'wrap', columnGap: rowMetaTagStyle.itemGap, rowGap: rowMetaTagStyle.rowGap }}>
+        <Text numberOfLines={1} style={{ color: p.colors.muted, fontSize: 12, lineHeight: 16, fontWeight: '400', flexShrink: 1, minWidth: 0 }}>{p.metadata ?? (reserved ? p.when : `${p.category} · ${p.when}`)}</Text>
+        {reserved && <StatusChip size="row" label={reserved.chip} tone={p.classification === 'investment' ? 'investment' : 'neutral'} colors={p.colors} />}
+        <StatusChip size="row" label={p.source.label === 'Google Pay' ? 'GPay' : p.source.label} tone={p.source.kind === 'sms' ? 'accent' : 'neutral'} colors={p.colors} icon={sourceIcon} />
+        {p.hasLocation ? <View accessibilityLabel="Has location"><MapPin size={12} color={p.colors.muted} /></View> : null}
+        {p.hasReceipt ? <View accessibilityLabel="Has receipt"><ReceiptIcon size={12} color={p.colors.muted} /></View> : null}
       </View>
     </View>
     <View style={{ alignItems: 'flex-end', flexShrink: 0, maxWidth: '40%' }}>
