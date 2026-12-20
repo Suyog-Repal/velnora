@@ -4,7 +4,6 @@ import { Pencil } from '../../icons';
 import { palette, radius, tint } from '../../theme';
 import { amountDisplay, compactAmount } from './displayModel';
 import type { Colors } from './common';
-import { rowMetaTagStyle } from './rowMetaTagStyle';
 
 export const AmountText = memo(function AmountText({ paise, colors, sign, muted, style, fit }: {
   paise: number; colors: Colors; sign?: 'signed' | 'plain'; muted?: boolean; style?: TextStyle; fit?: boolean;
@@ -47,21 +46,13 @@ export const SectionLabel = memo(function SectionLabel({ children, colors }: { c
   return <Text accessibilityRole="header" style={{ color: colors.muted, fontSize: 13, fontWeight: '500', marginTop: 16, marginBottom: 8 }}>{children}</Text>;
 });
 
-export const StatusChip = memo(function StatusChip({ label, tone = 'neutral', icon, colors, onPress, emphasized, size = 'default' }: {
-  label: string; tone?: 'neutral' | 'success' | 'warning' | 'accent' | 'danger' | 'investment'; icon?: ReactNode; colors: Colors; onPress?: () => void; emphasized?: boolean; size?: 'default' | 'row';
+export const StatusChip = memo(function StatusChip({ label, tone = 'neutral', icon, colors, onPress, emphasized }: {
+  label: string; tone?: 'neutral' | 'success' | 'warning' | 'accent' | 'danger' | 'investment'; icon?: ReactNode; colors: Colors; onPress?: () => void; emphasized?: boolean;
 }) {
   const color = { neutral: emphasized ? colors.text : colors.muted, success: palette.incomeText, warning: palette.amber, accent: palette.report, investment: palette.investmentText, danger: palette.expenseText }[tone];
   const background = { neutral: palette.neutralBg, success: palette.successBg, warning: palette.warningBg,
     accent: palette.emeraldSoft, investment: palette.infoBg, danger: palette.dangerBg }[tone];
-  const row = size === 'row';
-  const chip = <View accessible={row} accessibilityLabel={row ? label : undefined} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: row ? rowMetaTagStyle.iconGap : 4,
-    maxWidth: '100%', minHeight: row ? rowMetaTagStyle.minHeight : undefined, flexShrink: row ? 0 : undefined,
-    backgroundColor: background, borderRadius: row ? rowMetaTagStyle.borderRadius : radius.pill,
-    paddingHorizontal: row ? rowMetaTagStyle.paddingHorizontal : 9, paddingVertical: row ? 0 : 5 }}>
-    {icon}<Text numberOfLines={row ? 1 : undefined} style={{ color, flexShrink: row ? 0 : 1, fontWeight: '500',
-      fontSize: row ? rowMetaTagStyle.fontSize : 12, lineHeight: row ? rowMetaTagStyle.lineHeight : undefined,
-      includeFontPadding: row ? false : undefined, textAlign: row ? 'center' : undefined }}>{label}</Text>
-  </View>;
+  const chip = <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '100%', backgroundColor: background, borderRadius: radius.pill, paddingHorizontal: 9, paddingVertical: 5 }}>{icon}<Text style={{ color, flexShrink: 1, fontWeight: '500', fontSize: 12 }}>{label}</Text></View>;
   return onPress ? <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={{ minHeight: 44, minWidth: 44, justifyContent: 'center' }}>{chip}</Pressable> : chip;
 });
 
