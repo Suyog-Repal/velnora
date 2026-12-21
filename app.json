@@ -22,7 +22,8 @@
       "package": "com.anonymous.velnora",
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO",
-        "android.permission.SYSTEM_ALERT_WINDOW"
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.WRITE_CONTACTS"
       ]
     },
     "plugins": [
@@ -51,6 +52,7 @@
         }
       ],
       "expo-secure-store",
+      ["expo-contacts", { "contactsPermission": "Allow Velnora to use a contact you choose to add as a friend." }],
       ["expo-local-authentication", { "faceIDPermission": "Allow Velnora to use Face ID to unlock the app." }],
       "expo-sharing",
       "expo-status-bar",

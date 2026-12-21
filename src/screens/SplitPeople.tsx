@@ -8,7 +8,8 @@ import { friendExpenseEffect } from '../ui/splitDisplay';
 import type { CategoryView } from '../services/categoryService';
 import { categoryLabel, toTitleCase } from '../utils/format';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Contact as DeviceContact, requestPermissionsAsync as requestDeviceContactsPermission } from 'expo-contacts';
 import { palette, radius } from '../../theme';
 import { Button, Chip, Input, Labeled, SearchField, Sheet, formatPaise, type Colors } from '../ui/common';
 import { hapticLight, hapticSuccess } from '../ui/haptics';
@@ -100,7 +101,24 @@ function CategoryArt({ name, categories, size }: { name: string; categories: Cat
 // ------------------------------------------------------------------------------------------------------ friend form
 function FriendForm({ visible, edit, scope, colors, onClose, onSaved }: { visible: boolean; edit: Contact | null; scope: string | null; colors: Colors; onClose: () => void; onSaved: () => void }) {
   const [name, setName] = useState(''); const [phone, setPhone] = useState(''); const [upi, setUpi] = useState(''); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
-  useEffect(() => { if (visible) { setName(edit?.name ?? ''); setPhone(edit?.phone ?? ''); setUpi(edit?.upi_id ?? ''); setError(''); setBusy(false); } }, [visible, edit?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [pickingContact, setPickingContact] = useState(false);
+  const [pickerError, setPickerError] = useState('');
+  useEffect(() => { if (visible) { setName(edit?.name ?? ''); setPhone(edit?.phone ?? ''); setUpi(edit?.upi_id ?? ''); setError(''); setBusy(false); setPickingContact(false); setPickerError(''); } }, [visible, edit?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const chooseFromContacts = async () => {
+    if (pickingContact) return;
+    setPickingContact(true); setPickerError(''); Keyboard.dismiss();
+    try {
+      const permission = await requestDeviceContactsPermission();
+      if (!permission.granted) { setPickerError('Contacts access was not allowed. You can still enter a friend manually.'); return; }
+      const selected = await DeviceContact.presentPicker();
+      if (!selected) return;
+      const [selectedName, numbers] = await Promise.all([selected.getFullName(), selected.getPhones()]);
+      if (!selectedName.trim()) { setPickerError('That contact has no name. Enter a name manually.'); return; }
+      const mobile = numbers.find((number) => number.label?.toLowerCase() === 'mobile') ?? numbers[0];
+      setName(selectedName.trim()); setPhone(mobile?.number ?? ''); setError('');
+    } catch { setPickerError('Could not open contacts. You can still enter a friend manually.'); }
+    finally { setPickingContact(false); }
+  };
   const save = async () => {
     setBusy(true); setError('');
     try {
@@ -114,10 +132,19 @@ function FriendForm({ visible, edit, scope, colors, onClose, onSaved }: { visibl
     <Text style={{ color: palette.expenseText, fontSize: 12, marginTop: -8, marginBottom: 8 }} accessibilityLiveRegion="polite">{error}</Text> : null;
   const title = edit ? 'Edit friend' : 'Add friend';
   return <Sheet visible={visible} onClose={onClose} title={title} handlesOnly colors={colors}
-    footer={<PillButton kind="filled" height={50} label={edit ? 'Save changes' : 'Add friend'} colors={colors} onPress={() => void save()} disabled={busy || !validPersonName(name)} />}>
+    footer={<PillButton kind="filled" height={50} label={edit ? 'Save changes' : 'Add friend'} colors={colors} onPress={() => void save()} disabled={busy || pickingContact || !validPersonName(name)} />}>
     <SheetHero title={title} titleSize={20} colors={colors} art={name.trim() ?
       <PayeeAvatar name={toTitleCase(name)} size={60} dark={colors.canvas === palette.darkCanvas} /> :
       <IconTile color={colors.muted} size={60} circle><UserPlus size={25} color={colors.muted} /></IconTile>} />
+    {!edit && <Pressable accessibilityRole="button" accessibilityLabel="Choose from contacts" accessibilityState={{ disabled: pickingContact }}
+      disabled={pickingContact} onPress={() => void chooseFromContacts()}
+      style={({ pressed }) => ({ minHeight: 48, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border,
+        backgroundColor: colors.card, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9,
+        marginBottom: 14, opacity: pickingContact ? 0.5 : pressed ? 0.75 : 1 })}>
+      <UserRound size={18} color={palette.report} />
+      <Text style={{ color: palette.report, fontSize: 14, fontWeight: '600' }}>{pickingContact ? 'Opening contacts…' : 'Choose from contacts'}</Text>
+    </Pressable>}
+    {!!pickerError && <Text style={{ color: palette.expenseText, fontSize: 12, marginBottom: 10 }} accessibilityLiveRegion="polite">{pickerError}</Text>}
     <FormField label="Name" colors={colors} icon={<UserRound size={17} color={colors.muted} />} value={name} onChangeText={(text) => { setName(text); setError(''); }} placeholder="For example, Rohan" autoFocus={visible && !edit} autoCapitalize="words" maxLength={80} />
     {showError('name')}
     <FormField label="Phone · optional" colors={colors} icon={<Phone size={17} color={colors.muted} />} value={phone} onChangeText={(text) => { setPhone(text); setError(''); }} placeholder="+91 98765 43210" keyboardType="phone-pad" maxLength={20} />
