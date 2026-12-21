@@ -20,9 +20,10 @@ import { SignInCheckNotice } from './src/ui/SignInCheckNotice';
 import NetInfo from '@react-native-community/netinfo';
 import { diag, diagnostics } from './src/services/diagnostics';
 import { getGuestDataSummary, importGuestData, isGuestModeChosen, setGuestModeChosen } from './src/services/guestModeService';
-import { countGuestSplitData, createSplitExpense } from './src/services/splitService';
+import { countGuestSplitData, createSplitExpense, listContacts } from './src/services/splitService';
+import { payeeDisplayKey } from './src/services/peopleService';
 import { emptyDraft, evaluateDraft, parseMoneyToPaise, setGroup } from './src/services/splitDraft';
-import { SplitSection, useSplitDraft } from './src/screens/SplitEditor';
+import { PersonChip, SplitSection, useSplitDraft } from './src/screens/SplitEditor';
 import { SplitDuesCard, useSplitDues } from './src/screens/SplitDues';
 import { YoullPayCard, usePayables } from './src/screens/YoullPayCard';
 import { hapticSuccess } from './src/ui/haptics';
@@ -274,6 +275,8 @@ function AppInner({ onReady, settled, lockEnabled, lockBusy, onLockChange, onOnb
   const [direction, setDirection] = useState<Direction>('expense');
   const [amount, setAmount] = useState('');
   const [counterparty, setCounterparty] = useState('');
+  const [savedFriendNames, setSavedFriendNames] = useState<string[]>([]);
+  const [searchingCounterparty, setSearchingCounterparty] = useState(false);
   const [txAccount, setTxAccount] = useState<AccountChoice | null>(null);
   const [category, setCategory] = useState(DEFAULT_CATEGORIES[0]);
   const [formError, setFormError] = useState('');
@@ -336,6 +339,32 @@ function AppInner({ onReady, settled, lockEnabled, lockBusy, onLockChange, onOnb
   const online = useOnline();
   const scope = session?.user.id ?? null;
   const split = useSplitDraft(scope, showForm);
+  useEffect(() => {
+    if (!showForm) return;
+    let live = true;
+    setSavedFriendNames([]);
+    try {
+      void listContacts(getServiceDb(), scope).then((friends) => {
+        if (live) setSavedFriendNames(friends.map((friend) => friend.name));
+      }).catch(() => undefined);
+    } catch { /* The field still accepts names if local contacts are unavailable. */ }
+    return () => { live = false; };
+  }, [showForm, scope]);
+  const counterpartySuggestions = useMemo(() => {
+    const names = new Map<string, string>();
+    const recentPayees = [...transactions].sort((a, b) => b.date.localeCompare(a.date)).map((item) => item.counterparty);
+    for (const name of [...savedFriendNames, ...recentPayees]) {
+      const key = payeeDisplayKey(name);
+      if (key && !names.has(key)) names.set(key, name);
+    }
+    return [...names.values()];
+  }, [savedFriendNames, transactions]);
+  const counterpartyKey = payeeDisplayKey(counterparty);
+  const selectedCounterparty = counterpartySuggestions.find((name) => payeeDisplayKey(name) === counterpartyKey);
+  const matchingCounterparties = (searchingCounterparty
+    ? counterpartySuggestions.filter((name) => payeeDisplayKey(name).includes(counterpartyKey))
+    : selectedCounterparty ? [selectedCounterparty, ...counterpartySuggestions.filter((name) => name !== selectedCounterparty)] : counterpartySuggestions
+  ).slice(0, 12);
   // Date/time for a new transaction. Until the person picks one, the transaction is stamped with the moment of saving.
   const [txDate, setTxDate] = useState(localYmd());
   const [txTime, setTxTime] = useState(localHm());
@@ -904,6 +933,7 @@ function AppInner({ onReady, settled, lockEnabled, lockBusy, onLockChange, onOnb
   const formCategories = categoriesFor(direction);
   /** Every entry point opens the form through here, so the type is always explicit and never left over from last time. */
   const openForm = (dir: Direction) => {
+    setSearchingCounterparty(false);
     setDirection(dir);
     setCategory(lastCategoryFor(dir));
     const previous = lastManualEntry(dir);
@@ -922,7 +952,7 @@ function AppInner({ onReady, settled, lockEnabled, lockBusy, onLockChange, onOnb
   const validManualEntry = /^\d*(\.\d{0,2})?$/.test(manualAmount) && manualPaise !== null && manualPaise > 0 && !!counterparty.trim()
     && (!(dateTouched || timeTouched) || !!parseLocalDateTime(txDate, timeTouched ? txTime : localHm()))
     && (direction !== 'expense' || !split.draft.enabled || (split.draft.participants.length > 1 && evaluateDraft(split.draft, manualPaise).ok));
-  const closeForm = () => { Keyboard.dismiss(); setShowForm(false); };
+  const closeForm = () => { Keyboard.dismiss(); setSearchingCounterparty(false); setShowForm(false); };
 
   const addTransaction = async () => {
     if (savingRef.current) return;
@@ -1134,11 +1164,18 @@ function AppInner({ onReady, settled, lockEnabled, lockBusy, onLockChange, onOnb
     </View>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 12, borderRadius: radius.md, backgroundColor: colors.card, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, marginBottom: 12 }}>
       <UserRound size={18} color={palette.report} />
-      <Input purple colors={colors} value={counterparty} onChangeText={(t) => { setCounterparty(t); if (formError) setFormError(''); }}
+      <Input purple colors={colors} value={counterparty} onChangeText={(t) => { setCounterparty(t); setSearchingCounterparty(true); if (formError) setFormError(''); }}
         placeholder={direction === 'income' ? 'Received from (for example, Salary)' : 'Paid to (for example, Grocery store)'}
         returnKeyType="done" autoCapitalize="words" onSubmitEditing={Keyboard.dismiss} accessibilityLabel={direction === 'income' ? 'Received from' : 'Paid to'}
         style={{ flex: 1, paddingLeft: 0, borderWidth: 0, backgroundColor: colors.card }} />
     </View>
+    {matchingCounterparties.length > 0 && <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false}
+      style={{ marginBottom: 12 }}>
+      {matchingCounterparties.map((name) => <PersonChip tinted key={payeeDisplayKey(name)} label={toTitleCase(name)}
+        active={counterpartyKey === payeeDisplayKey(name)} colors={colors} onPress={() => {
+          setCounterparty(name.trim()); setSearchingCounterparty(false); Keyboard.dismiss(); if (formError) setFormError('');
+        }} />)}
+    </ScrollView>}
     <View style={{ flexDirection: 'row', gap: 8 }}>
       <View style={{ flex: 1 }}><DateField purple record value={txDate} colors={colors} title="Transaction date" onChange={(v) => { setTxDate(v); setDateTouched(true); if (formError) setFormError(''); }} /></View>
       <View style={{ flex: 1 }}><TimeField purple value={txTime} colors={colors} title="Transaction time" onChange={(v) => { setTxTime(v); setTimeTouched(true); }} /></View>
@@ -1155,7 +1192,7 @@ function AppInner({ onReady, settled, lockEnabled, lockBusy, onLockChange, onOnb
         entered: { merchant: true, amount: true, date: dateTouched, time: timeTouched, category: categoryTouched } },
       // The person reviewed and confirmed these in the receipt sheet; they become the form's values (still editable here).
       onApply: (r) => {
-        setDirection(r.direction); setAmount(r.amount); setCounterparty(r.merchant);
+        setDirection(r.direction); setAmount(r.amount); setCounterparty(r.merchant); setSearchingCounterparty(false);
         const list = categoriesFor(r.direction);
         setCategory(list.find((n) => n.toLowerCase() === r.category.toLowerCase()) ?? list[0]);
         setTxDate(r.date); setTxTime(r.time); setDateTouched(true); setTimeTouched(true); setCategoryTouched(true);
