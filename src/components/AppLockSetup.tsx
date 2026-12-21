@@ -15,7 +15,7 @@ export function AppLockSetup({ visible, busy, onEnable, onNotNow }: {
         borderColor: dark ? palette.darkBorder : palette.border }]} accessibilityViewIsModal>
         <View style={styles.icon}><Fingerprint size={32} color={palette.purpleFill} /></View>
         <Text accessibilityRole="header" style={[styles.title, { color: ink }]}>Enable biometric & screen lock?</Text>
-        <Text style={[styles.body, { color: muted }]}>Use your phone’s biometrics or screen lock PIN to unlock Velnora when you return.</Text>
+        <Text style={[styles.body, { color: muted }]}>Use your phone’s biometrics or screen lock PIN when you open Velnora after closing it.</Text>
         <Text style={[styles.note, { color: muted }]}>You can change this any time in Profile → Security.</Text>
         <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy }} disabled={busy} onPress={onEnable}
           style={({ pressed }) => [styles.primary, { opacity: busy ? 0.6 : pressed ? 0.85 : 1 }]}>

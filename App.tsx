@@ -145,7 +145,7 @@ export default function App() {
   const [lockPromptPending, setLockPromptPending] = useState(false);
   const [mainAccess, setMainAccess] = useState(false);
   const authenticating = useRef(false);
-  const autoPromptPending = useRef(false);
+  const launchPromptPending = useRef(false);
 
   useEffect(() => {
     void appLockPrompt.pending().then(setLockPromptPending).catch(() => undefined).finally(() => setLockPromptReady(true));
@@ -168,7 +168,7 @@ export default function App() {
     try {
       const enabled = await appLock.enabled();
       setLockEnabled(enabled);
-      autoPromptPending.current = enabled;
+      launchPromptPending.current = enabled;
       setLockState(enabled ? 'locked' : 'unlocked');
     } catch {
       setLockError('Could not check your app lock. Try again.');
@@ -183,7 +183,7 @@ export default function App() {
   const unlock = useCallback(async () => {
     if (authenticating.current) return;
     authenticating.current = true;
-    autoPromptPending.current = false;
+    launchPromptPending.current = false;
     setLockBusy(true); setLockError('');
     try {
       if (await appLock.unlock()) setLockState('unlocked');
@@ -215,21 +215,15 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'background' && lockEnabled && !authenticating.current) {
-        autoPromptPending.current = true;
-        setLockError('');
-        setMainAccess(false);
-        setLockState('locked');
-      }
-      if (state === 'active' && lockState === 'locked' && autoPromptPending.current && !authenticating.current) void unlock();
-    });
-    return () => sub.remove();
-  }, [lockEnabled, lockState, unlock]);
-  useEffect(() => {
-    if (lockState !== 'locked' || AppState.currentState !== 'active' || !autoPromptPending.current) return;
-    const timer = setTimeout(() => { if (autoPromptPending.current) void unlock(); }, 300);
-    return () => clearTimeout(timer);
+    if (lockState !== 'locked' || !launchPromptPending.current) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const queueUnlock = () => {
+      if (!launchPromptPending.current || timer) return;
+      timer = setTimeout(() => { timer = null; if (launchPromptPending.current) void unlock(); }, 300);
+    };
+    if (AppState.currentState === 'active') queueUnlock();
+    const sub = AppState.addEventListener('change', (state) => { if (state === 'active') queueUnlock(); });
+    return () => { sub.remove(); if (timer) clearTimeout(timer); };
   }, [lockState, unlock]);
   // SafeAreaProvider: required by useSafeAreaInsets (tab bar / FAB sit above the system navigation bar, edge-to-edge).
   return <SafeAreaProvider><View style={{ flex: 1 }}>
