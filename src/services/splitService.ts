@@ -221,12 +221,15 @@ export async function addGroupMember(db: IDatabase, scope: Scope, groupId: strin
 export async function removeGroupMember(db: IDatabase, scope: Scope, groupId: string, contactId: string): Promise<void> {
   await requireGroup(db, scope, groupId);
   if (await partyHasOpenBalance(db, scope, contactId, groupId)) throw new SplitError('This person has an unsettled balance in the group. Settle up first.');
+  const planned = await db.getFirstAsync<{ id: string }>(`SELECT id FROM planned_group_expenses WHERE group_id = ? AND status = 'pending' AND ${scopeWhere()} AND (participants_json LIKE ? OR payer_id = ?) LIMIT 1`, groupId, scope, scope, `%"${contactId}"%`, contactId);
+  if (planned) throw new SplitError('This person is in a planned payment. Remove that plan first.');
   await inTransaction(db, async () => { await db.runAsync(`DELETE FROM group_members WHERE group_id = ? AND contact_id = ?`, groupId, contactId); });
 }
 
 /** A group with any unsettled balance can be neither deleted nor archived. */
 export async function archiveGroup(db: IDatabase, scope: Scope, id: string): Promise<void> {
   await assertGroupSettled(db, scope, id);
+  if (await db.getFirstAsync(`SELECT 1 FROM planned_group_expenses WHERE group_id = ? AND status = 'pending' AND ${scopeWhere()}`, id, scope, scope)) throw new SplitError('Mark or remove planned payments before archiving this group.');
   await inTransaction(db, async () => { const t = now(); await db.runAsync(`UPDATE split_groups SET archived_at = ?, updated_at = ? WHERE id = ?`, t, t, id); });
 }
 
@@ -237,12 +240,14 @@ export async function unarchiveGroup(db: IDatabase, scope: Scope, id: string): P
 
 export async function deleteGroup(db: IDatabase, scope: Scope, id: string): Promise<void> {
   await assertGroupSettled(db, scope, id);
+  if (await db.getFirstAsync(`SELECT 1 FROM planned_group_expenses WHERE group_id = ? AND status = 'pending' AND ${scopeWhere()}`, id, scope, scope)) throw new SplitError('Mark or remove planned payments before deleting this group.');
   await inTransaction(db, async () => {
     const t = now();
     await db.runAsync(`UPDATE split_groups SET deleted_at = ?, updated_at = ? WHERE id = ?`, t, t, id);
     // its expenses and settlements go with it, so no orphan can keep counting in spending
     await db.runAsync(`UPDATE split_expenses SET deleted_at = ?, updated_at = ? WHERE group_id = ? AND deleted_at IS NULL`, t, t, id);
     await db.runAsync(`UPDATE settlements SET deleted_at = ?, updated_at = ? WHERE group_id = ? AND deleted_at IS NULL`, t, t, id);
+    await db.runAsync(`DELETE FROM planned_group_expenses WHERE group_id = ?`, id);
   });
 }
 
@@ -256,6 +261,8 @@ async function assertGroupSettled(db: IDatabase, scope: Scope, id: string): Prom
 // ---------------------------------------------------------------------------------------------------- split expenses
 export interface SplitExpenseInput {
   groupId?: string | null;
+  /** Internal link for a confirmed planned group payment. */
+  plannedId?: string | null;
   /** Link to an existing transaction ("Split this"). Its amount must equal totalPaise. */
   transactionId?: string | null;
   title: string; category: string; totalPaise: number; expenseDate: string; note?: string | null;
@@ -301,8 +308,8 @@ export async function createSplitExpense(db: IDatabase, scope: Scope, input: Spl
   const id = generateUUID(); const t = now();
   await inTransaction(db, async () => {
     await db.runAsync(
-      `INSERT INTO split_expenses (id, user_id, group_id, transaction_id, title, category, total_paise, expense_date, mode, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      id, scope, input.groupId ?? null, input.transactionId ?? null, p.title, p.category, input.totalPaise, p.date, input.mode, p.note, t, t);
+      `INSERT INTO split_expenses (id, user_id, group_id, transaction_id, planned_id, title, category, total_paise, expense_date, mode, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, scope, input.groupId ?? null, input.transactionId ?? null, input.plannedId ?? null, p.title, p.category, input.totalPaise, p.date, input.mode, p.note, t, t);
     await writeRows(db, id, p.rows);
   });
   return { id, user_id: scope, group_id: input.groupId ?? null, transaction_id: input.transactionId ?? null, title: p.title, category: p.category, total_paise: input.totalPaise, expense_date: p.date, mode: input.mode, note: p.note, created_at: t, updated_at: t, rows: p.rows };
@@ -441,13 +448,14 @@ export async function claimGuestSplitData(db: IDatabase, userId: string, skipped
   const claimed = await db.runAsync(`UPDATE split_expenses SET user_id = ?, updated_at = ? WHERE user_id IS NULL ${notKept}`, userId, now, ...keep);
   await db.runAsync(`UPDATE contacts SET user_id = ?, updated_at = ? WHERE user_id IS NULL`, userId, now);
   await db.runAsync(`UPDATE split_groups SET user_id = ?, updated_at = ? WHERE user_id IS NULL`, userId, now);
+  await db.runAsync(`UPDATE planned_group_expenses SET user_id = ?, updated_at = ? WHERE user_id IS NULL`, userId, now);
   await db.runAsync(`UPDATE settlements SET user_id = ?, updated_at = ? WHERE user_id IS NULL`, userId, now);
   return { claimedExpenses: claimed.changes, keptAsGuest: keep.length };
 }
 
 export async function countGuestSplitData(db: IDatabase): Promise<number> {
   const r = await db.getFirstAsync<{ n: number }>(
-    `SELECT (SELECT COUNT(*) FROM contacts WHERE user_id IS NULL AND deleted_at IS NULL) + (SELECT COUNT(*) FROM split_expenses WHERE user_id IS NULL AND deleted_at IS NULL) AS n`);
+    `SELECT (SELECT COUNT(*) FROM contacts WHERE user_id IS NULL AND deleted_at IS NULL) + (SELECT COUNT(*) FROM split_expenses WHERE user_id IS NULL AND deleted_at IS NULL) + (SELECT COUNT(*) FROM planned_group_expenses WHERE user_id IS NULL AND status = 'pending') AS n`);
   return Number(r?.n ?? 0);
 }
 

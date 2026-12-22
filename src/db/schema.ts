@@ -678,6 +678,22 @@ export const MIGRATIONS = [
       );
     `,
   },
+  {
+    version: 17,
+    description: 'Planned group expenses, separate from paid split balances',
+    up: `
+      ALTER TABLE split_expenses ADD COLUMN planned_id TEXT;
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_split_expenses_planned ON split_expenses(planned_id) WHERE planned_id IS NOT NULL;
+      CREATE TABLE IF NOT EXISTS planned_group_expenses (
+        id TEXT PRIMARY KEY, user_id TEXT, group_id TEXT NOT NULL,
+        title TEXT NOT NULL, category TEXT NOT NULL, total_paise INTEGER NOT NULL CHECK(total_paise > 0),
+        due_date TEXT NOT NULL, mode TEXT NOT NULL, participants_json TEXT NOT NULL,
+        payer_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'paid')),
+        paid_expense_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_planned_group_expenses_group ON planned_group_expenses(group_id, status, due_date);
+    `,
+  },
 ];
 
 export const DEFAULT_CATEGORIES = [

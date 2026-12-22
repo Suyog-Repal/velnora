@@ -98,7 +98,7 @@ export function AddPerson({ onAdd, colors }: { onAdd: (name: string, phone: stri
  * The split form: who shares the cost, who paid, how to divide it, live amounts per person and what it counts as in the owner's
  * spending. Controlled by `useSplitDraft`; evaluation (and every rule) lives in services/splitDraft.ts.
  */
-export function SplitFields({ split, totalPaise, colors, payerLocked, lockOwner = false }: { lockOwner?: boolean; split: SplitController; totalPaise: number | null; colors: Colors; /** A linked bank payment was paid by the owner, so the payer cannot be changed. */ payerLocked?: boolean }) {
+export function SplitFields({ split, totalPaise, colors, payerLocked, lockOwner = false, planned = false }: { lockOwner?: boolean; planned?: boolean; split: SplitController; totalPaise: number | null; colors: Colors; /** A linked bank payment was paid by the owner, so the payer cannot be changed. */ payerLocked?: boolean }) {
   const { draft, setDraft, contacts, groups, attempted } = split;
   const labels = useMemo(() => { const m = contactLabels(contacts); m.set(SELF, 'You'); return m; }, [contacts]);
   const evaluation: DraftEvaluation = useMemo(() => evaluateDraft(draft, totalPaise), [draft, totalPaise]);
@@ -108,7 +108,7 @@ export function SplitFields({ split, totalPaise, colors, payerLocked, lockOwner 
   const people: string[] = [SELF, ...(chosenGroup ? chosenGroup.memberIds : contacts.map((c) => c.id))];
   const unit = draft.mode === 'exact' ? '₹' : draft.mode === 'percent' ? '%' : '×';
   const rem = evaluation.remaining;
-  const lines = evaluation.ok ? splitResultLines(draft.payer, evaluation.perPerson, nameOf, formatPaise) : [];
+  const lines = evaluation.ok && !planned ? splitResultLines(draft.payer, evaluation.perPerson, nameOf, formatPaise) : [];
   const setValue = (id: string, value: string) => setDraft((current) => ({ ...current, values: { ...current.values, [id]: value } }));
   const adjustShare = (id: string, delta: number) => setDraft((current) => {
     const weight = Number(current.values[id] ?? 0) || 0;
@@ -116,13 +116,13 @@ export function SplitFields({ split, totalPaise, colors, payerLocked, lockOwner 
   });
 
   return <View>
-    <>
+    {!planned && <>
       <Caption colors={colors}>Group</Caption>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <PersonChip group label="No group" active={!draft.groupId} onPress={() => setDraft((d) => setGroup(d, null, []))} colors={colors} />
         {groups.map((g) => <PersonChip group key={g.id} label={toTitleCase(g.name)} active={draft.groupId === g.id} onPress={() => setDraft((d) => setGroup(d, g.id, g.memberIds))} colors={colors} trailing={`${g.memberIds.length + 1}`} />)}
       </ScrollView>
-    </>
+    </>}
 
     <Caption colors={colors}>Split with</Caption>
     <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
@@ -131,11 +131,11 @@ export function SplitFields({ split, totalPaise, colors, payerLocked, lockOwner 
     </View>
 
     {payerLocked ? <Text style={{ color: colors.muted, marginTop: 14 }}>Paid by <Text style={{ color: colors.text, fontWeight: '700' }}>You</Text>, from this payment.</Text> : <>
-    <Caption colors={colors}>Paid by</Caption>
+    <Caption colors={colors}>{planned ? 'Who will pay' : 'Paid by'}</Caption>
     <Segmented fitContent purple colors={colors} value={draft.payer}
       onChange={(payer) => setDraft((d) => ({ ...d, payer }))}
       options={[SELF, ...draft.participants.filter((id) => id !== SELF)].map((id) => [id, nameOf(id)] as const)} /></>}
-    {draft.payer !== SELF ? <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>{nameOf(draft.payer)} paid, so no payment of yours is recorded. Your share still counts as your spending.</Text> : null}
+    {draft.payer !== SELF && !planned ? <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }}>{nameOf(draft.payer)} paid, so no payment of yours is recorded. Your share still counts as your spending.</Text> : null}
 
     <Caption colors={colors}>How to split</Caption>
     <Segmented purple colors={colors} value={draft.mode} onChange={(mode) => { hapticLight(); setDraft((d) => ({ ...d, mode, values: mode === 'shares' ? Object.fromEntries(d.participants.map((id) => [id, '1'])) : {} })); }} options={MODES} />

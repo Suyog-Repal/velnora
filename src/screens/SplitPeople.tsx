@@ -1,4 +1,4 @@
-import { Archive, Tag, Trash2, UserRound, AtSign, Banknote, CalendarClock, CalendarDays, CircleCheck, Link, Phone, Receipt, Smartphone, UserPlus, Users } from 'lucide-react-native';
+import { Archive, Tag, Trash2, UserRound, AtSign, Banknote, CalendarClock, CalendarDays, CircleCheck, Link, Phone, Receipt, Share2, Smartphone, UserPlus, Users } from 'lucide-react-native';
 import { CATEGORY_ICON_MAP, ChevronRight } from '../../icons';
 import { PayeeAvatar } from '../components/PayeeAvatar';
 import { WhatsAppIcon } from '../ui/WhatsAppIcon';
@@ -7,8 +7,9 @@ import { balancesWithMe, expenseDebts, netBalances } from '../services/splitBala
 import { friendExpenseEffect } from '../ui/splitDisplay';
 import type { CategoryView } from '../services/categoryService';
 import { categoryLabel, toTitleCase } from '../utils/format';
-import { memo, useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type Svg from 'react-native-svg';
+import { Alert, Keyboard, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { Contact as DeviceContact, requestPermissionsAsync as requestDeviceContactsPermission } from 'expo-contacts';
 import { palette, radius } from '../../theme';
 import { Button, Chip, Input, Labeled, SearchField, Sheet, formatPaise, type Colors } from '../ui/common';
@@ -29,6 +30,11 @@ import {
 import { balanceWord, buildFriendDetail, buildGroupDetail, loadOverview, type GroupRow, type Ledger, type Overview } from '../services/splitOverview';
 import type { ExpectedPayment } from '../services/expectedPaymentService';
 import { outstandingPaise } from '../services/expectedPaymentService';
+import { deletePlannedGroupExpense, listPlannedGroupExpenses, markPlannedGroupExpensePaid, type PlannedGroupExpense } from '../services/plannedGroupExpense';
+import { splitShareMessage } from '../services/splitShare';
+import { computeShares, type ShareInput } from '../services/splitMath';
+import { PlannedGroupSheet } from './PlannedGroupSheet';
+import { SplitShareImage, shareSplitImage } from '../ui/SplitShareImage';
 
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 const messageOf = (e: unknown, fallback: string) => (e instanceof SplitError || e instanceof Error ? e.message : fallback);
@@ -156,14 +162,21 @@ function FriendForm({ visible, edit, scope, colors, onClose, onSaved }: { visibl
 }
 
 // ------------------------------------------------------------------------------------------------------ expense detail
-function ExpenseSheet({ expense, labels, categories, scope, colors, onClose, onChanged }: { expense: SplitExpense | null; labels: Map<string, string>; categories: CategoryView[]; scope: string | null; colors: Colors; onClose: () => void; onChanged: () => void }) {
+function ExpenseSheet({ expense, labels, groups, categories, scope, colors, onClose, onChanged }: { expense: SplitExpense | null; labels: Map<string, string>; groups: SplitGroup[]; categories: CategoryView[]; scope: string | null; colors: Colors; onClose: () => void; onChanged: () => void }) {
   const [editing, setEditing] = useState(false);
+  const shareRef = useRef<Svg | null>(null);
   useEffect(() => { setEditing(false); }, [expense?.id]);
   if (!expense) return null;
   const name = (id: string) => toTitleCase(labels.get(id)) || 'Removed person';
   const linked = !!expense.transaction_id;
   const payers = expense.rows.filter((r) => r.paidPaise > 0);
   const debts = balancesWithMe(expenseDebts(expense.rows));
+  const shareText = splitShareMessage({
+    title: toTitleCase(expense.title), totalPaise: expense.total_paise, date: fmtDate(expense.expense_date),
+    groupName: groups.find((g) => g.id === expense.group_id)?.name,
+    payerId: payers[0]?.party ?? SELF, payerIds: payers.map((p) => p.party), rows: expense.rows, nameOf: name, money: formatPaise,
+  });
+  const shareExpense = () => void shareSplitImage(shareRef.current).catch(() => Share.share({ message: shareText }).catch(() => Alert.alert('Could not share', 'Try again.')));
   const remove = () => Alert.alert(linked ? 'Remove split?' : 'Delete expense?',
     linked ? 'The split is removed and the payment counts in full in your spending again. Payments you recorded stay.' : 'This removes the expense and changes everyone\'s balance. Payments you recorded stay.', [
       { text: 'Cancel', style: 'cancel' },
@@ -203,6 +216,13 @@ function ExpenseSheet({ expense, labels, categories, scope, colors, onClose, onC
         <Link size={16} color={palette.report} />
         <Text style={{ color: colors.muted, flex: 1, fontSize: 12 }}>Linked to your payment. Change its amount, date or category from Transactions and the split follows.</Text>
       </View>}
+      <PillButton label="Share split" icon={<Share2 size={16} color={palette.report} />} colors={colors} onPress={shareExpense} />
+      <SplitShareImage register={(node) => { shareRef.current = node; }} data={{
+        title: toTitleCase(expense.title).slice(0, 27), total: formatPaise(expense.total_paise), date: fmtDate(expense.expense_date),
+        category: categoryLabel(expense.category), group: groups.find((g) => g.id === expense.group_id)?.name,
+        planned: false, payer: payers.map((p) => p.party === SELF ? 'you' : name(p.party)).join(' and '),
+        rows: expense.rows.map((r) => ({ name: name(r.party).slice(0, 28), amount: formatPaise(r.sharePaise) })),
+      }} />
       {!linked && <PillButton label="Edit split" colors={colors} onPress={() => setEditing(true)} />}
       <PillButton label={linked ? 'Remove split' : 'Delete expense'} kind="quiet" colors={colors} onPress={remove} />
     </Sheet>
@@ -342,11 +362,13 @@ function CreateGroupSheet({ visible, friends, scope, colors, onClose, onCreated 
 }
 
 // -------------------------------------------------------------------------------------------------------- group sheet
-function GroupSheet({ groupId, data, categories, scope, colors, onClose, onChanged, onSettle, onAddExpense, onOpenExpense }: {
+function GroupSheet({ groupId, data, categories, scope, colors, onClose, onChanged, onSettle, onAddExpense, onPlanExpense, onOpenExpense }: {
   groupId: string | null; data: SplitData; categories: CategoryView[]; scope: string | null; colors: Colors; onClose: () => void; onChanged: () => void;
-  onSettle: (t: SettleTarget) => void; onAddExpense: (g: SplitGroup) => void; onOpenExpense: (e: SplitExpense) => void;
+  onSettle: (t: SettleTarget) => void; onAddExpense: (g: SplitGroup) => void; onPlanExpense: (g: SplitGroup) => void; onOpenExpense: (e: SplitExpense) => void;
 }) {
   const [expenses, setExpenses] = useState<SplitExpense[]>([]);
+  const [plans, setPlans] = useState<PlannedGroupExpense[]>([]);
+  const planShareRefs = useRef<Record<string, Svg | null>>({});
   const [showAll, setShowAll] = useState(false);
   const [manage, setManage] = useState(false);
   const [showPlan, setShowPlan] = useState(false);
@@ -360,6 +382,12 @@ function GroupSheet({ groupId, data, categories, scope, colors, onClose, onChang
     void listSplitExpenses(getServiceDb(), scope, { groupId, limit: showAll ? 200 : 6 }).then((l) => { if (live) setExpenses(l); }).catch(() => undefined);
     return () => { live = false; };
   }, [groupId, scope, data, showAll]);
+  useEffect(() => {
+    if (!groupId) return;
+    let live = true;
+    void listPlannedGroupExpenses(getServiceDb(), scope, groupId).then((rows) => { if (live) setPlans(rows); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [groupId, scope, data]);
   const detail = useMemo(() => (group ? buildGroupDetail(group, data.overview.labels, data.ledger) : null), [group, data]);
   if (!group || !detail) return null;
   const archived = !!group.archived_at;
@@ -381,7 +409,10 @@ function GroupSheet({ groupId, data, categories, scope, colors, onClose, onChang
   };
 
   const rename = !archived && !renaming ? <SheetEditButton label="Rename group" onPress={() => { setNewName(group.name); setRenaming(true); }} /> : null;
-  return <Sheet visible onClose={onClose} title={toTitleCase(group.name)} handlesOnly headerAction={rename} colors={colors} footer={archived ? undefined : <PillButton kind="filled" height={50} label="Add expense" colors={colors} onPress={() => onAddExpense(group)} />}>
+  return <Sheet visible onClose={onClose} title={toTitleCase(group.name)} handlesOnly headerAction={rename} colors={colors} footer={archived ? undefined : <View style={{ flexDirection: 'row', gap: 8 }}>
+    <PillButton grow label="Plan payment" colors={colors} icon={<CalendarClock size={16} color={palette.report} />} onPress={() => onPlanExpense(group)} />
+    <PillButton grow kind="filled" label="Add paid expense" colors={colors} onPress={() => onAddExpense(group)} />
+  </View>}>
     <SheetHero title={toTitleCase(group.name)} titleLines={2} colors={colors} art={<IconTile size={56} color={palette.report}><Users size={24} color={palette.report} /></IconTile>}
       caption={(group.memberIds.length + 1) + (group.memberIds.length ? ' members' : ' member') + (archived ? ' · archived' : '')} />
     {renaming ? <View style={{ marginBottom: 12 }}>
@@ -418,6 +449,54 @@ function GroupSheet({ groupId, data, categories, scope, colors, onClose, onChang
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>{nonMembers.map((f) => <Chip color={palette.purpleFill} key={f.contact.id} label={`+ ${toTitleCase(f.label)}`} active={false} colors={colors} onPress={() => { void addGroupMember(getServiceDb(), scope, group.id, f.contact.id).then(onChanged).catch(fail('Could not add')); }} />)}</View></> : null}
       <AddPerson colors={colors} onAdd={async (n, p) => { const c = await createContact(getServiceDb(), scope, { name: n, phone: p }); await addGroupMember(getServiceDb(), scope, group.id, c.id); onChanged(); }} />
     </View> : null}
+
+    {!!plans.length && <Reveal index={2}>
+      <Section colors={colors}>Planned payments</Section>
+      <Card colors={colors}>{plans.map((plan, i) => {
+        const participants = JSON.parse(plan.participants_json) as ShareInput[];
+        const rows = computeShares(plan.mode, plan.total_paise, participants);
+        const shareText = splitShareMessage({
+          title: toTitleCase(plan.title), totalPaise: plan.total_paise, date: fmtDate(plan.due_date),
+          groupName: group.name, planned: true, payerId: plan.payer_id, rows,
+          nameOf: (id) => toTitleCase(labels.get(id)) || 'Removed person', money: formatPaise,
+        });
+        const share = () => void shareSplitImage(planShareRefs.current[plan.id] ?? null).catch(() => Share.share({ message: shareText }).catch(fail('Could not share')));
+        const paid = () => Alert.alert('Mark payment as paid?', `Confirm ${formatPaise(plan.total_paise)} was paid for ${plan.title}. This will add the expense and update balances.`, [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Mark paid', onPress: () => { void markPlannedGroupExpensePaid(getServiceDb(), scope, plan.id).then(() => { hapticSuccess(); onChanged(); }).catch(fail('Could not mark paid')); } },
+        ]);
+        const remove = () => Alert.alert('Remove planned payment?', plan.title, [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Remove', style: 'destructive', onPress: () => { void deletePlannedGroupExpense(getServiceDb(), scope, plan.id).then(onChanged).catch(fail('Could not remove')); } },
+        ]);
+        return <View key={plan.id} style={{ paddingVertical: 12, borderBottomWidth: i === plans.length - 1 ? 0 : StyleSheet.hairlineWidth, borderBottomColor: colors.border }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 9 }}>
+            <IconTile color={palette.report} size={38}><CalendarClock size={18} color={palette.report} /></IconTile>
+            <View style={{ flex: 1 }}><Text style={{ color: colors.text, fontWeight: '600' }}>{toTitleCase(plan.title)}</Text>
+              <Text style={{ color: colors.muted, fontSize: 12 }}>Planned for {fmtDate(plan.due_date)} · {plan.payer_id === SELF ? 'You' : toTitleCase(labels.get(plan.payer_id))} will pay</Text></View>
+            <Text style={{ color: colors.text, fontWeight: '700' }}>{formatPaise(plan.total_paise)}</Text>
+          </View>
+          <View style={{ marginTop: 10, paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }}>
+            {rows.map((row) => <View key={row.party} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 3 }}>
+              <Text style={{ color: colors.muted, fontSize: 12 }}>{row.party === SELF ? 'You' : toTitleCase(labels.get(row.party)) || 'Removed person'}</Text>
+              <Text style={{ color: colors.text, fontSize: 12, fontWeight: '600' }}>{formatPaise(row.sharePaise)}</Text>
+            </View>)}
+          </View>
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+            <PillButton grow kind="filled" label="Mark paid" colors={colors} onPress={paid} />
+            <PillButton grow label="Share" icon={<Share2 size={15} color={palette.report} />} colors={colors} onPress={share} />
+            <PillButton label="Remove" kind="quiet" colors={colors} onPress={remove} />
+          </View>
+          <SplitShareImage register={(node) => { planShareRefs.current[plan.id] = node; }} data={{
+            title: toTitleCase(plan.title).slice(0, 27), total: formatPaise(plan.total_paise), date: fmtDate(plan.due_date),
+            category: categoryLabel(plan.category), group: group.name, planned: true,
+            payer: plan.payer_id === SELF ? 'you' : toTitleCase(labels.get(plan.payer_id)) || 'Removed person',
+            rows: rows.map((r) => ({ name: (r.party === SELF ? 'You' : toTitleCase(labels.get(r.party)) || 'Removed person').slice(0, 28), amount: formatPaise(r.sharePaise) })),
+          }} />
+        </View>;
+      })}</Card>
+      <Text style={{ color: colors.muted, fontSize: 12, marginTop: 6 }}>Planned payments do not affect balances until marked paid.</Text>
+    </Reveal>}
 
     {detail.simplify.beforeCount > 0 ? <Reveal index={2}>
       <Section colors={colors}>Simplify debts</Section>
@@ -468,6 +547,7 @@ export function SplitPeople({ tab, scope, colors, categories, refreshKey, onChan
   const [query, setQuery] = useState('');
   const [friendId, setFriendId] = useState<string | null>(null);
   const [groupId, setGroupId] = useState<string | null>(null);
+  const [planGroup, setPlanGroup] = useState<SplitGroup | null>(null);
   const [friendForm, setFriendForm] = useState<{ edit: Contact | null } | null>(null);
   const [newGroup, setNewGroup] = useState(false);
   const [settle, setSettle] = useState<SettleTarget | null>(null);
@@ -550,9 +630,10 @@ export function SplitPeople({ tab, scope, colors, categories, refreshKey, onChan
     {friendId ? <FriendSheet friendId={friendId} data={data} categories={categories} expected={expected} scope={scope} colors={colors} onClose={() => setFriendId(null)} onChanged={() => void changed()}
       onEdit={(c) => { setFriendId(null); setFriendForm({ edit: c }); }} onSettle={setSettle} onOpenExpense={setExpense} onOpenExpected={onOpenExpected} /> : null}
     {groupId ? <GroupSheet groupId={groupId} data={data} categories={categories} scope={scope} colors={colors} onClose={() => setGroupId(null)} onChanged={() => void changed()} onSettle={setSettle}
-      onAddExpense={(g) => { setGroupId(null); onAddSplit(g); }} onOpenExpense={setExpense} /> : null}
+      onAddExpense={(g) => { setGroupId(null); onAddSplit(g); }} onPlanExpense={(g) => { setGroupId(null); setPlanGroup(g); }} onOpenExpense={setExpense} /> : null}
+    <PlannedGroupSheet group={planGroup} scope={scope} categories={categories} colors={colors} onClose={() => { setGroupId(planGroup?.id ?? null); setPlanGroup(null); }} onSaved={() => void changed()} />
     <SettleSheet visible={!!settle} onClose={() => setSettle(null)} scope={scope} target={settle} colors={colors} onDone={() => void changed()} />
-    <ExpenseSheet expense={expense} labels={o.labels} categories={categories} scope={scope} colors={colors} onClose={() => setExpense(null)} onChanged={() => void changed()} />
+    <ExpenseSheet expense={expense} labels={o.labels} groups={data.allGroups} categories={categories} scope={scope} colors={colors} onClose={() => setExpense(null)} onChanged={() => void changed()} />
   </View>;
 }
 
