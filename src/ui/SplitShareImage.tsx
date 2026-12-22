@@ -39,7 +39,12 @@ export function SplitShareImage({ data, register }: { data: SplitImageData; regi
 export async function shareSplitImage(svg: Svg | null): Promise<void> {
   if (!svg) throw new Error('The share image is still loading.');
   if (!(await Sharing.isAvailableAsync())) throw new Error('Sharing is unavailable on this device.');
-  const base64 = await new Promise<string>((resolve) => svg.toDataURL(resolve, { width: 900 }));
+  // Android's SVG module requires BOTH width and height when options are supplied. Use the
+  // SVG's rendered dimensions instead; passing only width crashes on the native UI thread.
+  const base64 = await new Promise<string>((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error('Share image was not rendered.')), 5000);
+    svg.toDataURL((value) => { clearTimeout(timeout); resolve(value); });
+  });
   const uri = `${FileSystem.cacheDirectory}velnora-split-${Date.now()}.png`;
   await FileSystem.writeAsStringAsync(uri, base64, { encoding: FileSystem.EncodingType.Base64 });
   try { await Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: 'Share split' }); }
