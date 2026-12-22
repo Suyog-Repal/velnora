@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { NodeSqliteAdapter } from './testAdapter.ts';
 import { runMigrations, getCurrentSchemaVersion } from '../migrations.ts';
+import { MIGRATIONS } from '../schema.ts';
 import { CategoryRepository } from '../repositories/categoryRepository.ts';
 import { TransactionRepository } from '../repositories/transactionRepository.ts';
 import { SyncQueueRepository } from '../repositories/syncQueueRepository.ts';
@@ -14,10 +15,10 @@ async function runAllDatabaseTests() {
     console.log('Test 1: Running schema migrations...');
     const adapter = new NodeSqliteAdapter();
     const appliedCount = await runMigrations(adapter);
-    assert.equal(appliedCount, 16, 'Initial migration should apply 16 versions');
+    assert.equal(appliedCount, MIGRATIONS.length, 'Initial migration should apply every version');
 
     const version = await getCurrentSchemaVersion(adapter);
-    assert.equal(version, 16, 'Current schema version should be 16');
+    assert.equal(version, MIGRATIONS.at(-1)?.version, 'Current schema version should match the latest migration');
 
     // Run again, should be idempotent
     const rerunCount = await runMigrations(adapter);
@@ -355,7 +356,6 @@ async function runAllDatabaseTests() {
     console.log('Test 8: Schema upgrade v1 -> v2 with amount_paise backfill...');
     const adapter = new NodeSqliteAdapter();
     // Manually apply only migration 1
-    const { MIGRATIONS } = await import('../schema.ts');
     await adapter.execAsync(MIGRATIONS[0].up);
     await adapter.runAsync('INSERT INTO schema_migrations (version, applied_at) VALUES (1, ?)', new Date().toISOString());
 
@@ -367,7 +367,7 @@ async function runAllDatabaseTests() {
 
     // Run migration 2
     const newlyApplied = await runMigrations(adapter);
-    assert.equal(newlyApplied, 15, 'Migrations 2-16 should be applied');
+    assert.equal(newlyApplied, MIGRATIONS.length - 1, 'Every migration after v1 should be applied');
 
     // Verify amount_paise was populated correctly by backfill
     const row = await adapter.getFirstAsync<{ amount: number; amount_paise: number }>(
