@@ -1,5 +1,5 @@
-import { EllipsisVertical, LockKeyhole, Plus, Store, Tag, Trash2 } from 'lucide-react-native';
-import { CATEGORY_ICON_MAP } from '../../icons';
+import { EllipsisVertical, LockKeyhole, Plus, Store, Trash2 } from 'lucide-react-native';
+import { categoryIcon } from '../ui/categoryIcon';
 import { PayeeAvatar } from '../components/PayeeAvatar';
 import { FormField } from '../ui/formFields';
 import { IconTile, PillButton, SectionLabel, StatusChip, cardSurface } from '../ui/display';
@@ -98,13 +98,6 @@ const sheetTitle = (colors: Colors) => ({ color: colors.text, fontSize: 20, font
 const iconButton = { minWidth: 44, minHeight: 44, alignItems: 'center' as const, justifyContent: 'center' as const };
 const rowStyle = (colors: Colors, last: boolean) => ({ minHeight: 56, paddingHorizontal: 14, paddingVertical: 10, gap: 12,
   flexDirection: 'row' as const, alignItems: 'center' as const, borderBottomWidth: last ? 0 : StyleSheet.hairlineWidth, borderBottomColor: colors.border });
-function categoryIcon(category?: Pick<CategoryView, 'name' | 'icon'>) {
-  if (category?.name.toLowerCase() === 'utilities') return CATEGORY_ICON_MAP.Utilities;
-  if (category?.name.toLowerCase() === 'credit card payment') return CATEGORY_ICON_MAP.CreditCard;
-  if (category?.name.toLowerCase() === 'investment') return CATEGORY_ICON_MAP.TrendingUp;
-  const key = category?.icon.split(/[-_\s]+/).map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join('') ?? '';
-  return CATEGORY_ICON_MAP[key] ?? Tag;
-}
 function CategoryTile({ category }: { category: CategoryView }) {
   const Icon = categoryIcon(category);
   return <IconTile size={40} color={category.color}><Icon size={19} color={category.color} /></IconTile>;

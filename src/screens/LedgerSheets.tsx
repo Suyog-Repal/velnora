@@ -1,14 +1,16 @@
-import { toTitleCase } from '../utils/format';
+import { categoryLabel, toTitleCase } from '../utils/format';
 import { useEffect, useState } from 'react';
-import { Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
-import { palette } from '../../theme';
-import { Button, Chip, Input, Labeled, Sheet, TypeToggle, formatPaise, type Colors } from '../ui/common';
+import { ensureContrast, palette, tint } from '../../theme';
+import { Button, Chip, Input, Labeled, Sheet, formatPaise, type Colors } from '../ui/common';
 import { completeTransactionReview, getReviewDetails, getReviewQueue, getServiceDb, type ReviewDetails, type ReviewItem } from '../services/transactionService';
 import { REVIEW_FIELD_LABELS } from '../services/transactionCompleteness';
 import { AccountPicker } from '../ui/AccountPicker';
-import { VERIFICATION_LABELS, sourceLabel } from '../services/ledgerRules';
+import { sourceLabel } from '../services/ledgerRules';
+import { categoryIcon } from '../ui/categoryIcon';
+import { getCategorySuggestions } from '../services/categorySuggestions';
 import type { CategoryView } from '../services/categoryService';
 import { MAX_STATEMENT_BYTES, applyStatement, defaultExcludedLines, displayName, flagStatementOverlaps, parseStatementCsv, previewStatement, type ImportSummary, type PreviewRow, type PreviewStatus } from '../services/statementImport';
 import { categorizeRows } from '../services/statementCategorizer';
@@ -63,36 +65,48 @@ export function CompleteTransactionSheet({ transactionId, session, categories, c
     setDetails(null); setError(''); setDuplicate(null); setCategory('');
     if (!transactionId) return;
     let live = true;
-    void getReviewDetails(transactionId, session).then((next) => {
+    void getReviewDetails(transactionId, session).then(async (next) => {
       if (!live) return;
       if (!next) { setError('This transaction is no longer available.'); return; }
+      const suggestion = next.missing.includes('category')
+        ? (await getCategorySuggestions(getServiceDb(), session?.user.id ?? null, next.transaction, { limit: 1 }).catch(() => []))[0] ?? ''
+        : next.transaction.category;
+      if (!live) return;
+      setCategory(suggestion);
       setDetails(next); setMerchant(next.missing.includes('merchant') ? '' : next.transaction.counterparty);
       setDirection(next.transaction.direction === 'income' ? 'income' : 'expense');
       setBank(next.transaction.bank_name ?? ''); setLast4(next.transaction.account_last4 ?? '');
+
     }).catch(() => { if (live) setError('Could not load this transaction.'); });
     return () => { live = false; };
-  }, [transactionId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [transactionId, session]);
+
+  const typeCats = categories.filter((c) => c.type === direction);
+  const chosen = typeCats.find((c) => c.name.toLowerCase() === category.toLowerCase());
+  const changeDirection = (next: Direction) => {
+    setDirection(next);
+    if (!categories.some((c) => c.type === next && c.name.toLowerCase() === category.toLowerCase())) setCategory('');
+  };
 
   if (!transactionId) return null;
   const tx = details?.transaction;
   const open = tx?.verification_status === 'needs_review';
   const needs = (field: ReviewDetails['missing'][number]) => !!open && !!details?.missing.includes(field);
-  const account = tx?.account_last4 ? `${tx.bank_name ?? 'Unknown bank'} ··${tx.account_last4}` : tx?.bank_name ? `${tx.bank_name}, exact account unknown` : 'Unknown';
+  const account = last4 ? `${bank || 'Unknown bank'} ··${last4}` : bank ? `${bank}, exact account unknown` : 'Unknown';
 
   const save = async () => {
-    if (!tx || !details) return;
+    if (!tx || !details || busy) return;
     if (needs('duplicate') && !duplicate) { setError('Choose whether this is one payment or two.'); return; }
     if (duplicate !== 'merge') {
       if (needs('merchant') && !merchant.trim()) { setError('Enter who it was for.'); return; }
-      if (needs('category') && !category) { setError('Choose a category.'); return; }
+      if (!chosen) { setError('Choose a category.'); return; }
     }
     setBusy(true); setError('');
     try {
-      const chosen = categories.find((c) => c.type === direction && c.name.toLowerCase() === category.toLowerCase());
       await completeTransactionReview(tx.id, {
         ...(needs('merchant') ? { counterparty: merchant.trim() } : {}),
-        ...(needs('category') ? { category, category_id: chosen && chosen.isCustom ? chosen.id : null } : {}),
-        ...(needs('direction') ? { direction } : {}),
+        ...(chosen ? { category: chosen.name, category_id: chosen.isCustom ? chosen.id : null } : {}),
+        direction,
         ...(needs('account') ? { bank_name: bank.trim() || null, account_last4: last4.trim() || null } : {}),
         ...(duplicate ? { duplicate } : {}),
       }, session);
@@ -100,34 +114,62 @@ export function CompleteTransactionSheet({ transactionId, session, categories, c
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); }
   };
 
-  const facts: [string, string][] = tx ? [
-    ['Amount', formatPaise(tx.amount_paise)], ['Merchant', toTitleCase(tx.counterparty)], ['Date', new Date(tx.transaction_date).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })],
-    ['Type', tx.direction === 'income' ? 'Money in' : 'Money out'], ['Category', tx.category], ['Account', account], ['Source', sourceLabel(tx)], ['Status', VERIFICATION_LABELS[tx.verification_status ?? 'verified']],
-  ] : [];
-  const typeCats = categories.filter((c) => c.type === direction);
+  const moneyColor = direction === 'income' ? '#4ade80' : '#fb923c';
+  const amountColor = ensureContrast(moneyColor, colors.card, 4.5);
+  const merging = duplicate === 'merge';
 
-  return <Sheet visible onClose={onClose} title={open ? 'Complete your transaction' : 'Transaction'} colors={colors} footer={open ? <>
-    {error ? <Text style={{ color: palette.expenseText, marginBottom: 8 }}>{error}</Text> : null}
-    <Button title="Save" onPress={() => void save()} busy={busy} />
+  return <Sheet visible onClose={onClose} title={open ? 'Pick a category' : 'Transaction'} colors={colors} closeButtonSize={44} footer={open ? <>
+    {error ? <Text accessibilityRole="alert" style={{ color: palette.expenseText, marginBottom: 8 }}>{error}</Text> : null}
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy || (!chosen && !merging), busy }}
+      disabled={busy || (!chosen && !merging)} onPress={() => void save()}
+      style={({ pressed }) => ({ height: 52, borderRadius: 16, backgroundColor: palette.purpleFill, alignItems: 'center', justifyContent: 'center', opacity: busy || (!chosen && !merging) ? 0.5 : pressed ? 0.85 : 1 })}>
+      {busy ? <ActivityIndicator color={palette.onNavy} /> : <Text style={{ color: palette.onNavy, fontSize: 16, fontWeight: '600' }}>{merging ? 'Confirm same payment' : chosen ? `Save as ${chosen.name}` : 'Choose a category'}</Text>}
+    </Pressable>
   </> : undefined}>
-    {!tx && error ? <Text style={{ color: colors.muted }}>{error}</Text> : null}
-    {facts.map(([label, value]) => <View key={label} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4, gap: 12 }}>
-      <Text style={{ color: colors.muted }}>{label}</Text><Text style={{ color: colors.text, fontWeight: '600', flexShrink: 1, textAlign: 'right' }}>{value}</Text>
-    </View>)}
+    {!tx ? error ? <Text style={{ color: colors.muted }}>{error}</Text> : <ActivityIndicator color={palette.report} accessibilityLabel="Loading transaction" /> : null}
+    {tx ? <View style={{ borderRadius: 18, paddingVertical: 14, paddingHorizontal: 16, backgroundColor: colors.card, gap: 8, marginBottom: 16 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <Text style={{ color: amountColor, fontSize: 30, fontWeight: '700' }}>{direction === 'income' ? '+' : ''}{formatPaise(tx.amount_paise)}</Text>
+        <View style={{ borderRadius: 999, backgroundColor: tint(moneyColor, 0.15), paddingHorizontal: 10, paddingVertical: 6 }}>
+          <Text style={{ color: amountColor, fontSize: 12, fontWeight: '600' }}>{direction === 'income' ? '\u2193 Money in' : '\u2191 Money out'}</Text>
+        </View>
+      </View>
+      <Text style={{ color: colors.text, fontSize: 16, fontWeight: '600' }}>{toTitleCase(merchant.trim() || tx.counterparty)}</Text>
+      <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 12 }}>{new Date(tx.transaction_date).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/am|pm/gi, (period) => period.toLowerCase())}{' \u00b7 '}{account}{' \u00b7 via '}{sourceLabel(tx)}</Text>
+    </View> : null}
+    {open && !merging ? <>
+      <View accessibilityRole="radiogroup" accessibilityLabel="Transaction type" style={{ height: 44, borderRadius: 16, backgroundColor: colors.card, flexDirection: 'row', padding: 3, marginBottom: 16 }}>
+        {(['expense', 'income'] as const).map((value) => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: direction === value }} onPress={() => changeDirection(value)}
+          style={{ flex: 1, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: direction === value ? tint(palette.purpleFill, 0.15) : 'transparent' }}>
+          <Text style={{ color: direction === value ? palette.report : colors.muted, fontSize: 14, fontWeight: '600' }}>{value === 'expense' ? 'Expense' : 'Income'}</Text>
+        </Pressable>)}
+      </View>
+      <View accessibilityRole="radiogroup" accessibilityLabel="Category" style={{ gap: 8, marginBottom: 16 }}>
+        {Array.from({ length: Math.ceil(typeCats.length / 4) }, (_, row) => <View key={row} style={{ flexDirection: 'row', gap: 8 }}>
+          {Array.from({ length: 4 }, (_, column) => {
+            const c = typeCats[row * 4 + column];
+            if (!c) return <View key={column} style={{ flex: 1 }} />;
+            const Icon = categoryIcon(c);
+            const active = chosen?.id === c.id;
+            return <Pressable key={c.id} accessibilityRole="radio" accessibilityLabel={c.name} accessibilityState={{ checked: active }} onPress={() => setCategory(c.name)}
+              style={({ pressed }) => ({ flex: 1, height: 80, borderRadius: 16, borderWidth: active ? 2 : 1, borderColor: active ? c.color : colors.border, backgroundColor: active ? tint(c.color, 0.15) : colors.card, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3, gap: 6, opacity: pressed ? 0.8 : 1 })}>
+              <Icon size={24} color={c.color} />
+              <Text numberOfLines={2} style={{ color: colors.text, fontSize: 11, lineHeight: 14, textAlign: 'center' }}>{categoryLabel(c.name)}</Text>
+            </Pressable>;
+          })}
+        </View>)}
+        {!typeCats.length ? <Text style={{ color: colors.muted }}>No {direction} categories available.</Text> : null}
+      </View>
+    </> : null}
     {tx && !open ? <View style={{ marginTop: 12 }}><Text style={{ color: colors.muted, marginBottom: 10 }}>Nothing is missing here.</Text><Button title="Edit transaction" kind="ghost" onPress={() => { onClose(); onEdit(tx); }} /></View> : null}
-    {open ? <Text style={{ color: colors.text, fontWeight: '700', marginTop: 14, marginBottom: 10 }}>{details?.missing.length ? `Needs: ${details.missing.map((m) => REVIEW_FIELD_LABELS[m].toLowerCase()).join(', ')}` : 'Please check the details above.'}</Text> : null}
     {needs('duplicate') && details?.duplicateOf ? <Labeled label="POSSIBLE DUPLICATE" colors={colors} hint={`May be the same payment as ${toTitleCase(details.duplicateOf.counterparty)} on ${when(details.duplicateOf.transaction_date)}. Not counted in totals until you choose.`}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
         <Chip label="Same payment" active={duplicate === 'merge'} onPress={() => setDuplicate('merge')} colors={colors} />
         <Chip label="Two payments" active={duplicate === 'keep'} onPress={() => setDuplicate('keep')} colors={colors} />
       </View>
     </Labeled> : null}
-    {needs('direction') ? <Labeled label="TYPE" colors={colors}><TypeToggle value={direction} onChange={setDirection} colors={colors} /></Labeled> : null}
     {needs('merchant') && duplicate !== 'merge' ? <Labeled label="WHO WAS IT FOR?" colors={colors}><Input colors={colors} value={merchant} onChangeText={setMerchant} placeholder="Merchant or person" maxLength={80} accessibilityLabel="Merchant" /></Labeled> : null}
-    {needs('category') && duplicate !== 'merge' ? <Labeled label="CATEGORY" colors={colors}>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>{typeCats.map((c) => <Chip key={c.id} label={c.name} color={c.color} active={category.toLowerCase() === c.name.toLowerCase()} onPress={() => setCategory(c.name)} colors={colors} />)}</View>
-    </Labeled> : null}
-    {needs('account') && duplicate !== 'merge' ? <Labeled label={tx?.direction === 'income' ? 'WHICH BANK RECEIVED IT?' : 'WHICH BANK PAID?'} colors={colors} hint="Its balance is updated with this payment. Choose “Not a bank” for cash or a wallet.">
+    {needs('account') && duplicate !== 'merge' ? <Labeled label={direction === 'income' ? 'WHICH BANK RECEIVED IT?' : 'WHICH BANK PAID?'} colors={colors} hint="Its balance is updated with this payment. Choose “Not a bank” for cash or a wallet.">
       <AccountPicker scope={tx?.user_id ?? null} value={{ bank_name: bank || null, account_last4: last4 || null }} noneLabel="Not a bank" colors={colors}
         onChange={(v) => { setBank(v?.bank_name ?? ''); setLast4(v?.account_last4 ?? ''); }} />
     </Labeled> : null}
