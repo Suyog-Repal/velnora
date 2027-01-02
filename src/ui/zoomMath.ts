@@ -53,3 +53,19 @@ export function distance(a: Point, b: Point): number {
 export function midpoint(a: Point, b: Point): Point {
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
 }
+
+/** Scale above which an image counts as zoomed in (a hair over 1, so rounding never does). */
+export const isZoomed = (scale: number): boolean => scale > 1.01;
+
+/**
+ * A move that starts swipe-down-to-close: one finger, image at normal size, clearly downwards (a sideways drag belongs to
+ * the photo list). `multiTouch` = a second finger was down earlier in this touch, so the rest of a pinch never closes.
+ */
+export function startsDismiss(m: { dx: number; dy: number; touches: number; scale: number; multiTouch: boolean }): boolean {
+  return m.touches === 1 && !m.multiTouch && !isZoomed(m.scale) && m.dy > 10 && m.dy > Math.abs(m.dx) * 1.5;
+}
+
+/** On release: far enough, or a quick flick. Otherwise the image returns to its place. */
+export function completesDismiss(dy: number, vy: number, viewHeight: number): boolean {
+  return dy > Math.min(140, viewHeight * 0.18) || (dy > 40 && vy > 0.8);
+}

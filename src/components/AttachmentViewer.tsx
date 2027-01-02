@@ -1,22 +1,23 @@
 /**
  * Full-screen attachment viewer used by the Add and Edit Transaction forms.
  * Pinch to zoom (around the fingers), double-tap to zoom in / out, pan while zoomed, swipe between attachments when not
- * zoomed, reset, counter, delete with confirmation. Built on React Native's own responder system (no gesture library).
+ * zoomed, single tap to hide / show the controls, swipe down to close when not zoomed, reset, counter, delete with confirmation. Built on React Native's own responder system (no gesture library).
  * The page on screen is decoded at full resolution (resizeMethod "none" = Fresco DownsampleMode.NEVER; "scale" still lets
  * Fresco downsample large bitmaps, which blurred small receipt print). Neighbouring pages stay downsampled to bound memory.
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, Animated, FlatList, Image, Modal, PanResponder, Pressable, StatusBar, StyleSheet, Text, View, useWindowDimensions, type GestureResponderEvent, type NativeTouchEvent } from 'react-native';
 import { RotateCcw, Trash, X } from '../../icons';
-import { clampScale, clampTranslate, distance, doubleTapScale, fitContain, maxScaleFor, midpoint, zoomAround, type Point, type Size } from '../ui/zoomMath';
+import { clampScale, clampTranslate, completesDismiss, distance, doubleTapScale, fitContain, isZoomed, maxScaleFor, startsDismiss, midpoint, zoomAround, type Point, type Size } from '../ui/zoomMath';
 
 export interface ViewerItem { key: string; uri: string | null; type: 'photo' | 'scan'; width?: number | null; height?: number | null; /** No file can be had right now: says so instead of waiting. */ unavailable?: boolean }
 
 const DOUBLE_TAP_MS = 280;
 const TAP_SLOP = 12;
 
-function ZoomableImageBase({ item, view, active, onZoomChange, onPinchStart }: {
+export function ZoomableImageBase({ item, view, active, onZoomChange, onPinchStart, onTap, onDismiss }: {
   item: ViewerItem; view: Size; active: boolean; onZoomChange: (zoomed: boolean) => void; onPinchStart: () => void;
+  onTap: () => void; onDismiss: () => void;
 }) {
   const [natural, setNatural] = useState<Size | null>(item.width && item.height ? { width: item.width, height: item.height } : null);
   const [failed, setFailed] = useState(false);
@@ -34,16 +35,19 @@ function ZoomableImageBase({ item, view, active, onZoomChange, onPinchStart }: {
   const cur = useRef({ s: 1, x: 0, y: 0 });
   const start = useRef({ s: 1, x: 0, y: 0, focal: { x: 0, y: 0 } as Point, dist: 0, touches: 0 });
   const zoomedRef = useRef(false);
+  const dismissing = useRef(false);
+  const onDismissRef = useRef(onDismiss); // a re-render mid-swipe must not rebuild the gesture
+  onDismissRef.current = onDismiss;
 
   const apply = (s: number, x: number, y: number) => {
     cur.current = { s, x, y };
     scale.setValue(s); tx.setValue(x); ty.setValue(y);
-    const z = s > 1.01;
+    const z = isZoomed(s);
     if (z !== zoomedRef.current) { zoomedRef.current = z; onZoomChange(z); }
   };
   const animateTo = (s: number, x: number, y: number) => {
     cur.current = { s, x, y };
-    const z = s > 1.01;
+    const z = isZoomed(s);
     if (z !== zoomedRef.current) { zoomedRef.current = z; onZoomChange(z); }
     Animated.parallel([
       Animated.spring(scale, { toValue: s, useNativeDriver: true, friction: 9, tension: 80 }),
@@ -66,13 +70,23 @@ function ZoomableImageBase({ item, view, active, onZoomChange, onPinchStart }: {
   };
 
   const responder = useMemo(() => PanResponder.create({
-    onStartShouldSetPanResponder: (e) => e.nativeEvent.touches.length >= 2 || cur.current.s > 1.01,
+    onStartShouldSetPanResponder: (e) => e.nativeEvent.touches.length >= 2 || isZoomed(cur.current.s),
     onStartShouldSetPanResponderCapture: (e) => e.nativeEvent.touches.length >= 2,
-    onMoveShouldSetPanResponder: (e, g) => e.nativeEvent.touches.length >= 2 || (cur.current.s > 1.01 && (Math.abs(g.dx) > 2 || Math.abs(g.dy) > 2)),
+    onMoveShouldSetPanResponder: (e, g) => e.nativeEvent.touches.length >= 2
+      || startsDismiss({ dx: g.dx, dy: g.dy, touches: e.nativeEvent.touches.length, scale: cur.current.s, multiTouch: tap.current.multi })
+      || (isZoomed(cur.current.s) && (Math.abs(g.dx) > 2 || Math.abs(g.dy) > 2)),
     onMoveShouldSetPanResponderCapture: (e) => e.nativeEvent.touches.length >= 2,
-    onPanResponderGrant: (e) => begin(e.nativeEvent.touches),
-    onPanResponderMove: (e) => {
+    onPanResponderGrant: (e) => {
+      // At normal size the only one-finger gesture claimed here is the downward swipe.
+      dismissing.current = e.nativeEvent.touches.length === 1 && !isZoomed(cur.current.s);
+      begin(e.nativeEvent.touches);
+    },
+    onPanResponderMove: (e, g) => {
       const touches = e.nativeEvent.touches;
+      if (dismissing.current) {
+        if (touches.length === 1) { ty.setValue(Math.max(0, g.dy)); return; }
+        dismissing.current = false; ty.setValue(0); // a second finger joined: it is a pinch now
+      }
       if (touches.length >= 2) {
         if (start.current.touches !== 2) begin(touches); // second finger joined mid-gesture
         const a = rel(touches[0]); const b = rel(touches[1]);
@@ -88,19 +102,27 @@ function ZoomableImageBase({ item, view, active, onZoomChange, onPinchStart }: {
         apply(cur.current.s, c.x, c.y);
       }
     },
-    onPanResponderRelease: () => {
+    onPanResponderRelease: (_e, g) => {
       start.current.touches = 0;
+      if (dismissing.current) {
+        dismissing.current = false;
+        if (completesDismiss(g.dy, g.vy, view.height)) onDismissRef.current(); else animateTo(1, 0, 0);
+        return;
+      }
       if (cur.current.s < 1) animateTo(1, 0, 0);
     },
-    // While zoomed the pan belongs to the image, so the list cannot steal it and swipe away mid-pan.
-    onPanResponderTerminationRequest: () => cur.current.s <= 1.01,
-    onPanResponderTerminate: () => { start.current.touches = 0; if (cur.current.s < 1) animateTo(1, 0, 0); },
+    // While zoomed (or being swiped down) the pan belongs to the image, so the list cannot steal it and swipe away mid-pan.
+    onPanResponderTerminationRequest: () => !isZoomed(cur.current.s) && !dismissing.current,
+    onPanResponderTerminate: () => { start.current.touches = 0; if (cur.current.s < 1 || dismissing.current) animateTo(1, 0, 0); dismissing.current = false; },
   }), [fitted, view, maxScale]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Double tap: detected from raw touch events, independently of who owns the responder.
+  // Taps: detected from raw touch events, independently of who owns the responder. A single tap waits for a possible second one.
   const tap = useRef({ at: 0, x: 0, y: 0, downX: 0, downY: 0, downAt: 0, multi: false });
+  const singleTap = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(singleTap.current), [active]);
   const onTouchStart = (e: GestureResponderEvent) => {
     const t = e.nativeEvent;
+    clearTimeout(singleTap.current);
     if (t.touches.length >= 2) { tap.current.multi = true; onPinchStart(); return; }
     tap.current.multi = false; tap.current.downX = t.pageX; tap.current.downY = t.pageY; tap.current.downAt = Date.now();
   };
@@ -113,13 +135,14 @@ function ZoomableImageBase({ item, view, active, onZoomChange, onPinchStart }: {
     if (now - tap.current.at < DOUBLE_TAP_MS && Math.hypot(t.pageX - tap.current.x, t.pageY - tap.current.y) < 40) {
       tap.current.at = 0;
       const c = cur.current;
-      if (c.s > 1.01) { animateTo(1, 0, 0); return; }
+      if (isZoomed(c.s)) { animateTo(1, 0, 0); return; }
       const target = doubleTapScale(fitted, view, maxScale);
       const q = { x: t.pageX - view.width / 2, y: t.pageY - view.height / 2 };
       const next = clampTranslate(zoomAround({ x: c.x, y: c.y }, c.s, target, q, q), target, fitted, view);
       animateTo(target, next.x, next.y);
     } else {
       tap.current = { ...tap.current, at: now, x: t.pageX, y: t.pageY };
+      singleTap.current = setTimeout(onTap, DOUBLE_TAP_MS);
     }
   };
 
@@ -155,11 +178,15 @@ export function AttachmentViewer({ visible, items, initialIndex, onClose, onDele
   const [index, setIndex] = useState(initialIndex);
   const [zoomed, setZoomed] = useState(false);
   const [pinching, setPinching] = useState(false);
+  const [controls, setControls] = useState(true);
   const listRef = useRef<FlatList<ViewerItem>>(null);
   useEffect(() => { if (visible) { setIndex(Math.min(initialIndex, Math.max(0, items.length - 1))); setZoomed(false); } }, [visible, initialIndex]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (visible && items.length === 0) onClose(); }, [visible, items.length, onClose]);
   const current = items[Math.min(index, items.length - 1)];
   useEffect(() => { if (visible) onShow?.(index); }, [visible, index]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const toggleControls = useCallback(() => setControls((c) => !c), []);
+  useEffect(() => { setControls(true); }, [visible, current?.key]); // each photo starts with its controls shown
 
   const onZoomChange = useCallback((z: boolean) => { setZoomed(z); if (!z) setPinching(false); }, []);
   const onPinchStart = useCallback(() => setPinching(true), []);
@@ -185,9 +212,9 @@ export function AttachmentViewer({ visible, items, initialIndex, onClose, onDele
         scrollEnabled={!zoomed && !pinching} showsHorizontalScrollIndicator={false} windowSize={3} initialNumToRender={1} maxToRenderPerBatch={1}
         onTouchEnd={() => { if (!zoomed) setPinching(false); }}
         onMomentumScrollEnd={(e) => setIndex(Math.round(e.nativeEvent.contentOffset.x / width))}
-        renderItem={({ item, index: i }) => <ZoomableImage item={item} view={view} active={i === index} onZoomChange={onZoomChange} onPinchStart={onPinchStart} />} />
+        renderItem={({ item, index: i }) => <ZoomableImage item={item} view={view} active={i === index} onZoomChange={onZoomChange} onPinchStart={onPinchStart} onTap={toggleControls} onDismiss={onClose} />} />
 
-      <View style={styles.top} pointerEvents="box-none">
+      {controls ? <View style={styles.top} pointerEvents="box-none">
         <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close viewer" style={styles.round}><X color="#FFFFFF" size={22} /></Pressable>
         <View style={{ alignItems: 'center' }}>
           <Text style={styles.counter} accessibilityLiveRegion="polite">{items.length ? `${Math.min(index, items.length - 1) + 1} / ${items.length}` : ''}</Text>
@@ -197,8 +224,8 @@ export function AttachmentViewer({ visible, items, initialIndex, onClose, onDele
           {zoomed ? <Pressable onPress={() => current && ZoomRegistry.get(current.key)?.()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Fit to screen" style={styles.round}><RotateCcw color="#FFFFFF" size={20} /></Pressable> : null}
           {onDelete ? <Pressable onPress={confirmDelete} hitSlop={10} accessibilityRole="button" accessibilityLabel="Remove attachment" style={styles.round}><Trash color="#FFFFFF" size={20} /></Pressable> : null}
         </View>
-      </View>
-      {footer && current ? (!zoomed ? <View style={styles.footer}>{footer(current.key)}</View> : null) : !zoomed ? <Text style={styles.hint} pointerEvents="none">Pinch or double-tap to zoom{items.length > 1 ? ' · swipe for more' : ''}</Text> : null}
+      </View> : null}
+      {!controls ? null : footer && current ? (!zoomed ? <View style={styles.footer}>{footer(current.key)}</View> : null) : !zoomed ? <Text style={styles.hint} pointerEvents="none">Pinch or double-tap to zoom{items.length > 1 ? ' · swipe for more' : ''}</Text> : null}
     </View>
   </Modal>;
 }

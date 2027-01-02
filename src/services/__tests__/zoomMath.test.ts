@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { clampScale, clampTranslate, doubleTapScale, fitContain, maxScaleFor, zoomAround } from '../../ui/zoomMath.ts';
+import { clampScale, clampTranslate, completesDismiss, doubleTapScale, fitContain, maxScaleFor, startsDismiss, zoomAround } from '../../ui/zoomMath.ts';
 
 const view = { width: 400, height: 800 };
 
@@ -30,4 +30,12 @@ assert.deepEqual(t, { x: 600, y: -200 });
 const f = { x: 50, y: -40 };
 const t1 = zoomAround({ x: 0, y: 0 }, 1, 3, f, f);
 assert.deepEqual(t1, { x: -100, y: 80 });
+
+// Swipe down to close: one finger, normal size, clearly downwards.
+const drag = { dx: 0, dy: 30, touches: 1, scale: 1, multiTouch: false };
+assert.ok(startsDismiss(drag)); assert.ok(startsDismiss({ ...drag, dx: 15 }));
+for (const no of [{ dy: -30 }, { dy: 8 }, { dx: 30 }, { dx: -80 }, { scale: 1.5 }, { touches: 2 }, { multiTouch: true }]) assert.ok(!startsDismiss({ ...drag, ...no }), JSON.stringify(no));
+assert.ok(completesDismiss(160, 0, 800)); assert.ok(completesDismiss(60, 1.2, 800), 'quick flick');
+assert.ok(!completesDismiss(80, 0.2, 800), 'short slow drag returns'); assert.ok(!completesDismiss(20, 3, 800)); assert.ok(!completesDismiss(-200, -3, 800));
+assert.ok(completesDismiss(80, 0, 400), 'landscape needs less travel');
 console.log('zoom math tests passed');
