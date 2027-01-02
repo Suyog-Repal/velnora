@@ -30,6 +30,7 @@ const dependencies = {
   '../utils/format': { categoryLabel: (s) => s, toTitleCase: (s) => s },
   '../ui/common': Object.fromEntries(['Button', 'Chip', 'Input', 'Labeled', 'Sheet'].map((name) => [name, name])),
   '../ui/AccountPicker': { AccountPicker: 'AccountPicker' },
+  '../components/PayeeNameTools': { PayeeSuggestions: 'PayeeSuggestions', useKnownPayees: () => [] },
   '../services/ledgerRules': { sourceLabel: () => 'SMS' },
   '../services/categorySuggestions': { getCategorySuggestions: async () => suggestions },
   '../services/transactionService': {

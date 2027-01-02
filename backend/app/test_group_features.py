@@ -121,6 +121,30 @@ def test_budget_sync_edit_delete_isolation():
     assert [x for x in pull(a)["budgets"] if x["id"] == bid][0]["amount_paise"] == 600000
 
 
+def test_payee_identity_fields_sync_and_isolation():
+    a, b = user(), user()
+    tid = str(uuid4())
+    row = lambda h: next(t for t in pull(h)["transactions"] if t["id"] == tid)
+    assert push(a, "transaction", tid, "create", tx_payload(counterparty="ramesh.k", payee_vpa="ramesh.k@okaxis")).json()["results"][0]["status"] == "synced"
+    assert (row(a)["payee_vpa"], row(a)["original_counterparty"]) == ("ramesh.k@okaxis", None)
+    push(a, "transaction", tid, "update", tx_payload(counterparty="Gift", original_counterparty="ramesh.k", payee_vpa="ramesh.k@okaxis"), 1)
+    assert (row(a)["counterparty"], row(a)["original_counterparty"]) == ("Gift", "ramesh.k")
+    # an older app does not send the fields: they stay as they are
+    push(a, "transaction", tid, "update", tx_payload(counterparty="Gift", amount="11.00"), 2)
+    assert (row(a)["amount_paise"], row(a)["payee_vpa"], row(a)["original_counterparty"]) == (1100, "ramesh.k@okaxis", "ramesh.k")
+    # an explicit null clears the one-transaction name
+    push(a, "transaction", tid, "update", tx_payload(counterparty="ramesh.k", original_counterparty=None), 3)
+    assert row(a)["original_counterparty"] is None
+    assert all(t["id"] != tid for t in pull(b)["transactions"])
+    bad = str(uuid4())
+    assert_rejected_and_not_stored(a, push(a, "transaction", bad, "create", tx_payload(payee_vpa="x" * 121)), bad)
+    # an alias for a UPI ID keeps its key
+    aid = str(uuid4())
+    push(a, "merchant_alias", aid, "create", {"match_key": "vpa:ramesh.k@okaxis", "original_text": "ramesh.k@okaxis", "display_name": "SPIT Mess"})
+    assert pull(a)["merchant_aliases"][0]["match_key"] == "vpa:ramesh.k@okaxis"
+    assert pull(b)["merchant_aliases"] == []
+
+
 def test_merchant_alias_sync_and_isolation():
     a, b = user(), user()
     aid = str(uuid4())

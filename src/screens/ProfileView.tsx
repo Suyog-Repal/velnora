@@ -124,7 +124,7 @@ export function ProfileView({ refreshKey, active, onEditProfile, session, displa
     <Reveal index={i++}>
       <Group title="Your data" colors={colors}>
         <NavRow icon={<Tag size={18} color={palette.report} />} title="Categories" subtitle="Create, edit and organise" colors={colors} onPress={onOpenCategories} />
-        <NavRow iconColor={palette.info} icon={<Store size={18} color={palette.info} />} title="Merchant names" subtitle="Corrections Velnora remembers" colors={colors} onPress={onOpenAliases} />
+        <NavRow iconColor={palette.info} icon={<Store size={18} color={palette.info} />} title="Merchant names" subtitle="Names, aliases and possible duplicates" colors={colors} onPress={onOpenAliases} />
         <NavRow iconColor={palette.incomeText} icon={<CircleCheck size={18} color={palette.incomeText} />} title="Review transactions" subtitle="Payments that need a category or details" badge={reviewCount} colors={colors} onPress={onOpenReview} />
         <NavRow iconColor={palette.investmentText} icon={<Landmark size={18} color={palette.investmentText} />} title="Accounts and balances"
           trailing={accounts?.logos.length ? <View style={{ flexDirection: 'row', alignItems: 'center', marginRight: 6 }}>

@@ -6,13 +6,13 @@ import { migrateFromAsyncStorage } from '../db/asyncStorageMigration.ts';
 import type { CategoryEntity, CreateTransactionInput, DetectionSource, Direction, IDatabase, Session, TransactionEntity, UpdateTransactionInput } from '../db/types.ts';
 import { recordAccountEvidence } from './accountService.ts';
 import { captureSmsBalance, notifyAccountDataChanged } from './accountBalanceService.ts';
-import { isGenericMerchant } from './duplicateMatcher.ts';
 import { evaluateCompleteness, isAutoDetected, type ReviewField } from './transactionCompleteness.ts';
 import { cancelReviewNotification, reviewContext, runReviewPass } from './reviewNotifications.ts';
 import type { IngestOutcome } from '../db/repositories/transactionRepository.ts';
 import type { ParsedSmsTransaction } from '../../transactionParser.ts';
 import { canEditTransaction, toUpdateInput, type DetailsPatch } from './transactionDetails.ts';
-import { applyAlias, rememberAlias } from './merchantAliasService.ts';
+import { applyAlias, loadNameResolver, rememberCategory, rememberName } from './merchantAliasService.ts';
+import { renameOne } from './payeeIdentity.ts';
 import { autoSettleFromTransaction } from './expectedPaymentService.ts';
 import { listCategories } from './categoryService.ts';
 import { applySplitPlan, deleteSplitForTransaction, planSplitForTransactionEdit, type SplitEditPlan, type SplitExpenseInput } from './splitService.ts';
@@ -80,7 +80,20 @@ export async function getTransactions(userId?: string | null): Promise<Transacti
     return [];
   }
   const { transactionRepository } = await initTransactionService();
-  return withDetectionSources(transactionRepository, await transactionRepository.getAll({ userId: userId.trim() }));
+  return withDetectionSources(transactionRepository, await withNames(userId.trim(), await transactionRepository.getAll({ userId: userId.trim() })));
+}
+
+/** Rows as the person should see them: saved names applied. The stored rows keep the bank's names. */
+async function withNames(scope: string | null, rows: TransactionEntity[]): Promise<TransactionEntity[]> {
+  const resolver = await loadNameResolver(getServiceDb(), scope);
+  return rows.map((r) => resolver.show(r));
+}
+
+/** One transaction ready to show, or null when it is gone. */
+export async function getShownTransaction(id: string): Promise<TransactionEntity | null> {
+  const { transactionRepository } = await initTransactionService();
+  const row = await transactionRepository.getById(id);
+  return row ? (await withNames(row.user_id, [row]))[0] : null;
 }
 
 async function withDetectionSources(repo: TransactionRepository, rows: TransactionEntity[]): Promise<TransactionEntity[]> {
@@ -95,7 +108,7 @@ async function withDetectionSources(repo: TransactionRepository, rows: Transacti
 /** Local-only guest records (no owner). Never uploaded; see guestModeService. */
 export async function getGuestTransactions(): Promise<TransactionEntity[]> {
   const { transactionRepository } = await initTransactionService();
-  return withDetectionSources(transactionRepository, await transactionRepository.getAll({ userId: null }));
+  return withDetectionSources(transactionRepository, await withNames(null, await transactionRepository.getAll({ userId: null })));
 }
 
 export async function getCategories(): Promise<CategoryEntity[]> {
@@ -108,13 +121,9 @@ export async function addTransaction(
   session: Session | null,
 ): Promise<TransactionEntity> {
   const { transactionRepository } = await initTransactionService();
-  // A saved merchant correction (account only) is applied to the typed merchant name; the user's category choice stands.
-  const aliased = await applyAlias(getServiceDb(), session?.user.id ?? null, input.counterparty);
-  const created = await transactionRepository.create({
-    ...input,
-    counterparty: aliased.matched ? aliased.merchant : input.counterparty,
-    user_id: session?.user.id ?? null,
-  });
+  const stored = await transactionRepository.create({ ...input, user_id: session?.user.id ?? null });
+  // Saved names are applied to what is shown (and matched below); the typed name is what is stored.
+  const [created] = await withNames(session?.user.id ?? null, [stored]);
 
   // If this payment matches something the person was expected to pay/receive (exact name + exact outstanding amount), settle it.
   try { await autoSettleFromTransaction(getServiceDb(), session?.user.id ?? null, created); } catch { /* never block recording a transaction */ }
@@ -146,21 +155,21 @@ export async function ingestDetectedTransaction(
 ): Promise<IngestOutcome> {
   const { transactionRepository } = await initTransactionService();
   // Saved alias (this account only): corrected merchant name and, if the user saved one, its category.
-  // The original merchant text is preserved in the description.
-  const aliased = await applyAlias(getServiceDb(), session?.user.id ?? null, parsed.merchant);
+  // The transaction itself keeps the name the bank sent; the saved name is applied when it is shown.
+  const aliased = await applyAlias(getServiceDb(), session?.user.id ?? null, parsed.merchant, parsed.payeeVpa);
   const account = await recordAccountEvidence(getServiceDb(), session?.user.id ?? null, parsed.bankName ?? null, parsed.accountLast4 ?? null);
   const scope = session?.user.id ?? null;
-  const counterparty = aliased.matched ? aliased.merchant : parsed.merchant;
   const category = aliased.category ?? parsed.category ?? (parsed.direction === 'income' ? 'Other Income' : 'Other Expenses');
   const completeness = evaluateCompleteness(
-    { amount_paise: Math.round(parsed.amount * 100), direction: parsed.direction, counterparty, category, transaction_date: parsed.transactionDate, txn_kind: parsed.kind ?? 'payment', account_last4: account.last4 },
-    { ...(await reviewContext(getServiceDb(), scope, parsed.merchant)), categoryConfirmed: !!aliased.category },
+    { amount_paise: Math.round(parsed.amount * 100), direction: parsed.direction, counterparty: aliased.merchant, category, transaction_date: parsed.transactionDate, txn_kind: parsed.kind ?? 'payment', account_last4: account.last4 },
+    { ...(await reviewContext(getServiceDb(), scope, { counterparty: parsed.merchant })), categoryConfirmed: !!aliased.category },
   );
-  const outcome = await transactionRepository.ingestDetected(
+  const ingested = await transactionRepository.ingestDetected(
     {
       amount: parsed.amount,
       direction: parsed.direction,
-      counterparty,
+      counterparty: parsed.merchant,
+      payee_vpa: parsed.payeeVpa ?? null,
       category,
       txn_kind: parsed.kind ?? 'payment',
       verification_status: completeness.complete ? 'detected' : 'needs_review',
@@ -189,6 +198,7 @@ export async function ingestDetectedTransaction(
       source: detection.source,
       detectedAt: detection.detectedAt,
       eventKey: parsed.eventKey,
+      knownAs: aliased.merchant,
       metadata: {
         sender: detection.senderLabel ?? parsed.bankSender,
         referenceId: parsed.referenceId || undefined,
@@ -199,6 +209,8 @@ export async function ingestDetectedTransaction(
       },
     },
   );
+
+  const outcome = { ...ingested, transaction: (await withNames(scope, [ingested.transaction]))[0] };
 
   // A bank SMS that clearly states the available balance of a known account updates that account's balance (local only).
   // Notifications are left out: their text is a summary, not the bank's own statement.
@@ -233,10 +245,10 @@ function kickReviewPass(scope: string | null): void {
  */
 async function refreshReviewState(id: string, scope: string | null, byPerson: boolean): Promise<void> {
   const { transactionRepository } = await initTransactionService();
-  const tx = await transactionRepository.getById(id);
+  const tx = await getShownTransaction(id);
   if (!tx || tx.deleted_at || !isAutoDetected(tx.capture_source)) return;
   if (tx.verification_status !== 'detected' && tx.verification_status !== 'needs_review') return;
-  const { complete } = evaluateCompleteness(tx, await reviewContext(getServiceDb(), scope, tx.counterparty));
+  const { complete } = evaluateCompleteness(tx, await reviewContext(getServiceDb(), scope, tx));
   if (!complete) {
     if (tx.verification_status === 'detected') await transactionRepository.update(id, { verification_status: 'needs_review' });
     return;
@@ -349,9 +361,9 @@ export interface ReviewItem { transaction: TransactionEntity; missing: ReviewFie
 export async function getReviewQueue(session: Session | null): Promise<ReviewItem[]> {
   const { transactionRepository } = await initTransactionService();
   const scope = session?.user.id ?? null;
-  const rows = await transactionRepository.getNeedingReview(scope);
+  const rows = await withNames(scope, await transactionRepository.getNeedingReview(scope));
   const out: ReviewItem[] = [];
-  for (const transaction of rows) out.push({ transaction, missing: evaluateCompleteness(transaction, await reviewContext(getServiceDb(), scope, transaction.counterparty)).missing });
+  for (const transaction of rows) out.push({ transaction, missing: evaluateCompleteness(transaction, await reviewContext(getServiceDb(), scope, transaction)).missing });
   return out;
 }
 
@@ -360,11 +372,11 @@ export interface ReviewDetails extends ReviewItem { duplicateOf: TransactionEnti
 /** Everything the review screen shows for one transaction; null when it is gone or not this account's. */
 export async function getReviewDetails(id: string, session: Session | null): Promise<ReviewDetails | null> {
   const { transactionRepository } = await initTransactionService();
-  const row = await transactionRepository.getById(id);
+  const row = await getShownTransaction(id);
   if (!row || row.deleted_at || !canEditTransaction(row, session)) return null;
   const [transaction] = await withDetectionSources(transactionRepository, [row]);
-  const { missing } = evaluateCompleteness(row, await reviewContext(getServiceDb(), session?.user.id ?? null, row.counterparty));
-  const other = row.possible_duplicate_of ? await transactionRepository.getById(row.possible_duplicate_of) : null;
+  const { missing } = evaluateCompleteness(row, await reviewContext(getServiceDb(), session?.user.id ?? null, row));
+  const other = row.possible_duplicate_of ? await getShownTransaction(row.possible_duplicate_of) : null;
   return { transaction, missing, duplicateOf: other && !other.deleted_at ? other : null };
 }
 
@@ -379,9 +391,9 @@ export interface ReviewCompletion {
 }
 
 /**
- * Saves the answers from the review screen onto the existing transaction and marks it verified. Reliable corrections
- * are remembered for future payments from the same merchant; a placeholder name like "UPI payment" says nothing about
- * who was paid, so it is never learned. Existing transactions other than this one are not changed.
+ * Saves the answers from the review screen onto the existing transaction and marks it verified. The category is remembered
+ * for future payments from the same payee; a placeholder like "UPI payment" says nothing about who was paid, so it is never
+ * learned. A name typed here belongs to this transaction only: linking names is always an explicit choice.
  */
 export async function completeTransactionReview(id: string, answers: ReviewCompletion, session: Session | null): Promise<void> {
   const { transactionRepository } = await initTransactionService();
@@ -397,17 +409,14 @@ export async function completeTransactionReview(id: string, answers: ReviewCompl
   } else {
     if (answers.duplicate === 'keep') await transactionRepository.keepAsSeparate(id);
     await transactionRepository.update(id, {
-      ...(answers.counterparty !== undefined ? { counterparty: answers.counterparty } : {}),
+      ...(answers.counterparty !== undefined ? renameOne(row, answers.counterparty, await loadNameResolver(getServiceDb(), scope)) : {}),
       ...(answers.category !== undefined ? { category: answers.category, category_id: answers.category_id ?? null } : {}),
       ...(answers.direction !== undefined ? { direction: answers.direction } : {}),
       ...(answers.bank_name !== undefined ? { bank_name: answers.bank_name } : {}),
       ...(answers.account_last4 !== undefined ? { account_last4: answers.account_last4 } : {}),
       verification_status: 'verified',
     });
-    const renamed = answers.counterparty !== undefined && answers.counterparty.trim() !== row.counterparty;
-    if (session && !isGenericMerchant(row.counterparty) && (renamed || answers.category !== undefined)) {
-      await rememberAlias(getServiceDb(), session.user.id, row.counterparty, answers.counterparty?.trim() ?? row.counterparty, answers.category).catch(() => undefined);
-    }
+    if (answers.category !== undefined) await rememberCategory(getServiceDb(), scope, row.original_counterparty ?? row.counterparty, answers.category).catch(() => undefined);
   }
   cancelReviewNotification(id);
   kickReviewPass(scope);
@@ -468,6 +477,23 @@ export async function updateTransactionDetails(
 }
 
 /**
+ * "Remember this alias" from a transaction: the payee's bank name (and UPI ID) is shown under `name` from now on, in past
+ * and future payments. No transaction is rewritten; only this one's earlier "this transaction only" name, if any, is dropped.
+ */
+export async function rememberTransactionName(id: string, name: string, session: Session | null): Promise<string> {
+  const { transactionRepository } = await initTransactionService();
+  const row = await transactionRepository.getById(id);
+  if (!row || row.deleted_at) throw new Error('Transaction not found.');
+  if (!canEditTransaction(row, session)) throw new Error('This transaction belongs to a different account.');
+  const { target } = await rememberName(getServiceDb(), row.user_id, row, name);
+  if (row.original_counterparty) await transactionRepository.update(id, { counterparty: row.original_counterparty, original_counterparty: null });
+  await refreshReviewState(id, row.user_id, true);
+  kickReviewPass(row.user_id);
+  if (session) void syncPendingTransactions(session);
+  return target;
+}
+
+/**
  * Same edit, also reporting what happened to the transaction's split. If the transaction has an EXACT split and its amount changes,
  * this throws SplitReentryRequired BEFORE changing anything; call again with `splitOverride` (the re-entered split) to apply both.
  * Equal / percent / shares splits re-split by themselves, and a split's category and date always follow the transaction.
@@ -482,10 +508,12 @@ export async function updateTransactionDetailsDetailed(
   const existing = await transactionRepository.getById(id);
   if (!existing || existing.deleted_at) throw new Error('Transaction not found.');
   if (!canEditTransaction(existing, session)) throw new Error('This transaction belongs to a different account.');
-  const updates = toUpdateInput(patch);
+  const updates: UpdateTransactionInput = toUpdateInput(patch);
+  // A new name given here is for this transaction only; rememberName() is the separate "remember" choice.
+  if (updates.counterparty !== undefined) Object.assign(updates, renameOne(existing, updates.counterparty, await loadNameResolver(getServiceDb(), existing.user_id)));
   const splitPlan = await planSplitForTransactionEdit(getServiceDb(), existing.user_id, id, afterEdit(existing, updates), splitOverride);
   await transactionRepository.update(id, updates);
-  const transaction = (await transactionRepository.getById(id))!;
+  const transaction = (await getShownTransaction(id))!;
   await applySplitPlan(getServiceDb(), existing.user_id, splitPlan, transaction);
   await refreshReviewState(id, session?.user.id ?? null, true);
   kickReviewPass(session?.user.id ?? null);

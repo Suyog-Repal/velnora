@@ -1,3 +1,4 @@
+import { createNameResolver, isVpaKey, normalizeMerchantKey } from '../services/payeeIdentity.ts';
 import { categoryLabel, toTitleCase } from '../utils/format.ts';
 import type { CategoryView } from '../services/categoryService.ts';
 import type { MerchantAlias } from '../services/merchantAliasService.ts';
@@ -18,14 +19,33 @@ export function groupCategories(categories: readonly CategoryView[], direction: 
   return groups;
 }
 
-export function merchantDisplayRows(rows: readonly MerchantAlias[], search: string) {
+export interface MerchantGroup {
+  key: string; name: string; category: string | null; count: number;
+  /** Names and UPI IDs shown under this one; `key` is the alias to unlink. */
+  links: { key: string; text: string; upi: boolean }[];
+  saved: boolean;
+}
+
+/**
+ * The Merchant names list: one entry per payee with everything linked to it. Payees nothing is saved for appear only in a
+ * search, so any of them can be renamed or linked from here.
+ */
+export function merchantGroups(aliases: readonly MerchantAlias[], payees: ReadonlyMap<string, { name: string; count: number }>, search: string): MerchantGroup[] {
+  const resolver = createNameResolver(aliases);
+  const groups = new Map<string, MerchantGroup>();
+  for (const alias of aliases) {
+    const shown = resolver.resolveName(alias.display_name);
+    const key = normalizeMerchantKey(shown);
+    const group = groups.get(key) ?? { key, name: toTitleCase(shown), category: null, count: payees.get(key)?.count ?? 0, links: [], saved: true };
+    group.category ??= alias.category;
+    if (alias.match_key !== key) group.links.push({ key: alias.match_key, text: isVpaKey(alias.match_key) ? alias.original_text : toTitleCase(alias.original_text), upi: isVpaKey(alias.match_key) });
+    groups.set(key, group);
+  }
   const query = search.trim().toLowerCase();
-  return rows.map((row) => {
-    const name = toTitleCase(row.display_name);
-    const original = toTitleCase(row.original_text);
-    return { ...row, name, renamedFrom: original.toLowerCase() !== name.toLowerCase() ? original : '' };
-  }).filter((row) => [row.name, row.renamedFrom, row.category, categoryLabel(row.category)].some((value) => value?.toLowerCase().includes(query)))
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  if (query) for (const [key, payee] of payees) if (!groups.has(key)) groups.set(key, { key, name: toTitleCase(payee.name), category: null, count: payee.count, links: [], saved: false });
+  return [...groups.values()]
+    .filter((group) => [group.name, ...group.links.map((link) => link.text), group.category, group.category && categoryLabel(group.category)].some((value) => value?.toLowerCase().includes(query)))
+    .sort((a, b) => Number(b.saved) - Number(a.saved) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 }
 
 export function captureOverall(rows: readonly HealthRow[]) {

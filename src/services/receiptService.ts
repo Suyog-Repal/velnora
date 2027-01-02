@@ -1,3 +1,4 @@
+import type { NamedRow } from './payeeIdentity.ts';
 import { TransactionRepository } from '../db/repositories/transactionRepository.ts';
 import { canEditTransaction } from './transactionDetails.ts';
 import type { IDatabase, Session } from '../db/types.ts';
@@ -85,13 +86,15 @@ export async function uploadPendingReceipts(db: IDatabase, fs: ReceiptFs, upload
 export async function findPossibleDuplicate(
   db: IDatabase, scope: string | null, input: { amountPaise: number; isoDate: string; merchant: string },
 ): Promise<{ id: string; counterparty: string } | null> {
-  const { normalizeMerchantKey } = await import('./merchantAliasService.ts');
+  const { loadNameResolver, normalizeMerchantKey } = await import('./merchantAliasService.ts');
   const d = new Date(input.isoDate);
   const start = new Date(d.getFullYear(), d.getMonth(), d.getDate()).toISOString();
   const end = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).toISOString();
-  const rows = await db.getAllAsync<{ id: string; counterparty: string }>(
-    `SELECT id, counterparty FROM transactions WHERE deleted_at IS NULL AND amount_paise = ? AND transaction_date >= ? AND transaction_date < ?
+  const rows = await db.getAllAsync<NamedRow & { id: string }>(
+    `SELECT id, counterparty, original_counterparty, payee_vpa FROM transactions WHERE deleted_at IS NULL AND amount_paise = ? AND transaction_date >= ? AND transaction_date < ?
        AND (user_id = ? OR (user_id IS NULL AND ? IS NULL))`, input.amountPaise, start, end, scope, scope);
-  const key = normalizeMerchantKey(input.merchant);
-  return rows.find((r) => normalizeMerchantKey(r.counterparty) === key) ?? null;
+  const names = await loadNameResolver(db, scope);
+  const key = normalizeMerchantKey(names.resolveName(input.merchant));
+  const hit = rows.map((r) => names.show(r)).find((r) => normalizeMerchantKey(r.counterparty) === key);
+  return hit ? { id: hit.id, counterparty: hit.counterparty } : null;
 }

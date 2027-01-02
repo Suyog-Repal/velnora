@@ -1,17 +1,19 @@
-import { EllipsisVertical, LockKeyhole, Plus, Store, Trash2 } from 'lucide-react-native';
+import { ChevronDown, ChevronUp, EllipsisVertical, Link2, LockKeyhole, Plus, Store, Trash2 } from 'lucide-react-native';
 import { categoryIcon } from '../ui/categoryIcon';
 import { PayeeAvatar } from '../components/PayeeAvatar';
 import { FormField } from '../ui/formFields';
 import { IconTile, PillButton, SectionLabel, StatusChip, cardSurface } from '../ui/display';
 import { Group } from '../ui/rows';
-import { groupCategories, merchantDisplayRows } from '../ui/profileDisplayModel';
+import { groupCategories, merchantGroups, type MerchantGroup } from '../ui/profileDisplayModel';
 import { categoryLabel, toTitleCase } from '../utils/format';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { palette, tint } from '../../theme';
 import { CategoryIcon, Chip, EmptyBlock, Labeled, SearchField, Segmented, Sheet, type Colors } from '../ui/common';
 import { CATEGORY_COLORS, CATEGORY_ICONS, countCategoryUsage, createCategory, deleteCategory, listCategories, updateCategory, type CategoryView } from '../services/categoryService';
-import { listAliases, removeAlias, type MerchantAlias } from '../services/merchantAliasService';
+import { applyAliasChanges, countByPayee, dismissSuggestion, forgetIdentity, linkName, listAliases, listDuplicateSuggestions, renameIdentity, unlinkAlias, type AliasChange, type MerchantAlias } from '../services/merchantAliasService';
+import { createNameResolver, samePayee, normalizeMerchantKey, type DuplicateSuggestion } from '../services/payeeIdentity';
+import { PayeeSuggestions, useKnownPayees } from '../components/PayeeNameTools';
 import { getServiceDb } from '../services/transactionService';
 
 export function CategoryManager({ visible, scope, colors, onClose, onChanged }: { visible: boolean; scope: string | null; colors: Colors; onClose: () => void; onChanged: () => void }) {
@@ -103,80 +105,170 @@ function CategoryTile({ category }: { category: CategoryView }) {
   return <IconTile size={40} color={category.color}><Icon size={19} color={category.color} /></IconTile>;
 }
 
-export function MerchantNamesManager({ visible, userId, colors, onClose }: { visible: boolean; userId: string | null; colors: Colors; onClose: () => void }) {
+const REASONS: Record<DuplicateSuggestion['reason'], string> = {
+  upi: 'Same UPI ID', phone: 'Same phone number', name: 'Similar names',
+};
+const paymentCount = (n: number) => `${n} payment${n === 1 ? '' : 's'}`;
+const UNCHANGED = 'Amounts, balances and expected payments do not change, and you can undo this.';
+
+/** Names Velnora shows for merchants and people: rename, link or separate names, and check possible duplicates. */
+export function MerchantNamesManager({ visible, userId, colors, onClose, onChanged }: { visible: boolean; userId: string | null; colors: Colors; onClose: () => void; onChanged: () => void }) {
   const [rows, setRows] = useState<MerchantAlias[]>([]);
+  const [payees, setPayees] = useState<Map<string, { name: string; count: number }>>(new Map());
+  const [suggestions, setSuggestions] = useState<DuplicateSuggestion[]>([]);
   const [categories, setCategories] = useState<CategoryView[]>([]);
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
-  const [pending, setPending] = useState<string[]>([]);
-  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const [open, setOpen] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [history, setHistory] = useState<{ label: string; changes: AliasChange[] }[]>([]);
+  // A slower load for an earlier account (or an earlier change) must never replace a newer one.
+  const ticket = useRef(0);
+  const load = useCallback(async () => {
+    const mine = ++ticket.current;
+    const db = getServiceDb();
+    const [aliases, counts, pairs, cats] = await Promise.all([listAliases(db, userId), countByPayee(db, userId), listDuplicateSuggestions(db, userId), listCategories(db, userId)]);
+    if (mine !== ticket.current) return;
+    setRows(aliases); setPayees(counts); setSuggestions(pairs); setCategories(cats);
+  }, [userId]);
   useEffect(() => {
     if (!visible) return;
-    let live = true;
-    setSearch(''); setError(''); setRows([]); setCategories([]);
-    if (userId) void Promise.all([listAliases(getServiceDb(), userId), listCategories(getServiceDb(), userId)])
-      .then(([aliases, cats]) => { if (live) { setRows(aliases); setCategories(cats); } })
-      .catch(() => { if (live) setError('Could not load merchant names.'); });
-    return () => { live = false; };
-  }, [visible, userId]);
+    setSearch(''); setError(''); setOpen(null); setHistory([]); setRows([]); setPayees(new Map()); setSuggestions([]); setCategories([]);
+    void Promise.resolve().then(load).catch(() => setError('Could not load merchant names.'));
+    return () => { ticket.current += 1; };
+  }, [visible, load]);
   const categoryByName = useMemo(() => new Map(categories.map((category) => [category.name.toLowerCase(), category])), [categories]);
-  const shown = useMemo(() => merchantDisplayRows(rows, search).filter((row) => !pending.includes(row.id)), [rows, search, pending]);
-  const undo = () => {
-    const id = pending[pending.length - 1];
-    const timer = timers.current.get(id);
-    if (!timer) return;
-    clearTimeout(timer); timers.current.delete(id); setPending((ids) => ids.filter((value) => value !== id));
+  const shown = useMemo(() => merchantGroups(rows, payees, search), [rows, payees, search]);
+
+  const run = async (label: string, change: () => Promise<AliasChange[]>, openNext?: string) => {
+    if (busy) return;
+    setBusy(true); setError('');
+    try {
+      const changes = await change();
+      if (changes.length) setHistory((list) => [...list, { label, changes }]);
+      if (openNext !== undefined) setOpen(normalizeMerchantKey(openNext));
+      await load(); onChanged();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not save that change.'); } finally { setBusy(false); }
   };
-  const remove = (row: MerchantAlias) => {
-    if (!userId || timers.current.has(row.id)) return;
-    setPending((ids) => [...ids, row.id]);
-    timers.current.set(row.id, setTimeout(() => {
-      void Promise.resolve().then(() => removeAlias(getServiceDb(), userId, row.id))
-        .then(() => setRows((current) => current.filter((item) => item.id !== row.id)))
-        .catch(() => setError('Could not remove that merchant.'))
-        .finally(() => { timers.current.delete(row.id); setPending((ids) => ids.filter((value) => value !== row.id)); });
-    }, 5000));
+  const undo = async () => {
+    const last = history[history.length - 1];
+    if (!last || busy) return;
+    setBusy(true); setError('');
+    try { await applyAliasChanges(getServiceDb(), userId, last.changes); setHistory((list) => list.slice(0, -1)); await load(); onChanged(); }
+    catch { setError('Could not undo that change.'); } finally { setBusy(false); }
   };
+  const countOf = (name: string) => payees.get(normalizeMerchantKey(name))?.count ?? 0;
+  const rename = (group: MerchantGroup, name: string) => {
+    const go = () => void run(`Renamed to ${toTitleCase(name)}`, () => renameIdentity(getServiceDb(), userId, group.name, name), name);
+    // A name already linked to another payee means that payee.
+    const target = createNameResolver(rows).resolveName(name);
+    const taken = !samePayee(target, group.name) && (countOf(target) > 0 || merchantGroups(rows, payees, '').some((other) => other.key === normalizeMerchantKey(target)));
+    if (!taken) { go(); return; }
+    Alert.alert(`Link with ${toTitleCase(target)}?`, `${toTitleCase(target)} already has ${paymentCount(countOf(target))}. Both will be shown as one. ${UNCHANGED}`,
+      [{ text: 'Cancel', style: 'cancel' }, { text: 'Link', onPress: go }]);
+  };
+  const link = (group: MerchantGroup, name: string) => Alert.alert(`Is ${toTitleCase(name)} the same as ${group.name}?`,
+    `${countOf(name) ? `${paymentCount(countOf(name))} from` : 'Payments from'} ${toTitleCase(name)} will be shown as ${group.name}. ${UNCHANGED}`,
+    [{ text: 'Cancel', style: 'cancel' }, { text: 'Link', onPress: () => void run(`Linked ${toTitleCase(name)}`, () => linkName(getServiceDb(), userId, name, group.name), group.name) }]);
+  const confirmPair = (pair: DuplicateSuggestion) => {
+    const use = (keep: string, other: string) => ({ text: `Use “${toTitleCase(keep)}”`, onPress: () => void run(`Linked ${toTitleCase(other)}`, () => linkName(getServiceDb(), userId, other, keep)) });
+    Alert.alert('Which name should be shown?', `${toTitleCase(pair.a.name)} and ${toTitleCase(pair.b.name)} will be shown as one.${pair.caution ? ` ${pair.caution}` : ''} ${UNCHANGED}`,
+      [{ text: 'Cancel', style: 'cancel' }, use(pair.a.name, pair.b.name), use(pair.b.name, pair.a.name)]);
+  };
+  const notSame = (pair: DuplicateSuggestion) => {
+    setSuggestions((list) => list.filter((item) => item.key !== pair.key));
+    void dismissSuggestion(getServiceDb(), userId, pair.key).catch(() => setError('Could not save that choice.'));
+  };
+
+  const last = history[history.length - 1];
   return <Sheet visible={visible} onClose={onClose} title="Merchant names" colors={colors} handlesOnly virtualized
-    footer={pending.length ? <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-      <Text accessibilityLiveRegion="polite" style={{ color: colors.text }}>Merchant removed</Text>
-      <PillButton label="Undo" colors={colors} onPress={undo} />
+    footer={last ? <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+      <Text accessibilityLiveRegion="polite" numberOfLines={2} style={{ color: colors.text, flex: 1 }}>{last.label}</Text>
+      <PillButton label="Undo" colors={colors} disabled={busy} onPress={() => void undo()} />
     </View> : undefined}>
     <FlatList style={{ flexShrink: 1 }} contentContainerStyle={{ padding: 20, paddingTop: 0 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
-      data={shown} keyExtractor={(row) => row.id}
+      data={shown} keyExtractor={(row) => row.key} extraData={`${open}|${busy}`}
       ListHeaderComponent={<>
         <Text style={sheetTitle(colors)}>Merchant names</Text>
-        <Text style={{ color: colors.muted, fontSize: 13, marginBottom: 14 }}>Velnora remembers the name and category you chose for a merchant and fills them in next time.</Text>
-        {!!userId && <View style={{ marginBottom: 14 }}><SearchField pill purple colors={colors} value={search} onChangeText={setSearch} placeholder="Search merchants" /></View>}
-        {!!error && <Text style={{ color: palette.expenseText }}>{error}</Text>}
+        <Text style={{ color: colors.muted, fontSize: 13, marginBottom: 14 }}>Choose how merchants and people are shown, and link the different names a bank uses for them. The bank’s own name is always kept.</Text>
+        {suggestions.length > 0 && <View style={{ marginBottom: 14 }}>
+          <SectionLabel colors={colors}>{`Possible duplicates · ${suggestions.length}`}</SectionLabel>
+          {suggestions.slice(0, 3).map((pair) => <View key={pair.key} style={[cardSurface(colors), { padding: 14, gap: 8, marginBottom: 8 }]}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Link2 size={16} color={palette.report} />
+              <Text style={{ color: colors.text, fontSize: 14, fontWeight: '500', flex: 1 }}>{toTitleCase(pair.a.name)} and {toTitleCase(pair.b.name)}</Text>
+            </View>
+            <Text style={{ color: colors.muted, fontSize: 12 }}>{REASONS[pair.reason]} · {pair.a.count} and {paymentCount(pair.b.count)}</Text>
+            {!!pair.caution && <Text style={{ color: palette.amber, fontSize: 12 }}>{pair.caution}</Text>}
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <PillButton grow label="Same, link them" colors={colors} disabled={busy} onPress={() => confirmPair(pair)} />
+              <PillButton grow kind="quiet" label="Not the same" colors={colors} disabled={busy} onPress={() => notSame(pair)} />
+            </View>
+          </View>)}
+        </View>}
+        <View style={{ marginBottom: 14 }}><SearchField pill purple colors={colors} value={search} onChangeText={setSearch} placeholder="Search merchants and people" /></View>
+        {!!error && <Text accessibilityRole="alert" style={{ color: palette.expenseText, marginBottom: 10 }}>{error}</Text>}
       </>}
-      ListEmptyComponent={!userId ? <EmptyBlock title="Sign in to use this" text="Merchant names are remembered per account. Create an account to teach Velnora your corrections." colors={colors} />
-        : <View style={{ alignItems: 'center' }}><IconTile color={palette.report}><Store size={20} color={palette.report} /></IconTile>
-          <EmptyBlock title={search ? 'No matching merchants' : 'No saved merchants yet'} text={search ? 'Try another name or category.' : 'Corrections you choose to remember appear here.'} colors={colors} /></View>}
+      ListEmptyComponent={<View style={{ alignItems: 'center' }}><IconTile color={palette.report}><Store size={20} color={palette.report} /></IconTile>
+        <EmptyBlock title={search ? 'No matching merchants' : 'No saved names yet'} text={search ? 'Try another name or category.' : 'Search for a merchant or person to rename them, or tap Change name on a transaction.'} colors={colors} /></View>}
       renderItem={({ item, index }) => {
         const category = categoryByName.get(item.category?.toLowerCase() ?? '');
         const Icon = categoryIcon(category);
         const color = category?.color ?? colors.muted;
-        const first = index === 0; const last = index === shown.length - 1;
-        return <View style={[cardSurface(colors), rowStyle(colors, last), {
+        const first = index === 0; const bottom = index === shown.length - 1;
+        const expanded = open === item.key;
+        const Chevron = expanded ? ChevronUp : ChevronDown;
+        return <View style={[cardSurface(colors), {
           borderTopWidth: first ? StyleSheet.hairlineWidth : 0, borderBottomWidth: StyleSheet.hairlineWidth,
           borderTopLeftRadius: first ? 20 : 0, borderTopRightRadius: first ? 20 : 0,
-          borderBottomLeftRadius: last ? 20 : 0, borderBottomRightRadius: last ? 20 : 0,
+          borderBottomLeftRadius: bottom ? 20 : 0, borderBottomRightRadius: bottom ? 20 : 0,
         }]}>
-          <PayeeAvatar name={item.name} size={40} dark={colors.canvas === palette.darkCanvas} />
-          <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-            <Text style={{ color: colors.text, fontSize: 15, fontWeight: '500' }}>{item.name}</Text>
-            {!!item.renamedFrom && <Text style={{ color: colors.muted, fontSize: 12 }}>Renamed from “{item.renamedFrom}”</Text>}
-            <View style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3,
-              borderRadius: 999, backgroundColor: tint(color, 0.15) }}>
-              {!!item.category && <Icon size={12} color={color} />}
-              <Text style={{ color: colors.text, fontSize: 11 }}>{item.category ? categoryLabel(item.category) : 'No category'}</Text>
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded }} accessibilityLabel={item.name} onPress={() => setOpen(expanded ? null : item.key)} style={[rowStyle(colors, true)]}>
+            <PayeeAvatar name={item.name} size={40} dark={colors.canvas === palette.darkCanvas} />
+            <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+              <Text style={{ color: colors.text, fontSize: 15, fontWeight: '500' }}>{item.name}</Text>
+              {item.links.length > 0 && <Text numberOfLines={2} style={{ color: colors.muted, fontSize: 12 }}>Also {item.links.map((entry) => entry.text).join(', ')}</Text>}
+              <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                {!!item.category && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: tint(color, 0.15) }}>
+                  <Icon size={12} color={color} /><Text style={{ color: colors.text, fontSize: 11 }}>{categoryLabel(item.category)}</Text>
+                </View>}
+                <Text style={{ color: colors.muted, fontSize: 11 }}>{paymentCount(item.count)}</Text>
+              </View>
             </View>
-          </View>
-          <Pressable style={iconButton} accessibilityRole="button" accessibilityLabel={'Remove ' + item.name} onPress={() => remove(item)}>
-            <Trash2 size={19} color={colors.muted} />
+            <Chevron size={18} color={colors.muted} />
           </Pressable>
+          {expanded && <MerchantEditor key={item.key} group={item} scope={userId} busy={busy} colors={colors} onRename={(name) => rename(item, name)} onLink={(name) => link(item, name)}
+            onUnlink={(entry) => void run(`Separated ${entry.text}`, () => unlinkAlias(getServiceDb(), userId, entry.key))}
+            onForget={() => void run(`Forgot ${item.name}`, () => forgetIdentity(getServiceDb(), userId, item.name))} />}
         </View>;
       }} />
   </Sheet>;
+}
+
+function MerchantEditor({ group, scope, busy, colors, onRename, onLink, onUnlink, onForget }: {
+  group: MerchantGroup; scope: string | null; busy: boolean; colors: Colors;
+  onRename: (name: string) => void; onLink: (name: string) => void; onUnlink: (entry: MerchantGroup['links'][number]) => void; onForget: () => void;
+}) {
+  const [name, setName] = useState(group.name);
+  const [other, setOther] = useState('');
+  const known = useKnownPayees(true, scope);
+  return <View style={{ paddingHorizontal: 14, paddingBottom: 14, gap: 12 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
+      <View style={{ flex: 1 }}><FormField compact label="Name to show" colors={colors} value={name} onChangeText={setName} maxLength={80} /></View>
+      <PillButton label="Rename" height={48} colors={colors} disabled={busy || !name.trim() || name.trim() === group.name} onPress={() => onRename(name.trim())} />
+    </View>
+    {group.links.map((entry) => <View key={entry.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      <View style={{ flex: 1 }}><Text style={{ color: colors.text, fontSize: 14 }}>{entry.text}</Text>
+        <Text style={{ color: colors.muted, fontSize: 11 }}>{entry.upi ? 'UPI ID' : 'Linked name'}</Text></View>
+      <PillButton kind="quiet" label="Unlink" accessibilityLabel={`Unlink ${entry.text}`} colors={colors} disabled={busy} onPress={() => onUnlink(entry)} />
+    </View>)}
+    <View style={{ gap: 8 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
+        <View style={{ flex: 1 }}><FormField compact label="Add another name" colors={colors} value={other} onChangeText={setOther} maxLength={80} placeholder="As the bank writes it" /></View>
+        <PillButton label="Link" height={48} colors={colors} disabled={busy || !other.trim() || samePayee(other, group.name)} onPress={() => onLink(other.trim())} />
+      </View>
+      {!!other.trim() && <PayeeSuggestions query={other} known={known} exclude={group.name} colors={colors} onPick={setOther} />}
+    </View>
+    {group.saved && <PillButton kind="quiet" icon={<Trash2 size={16} color={palette.expenseText} />} label="Forget saved names and category" colors={colors} disabled={busy} onPress={onForget} />}
+  </View>;
 }

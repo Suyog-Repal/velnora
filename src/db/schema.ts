@@ -694,6 +694,14 @@ export const MIGRATIONS = [
       CREATE INDEX IF NOT EXISTS idx_planned_group_expenses_group ON planned_group_expenses(group_id, status, due_date);
     `,
   },
+  {
+    version: 18,
+    description: 'Names: the UPI ID of a payee, and the bank name of a transaction the person renamed on its own',
+    up: `
+      ALTER TABLE transactions ADD COLUMN payee_vpa TEXT;
+      ALTER TABLE transactions ADD COLUMN original_counterparty TEXT;
+    `,
+  },
 ];
 
 export const DEFAULT_CATEGORIES = [

@@ -1,3 +1,5 @@
+import { loadNameResolver } from '../services/merchantAliasService.ts';
+import type { NamedRow } from '../services/payeeIdentity.ts';
 import type { IDatabase } from '../db/types.ts';
 import { generateUUID } from '../db/repositories/syncQueueRepository.ts';
 import { withWriteLock } from '../db/writeLock.ts';
@@ -131,9 +133,9 @@ export function savePayment(db: IDatabase, scope: Scope, input: PaymentInput, ed
 
 export type Debit = { id: string; counterparty: string; transaction_date: string; bank_name: string | null; account_last4: string | null };
 
-export function matchingDebits(db: IDatabase, scope: Scope, row: Occurrence) {
+export async function matchingDebits(db: IDatabase, scope: Scope, row: Occurrence) {
   // No automatic match by merchant or amount. The user confirms the exact ledger entry.
-  return db.getAllAsync<Debit>(`SELECT t.id,t.counterparty,t.transaction_date,t.bank_name,t.account_last4
+  const rows = await db.getAllAsync<Debit & NamedRow>(`SELECT t.id,t.counterparty,t.original_counterparty,t.payee_vpa,t.transaction_date,t.bank_name,t.account_last4
     FROM transactions t WHERE t.user_id IS ? AND t.direction='expense' AND t.amount_paise=?
     AND t.deleted_at IS NULL AND t.possible_duplicate_of IS NULL
     AND NOT EXISTS (SELECT 1 FROM payment_occurrences o WHERE o.transaction_id=t.id)
@@ -141,6 +143,8 @@ export function matchingDebits(db: IDatabase, scope: Scope, row: Occurrence) {
     AND (? IS NULL OR EXISTS (SELECT 1 FROM account_profiles a WHERE a.id=? AND a.user_id IS t.user_id
       AND COALESCE(a.bank_name,'')=COALESCE(t.bank_name,'') AND COALESCE(a.last4,'')=COALESCE(t.account_last4,'')))
     ORDER BY t.transaction_date DESC`, scope, row.amount, row.account_id, row.account_id);
+  const names = await loadNameResolver(db, scope);
+  return rows.map((r): Debit => names.show(r));
 }
 
 export function markPaid(db: IDatabase, scope: Scope, item: Occurrence, tx: string | null, now = new Date()) {

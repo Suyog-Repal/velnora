@@ -76,6 +76,9 @@ export async function deleteUserLocalData(
       await db.runAsync('DELETE FROM split_shares WHERE expense_id IN (SELECT id FROM split_expenses WHERE user_id = ?)', id);
       await db.runAsync('DELETE FROM group_members WHERE group_id IN (SELECT id FROM split_groups WHERE user_id = ?)', id);
       for (const table of ['split_expenses', 'split_groups', 'settlements', 'contacts']) await db.runAsync(`DELETE FROM ${table} WHERE user_id = ?`, id);
+      // Saved names hold people's names and UPI ids.
+      await db.runAsync('DELETE FROM merchant_aliases WHERE user_id = ?', id);
+      await db.runAsync('DELETE FROM app_metadata WHERE key = ?', `payees_not_same_${id}`);
       await deletePaymentDetails(db, id);
       await deleteCashBalance(db, id);
       const deleted = await db.runAsync('DELETE FROM transactions WHERE user_id = ?', id);

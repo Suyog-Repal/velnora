@@ -16,7 +16,7 @@ export interface GalleryRow {
   attachment_id: string | null; transaction_id: string; local_path: string | null; remote_id: string | null;
   attachment_type: 'photo' | 'scan'; page_index: number; added_at: string; mime_type: string | null; width: number | null; height: number | null;
   file_name: string | null; size_bytes: number | null;
-  counterparty: string; description: string | null; category: string; amount_paise: number; direction: 'income' | 'expense'; transaction_date: string;
+  counterparty: string; original_counterparty: string | null; payee_vpa: string | null; description: string | null; category: string; amount_paise: number; direction: 'income' | 'expense'; transaction_date: string;
 }
 
 /** Metadata of transaction attachments. The image bytes live in files (see attachmentFiles.ts), never in SQLite. */
@@ -79,7 +79,7 @@ export class AttachmentRepository {
    * Ownership is checked on the transaction AND on the attachment, so another account's files on this device never appear.
    */
   async getForGallery(scope: string | null): Promise<GalleryRow[]> {
-    const tx = 't.counterparty, t.description, t.category, t.amount_paise, t.direction, t.transaction_date';
+    const tx = 't.counterparty, t.original_counterparty, t.payee_vpa, t.description, t.category, t.amount_paise, t.direction, t.transaction_date';
     return this.db.getAllAsync<GalleryRow>(
       `SELECT a.id AS attachment_id, a.transaction_id, a.local_path, a.remote_id, a.attachment_type, a.page_index,
               a.created_at AS added_at, a.mime_type, a.width, a.height, a.file_name, a.size_bytes, ${tx}

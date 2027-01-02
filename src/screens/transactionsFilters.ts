@@ -1,6 +1,7 @@
 import type { TransactionEntity } from '../db/types.ts';
 import type { CategoryView } from '../services/categoryService.ts';
 import type { AccountProfile } from '../services/accountService.ts';
+import { matchesLinkedName } from '../services/payeeIdentity.ts';
 import { inDateRange } from '../services/dateUtils.ts';
 import { reservedCategories, displayCategory } from '../ui/transactionPresentation.ts';
 import { categoryLabel, toTitleCase } from '../utils/format.ts';
@@ -80,7 +81,7 @@ export function filterTransactionList(items: TransactionEntity[], filters: {
         if (tx.presentation_kind !== (chip.id === reservedCategories.investment.id ? 'investment' : 'card_bill')) return false;
       } else if (tx.presentation_kind || tx.direction !== chip.type || (tx.category_id ? tx.category_id !== chip.id : norm(tx.category) !== norm(chip.name))) return false;
     } else if (filters.legacyCategory && norm(displayCategory(tx)) !== norm(filters.legacyCategory)) return false;
-    if (q && !toTitleCase(tx.counterparty).toLocaleLowerCase().includes(q) && !(tx.description ?? '').toLocaleLowerCase().includes(q) && !displayCategory(tx).toLocaleLowerCase().includes(q)) return false;
+    if (q && !toTitleCase(tx.counterparty).toLocaleLowerCase().includes(q) && !matchesLinkedName(tx, q) && !(tx.description ?? '').toLocaleLowerCase().includes(q) && !displayCategory(tx).toLocaleLowerCase().includes(q)) return false;
     return !lookup || selectedSet.has(resolvedAccountId(tx, lookup));
   });
 }

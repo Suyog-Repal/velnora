@@ -3,6 +3,7 @@
  * transaction_attachments (and the old single receipt of a transaction), so additions, deletions and category changes show
  * up the next time it is read. Pure except for the two functions that take a database, so it is tested in Node.
  */
+import { loadNameResolver } from './merchantAliasService.ts';
 import { AttachmentRepository } from '../db/repositories/attachmentRepository.ts';
 import { displayCategory, loadClassifications } from '../ui/transactionPresentation.ts';
 import { attachmentLabel, isPdf, safeFileName } from './attachmentKinds.ts';
@@ -26,6 +27,8 @@ export interface GalleryItem {
   fileName: string | null;
   sizeBytes: number | null;
   merchant: string;
+  /** Other names of this payee (the bank's, linked ones), for search. */
+  otherNames?: string[];
   description: string;
   category: string;
   amountPaise: number;
@@ -42,13 +45,13 @@ export type GalleryKind = 'all' | 'images' | 'pdfs';
 
 // shortcut: reads metadata of every attachment at once (no image data); page the query if galleries reach tens of thousands.
 export async function loadGallery(db: IDatabase, scope: string | null): Promise<GalleryItem[]> {
-  const [rows, kinds] = await Promise.all([new AttachmentRepository(db).getForGallery(scope), loadClassifications(db, scope)]);
-  return rows.map((r) => ({
+  const [stored, kinds, names] = await Promise.all([new AttachmentRepository(db).getForGallery(scope), loadClassifications(db, scope), loadNameResolver(db, scope)]);
+  return stored.map((row) => names.show(row)).map((r) => ({
     key: r.attachment_id ?? `legacy-${r.transaction_id}`,
     attachmentId: r.attachment_id, transactionId: r.transaction_id, uri: r.local_path, remoteId: r.remote_id,
     type: r.attachment_type, mimeType: r.mime_type, width: r.width, height: r.height,
     fileName: isPdf(r.mime_type) ? safeFileName(r.file_name) : null, sizeBytes: r.size_bytes,
-    merchant: r.counterparty, description: r.description ?? '',
+    merchant: r.counterparty, otherNames: [...(r.source_name ? [r.source_name] : []), ...(r.linked_names ?? [])], description: r.description ?? '',
     category: displayCategory({ category: r.category, presentation_kind: kinds.get(r.transaction_id) }),
     amountPaise: r.amount_paise, direction: r.direction, date: r.transaction_date,
   }));
@@ -76,7 +79,7 @@ export function filterGallery(items: readonly GalleryItem[], category: string | 
   const cat = category === null ? null : fold(category);
   return items.filter((i) => (kind === 'all' || (kind === 'pdfs') === isPdf(i.mimeType))
     && (cat === null || fold(i.category) === cat)
-    && (!q || [i.merchant, i.description, attachmentLabel(i.type, i.mimeType), i.fileName ?? ''].some((text) => text.toLowerCase().includes(q))));
+    && (!q || [i.merchant, i.description, attachmentLabel(i.type, i.mimeType), i.fileName ?? '', ...(i.otherNames ?? [])].some((text) => text.toLowerCase().includes(q))));
 }
 
 /** List rows: a month heading, then rows of three. Expects the newest-first order of loadGallery. */

@@ -1,5 +1,5 @@
 import type { IDatabase } from '../db/types.ts';
-import { findAlias } from './merchantAliasService.ts';
+import { loadNameResolver } from './merchantAliasService.ts';
 import { displayName, type StatementRow } from './statementImport.ts';
 import { suggestCategory } from './transactionClassifier.ts';
 
@@ -28,13 +28,14 @@ export function categorizeRow(row: StatementRow): Pick<StatementRow, 'category' 
 
 export async function categorizeRows(db: IDatabase, scope: string | null, rows: StatementRow[]): Promise<StatementRow[]> {
   const out: StatementRow[] = [];
+  const names = await loadNameResolver(db, scope);
   for (const row of rows) {
-    const saved = (await findAlias(db, scope, displayName(row.narration))) ?? (await findAlias(db, scope, row.narration));
+    const saved = names.categoryOf({ counterparty: displayName(row.narration) }) ?? names.categoryOf({ counterparty: row.narration });
     // A row the PDF reader itself flagged (uncertain wording, repeated reference, ...) stays flagged whatever its category says,
     // unless the person has set the category themselves.
     const guess = categorizeRow(row);
-    out.push(saved?.category
-      ? { ...row, category: saved.category, categoryConfidence: 'user', needsReview: !!row.reviewReasons?.length }
+    out.push(saved
+      ? { ...row, category: saved, categoryConfidence: 'user', needsReview: !!row.reviewReasons?.length }
       : { ...row, ...guess, needsReview: guess.needsReview || !!row.reviewReasons?.length });
   }
   return out;

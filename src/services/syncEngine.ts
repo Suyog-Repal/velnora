@@ -11,6 +11,7 @@
  * - Zero raw SMS body transmission
  */
 
+import { mergeRemoteAliases } from './merchantAliasService.ts';
 import { pushSync, pullSync, SyncApiError } from './syncApi.ts';
 import { withWriteLock } from '../db/writeLock.ts';
 import { CategoryRepository } from '../db/repositories/categoryRepository.ts';
@@ -536,6 +537,8 @@ export class SyncEngine {
                 payment_app: (payloadObj as TransactionEntity).payment_app ?? null,
                 possible_duplicate_of: (payloadObj as TransactionEntity).possible_duplicate_of ?? null,
                 confidence: (payloadObj as TransactionEntity).confidence ?? null,
+                payee_vpa: (payloadObj as TransactionEntity).payee_vpa ?? null,
+                original_counterparty: (payloadObj as TransactionEntity).original_counterparty ?? null,
                 updated_at: (payloadObj as TransactionEntity).updated_at,
               },
         });
@@ -871,22 +874,7 @@ export class SyncEngine {
                 re.person, key, re.direction, re.amount_paise, re.paid_paise, re.note, re.due_date, re.status, re.settled_at, payments, re.deleted_at ?? null, re.updated_at, re.id, ownerId);
             }
           }
-          for (const ra of pullResp.merchant_aliases ?? []) {
-            const local = await db.getFirstAsync<{ sync_status: string }>('SELECT sync_status FROM merchant_aliases WHERE id = ? AND user_id = ?', ra.id, ownerId);
-            if (!local) {
-              const keyClash = await db.getFirstAsync<{ id: string }>(
-                'SELECT id FROM merchant_aliases WHERE user_id = ? AND match_key = ? AND deleted_at IS NULL', ownerId, ra.match_key);
-              if (!ra.deleted_at && !keyClash) {
-                await db.runAsync(
-                  `INSERT INTO merchant_aliases (id, user_id, match_key, original_text, display_name, category, sync_status, deleted_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'synced', NULL, ?, ?)`,
-                  ra.id, ownerId, ra.match_key, ra.original_text, ra.display_name, ra.category, ra.created_at, ra.updated_at);
-              }
-            } else if (local.sync_status === 'synced') {
-              await db.runAsync(
-                `UPDATE merchant_aliases SET display_name = ?, category = ?, deleted_at = ?, updated_at = ? WHERE id = ? AND user_id = ?`,
-                ra.display_name, ra.category, ra.deleted_at ?? null, ra.updated_at, ra.id, ownerId);
-            }
-          }
+          await mergeRemoteAliases(db, ownerId, pullResp.merchant_aliases ?? []);
         }
 
         // 2. Merge transactions

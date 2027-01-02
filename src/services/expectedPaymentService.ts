@@ -1,7 +1,7 @@
 import { withWriteLock } from '../db/writeLock.ts';
 import { SyncQueueRepository, generateUUID } from '../db/repositories/syncQueueRepository.ts';
 import { TransactionRepository } from '../db/repositories/transactionRepository.ts';
-import { normalizeMerchantKey } from './merchantAliasService.ts';
+import { loadNameResolver, normalizeMerchantKey } from './merchantAliasService.ts';
 import type { IDatabase } from '../db/types.ts';
 import type { Scope } from './categoryService.ts';
 
@@ -179,11 +179,13 @@ export async function recordPaymentWithTransaction(
   return { expected, transactionId: tx.id };
 }
 
-/** Open (pending) items for this person and direction, matched by exact normalized name. */
+/** Open (pending) items for this person and direction, matched by exact normalized name, or by a name the person linked to it. */
 export async function findOpenForPerson(db: IDatabase, scope: Scope, name: string, direction: ExpectedDirection): Promise<ExpectedPayment[]> {
-  const key = normalizeMerchantKey(name);
+  const names = await loadNameResolver(db, scope);
+  const keyOf = (n: string) => normalizeMerchantKey(names.resolveName(n));
+  const key = keyOf(name);
   if (!key) return [];
-  return (await listExpected(db, scope)).filter((e) => e.status === 'pending' && e.direction === direction && e.person_key === key);
+  return (await listExpected(db, scope)).filter((e) => e.status === 'pending' && e.direction === direction && keyOf(e.person) === key);
 }
 
 /**

@@ -177,6 +177,8 @@ class Transaction(Base):
     payment_app = Column(String(40), nullable=True)
     possible_duplicate_of = Column(UUID(as_uuid=True), nullable=True)
     confidence = Column(Float, nullable=True)
+    payee_vpa = Column(String(120), nullable=True)
+    original_counterparty = Column(String(160), nullable=True)
 
     # Relationships
     user = relationship("User", back_populates="transactions")

@@ -16,6 +16,7 @@ import { dueDisplay } from '../ui/displayModel';
 import { SwitchRow } from '../ui/rows';
 import { PayeeDetailSheet } from './PayeeDetailSheet';
 import { useProgressiveCount } from '../ui/perf';
+import { matchPayees } from '../services/payeeIdentity';
 import { aggregatePeople, payeeDisplayKey, totalsOf, type PersonAggregate } from '../services/peopleService';
 import {
   createExpected, deleteExpected, expectedBadge, listExpected, markSettled, outstandingPaise, recordPayment, recordPaymentWithTransaction, summarizeExpected, updateExpected,
@@ -197,6 +198,7 @@ function ExpectedForm({ state, people, history, scope, colors: themeColors, onCl
     }
     return [...names.values()];
   }, [friends, people]);
+  const linkedNames = useMemo(() => new Map(people.map((payee) => [payee.key, payee.names])), [people]);
   const reasons = useMemo(() => [...new Set([...history].sort((a, b) => b.created_at.localeCompare(a.created_at))
     .map((item) => item.note?.trim()).filter((value): value is string => !!value))].slice(0, 3), [history]);
   const save = async () => {
@@ -226,7 +228,7 @@ function ExpectedForm({ state, people, history, scope, colors: themeColors, onCl
   const key = payeeDisplayKey(person);
   const selectedName = suggestions.find((name) => payeeDisplayKey(name) === key);
   const matches = (searching
-    ? suggestions.filter((name) => payeeDisplayKey(name).includes(key))
+    ? matchPayees(person, suggestions.map((name) => ({ name, linked: linkedNames.get(payeeDisplayKey(name)) })))
     : selectedName ? [selectedName, ...suggestions.filter((name) => name !== selectedName)] : suggestions
   ).slice(0, 12);
   const newName = searching && !!key && !suggestions.some((name) => payeeDisplayKey(name) === key);

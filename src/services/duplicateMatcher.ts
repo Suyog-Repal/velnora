@@ -20,6 +20,8 @@ export interface MatchSide {
   /** Epoch ms. */
   at: number;
   counterparty: string;
+  /** Another name of the same payee: the bank's own, or the one the person gave it. */
+  knownAs?: string | null;
   referenceId?: string | null;
   accountLast4?: string | null;
   balance?: number;
@@ -52,6 +54,13 @@ export function relateMerchants(a: string, b: string): MerchantRelation {
   return cx === cy || cx.includes(cy) || cy.includes(cx) ? 'same' : 'different';
 }
 
+/** Best relation between two payees that may each go by several names. A placeholder counts only when nothing better is known. */
+export function relatePayees(a: readonly string[], b: readonly string[]): MerchantRelation {
+  const named = (names: readonly string[]) => { const real = names.filter((n) => !GENERIC.test(n.trim())); return real.length ? real : names; };
+  const relations = named(a).flatMap((x) => named(b).map((y) => relateMerchants(x, y)));
+  return relations.includes('same') ? 'same' : relations.includes('generic') ? 'generic' : 'different';
+}
+
 const refund = (kind?: string) => kind === 'refund' || kind === 'reversal';
 
 export function scoreMatch(a: MatchSide, b: MatchSide): MatchResult {
@@ -67,7 +76,7 @@ export function scoreMatch(a: MatchSide, b: MatchSide): MatchResult {
   if (a.balance !== undefined && b.balance !== undefined && Math.abs(a.balance - b.balance) > 0.005) return none('balance differs');
   if (a.channels.some((c) => b.channels.includes(c))) return none('same channel reports each payment once');
 
-  const relation = relateMerchants(a.counterparty, b.counterparty);
+  const relation = relatePayees([a.counterparty, a.knownAs ?? a.counterparty], [b.counterparty, b.knownAs ?? b.counterparty]);
   const gap = Math.abs(a.at - b.at);
   const reasons = [`amount and direction match`, `merchant ${relation}`];
   if (a.accountLast4 && a.accountLast4 === b.accountLast4) reasons.push('same account');

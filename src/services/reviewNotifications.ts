@@ -3,7 +3,8 @@ import { withWriteLock } from '../db/writeLock.ts';
 import type { IDatabase, TransactionEntity } from '../db/types.ts';
 import type { Scope } from './categoryService.ts';
 import { isGenericMerchant } from './duplicateMatcher.ts';
-import { findAlias } from './merchantAliasService.ts';
+import { loadNameResolver } from './merchantAliasService.ts';
+import type { NamedRow } from './payeeIdentity.ts';
 import { isWithinGroupWindow, shouldGroup } from './notificationGrouping.ts';
 import { getCategorySuggestions } from './categorySuggestions.ts';
 import { evaluateCompleteness, type CompletenessContext, type ReviewField } from './transactionCompleteness.ts';
@@ -83,12 +84,12 @@ export function describeReview(tx: TransactionEntity, missing: ReviewField[]): {
 
 const scopeWhere = '(t.user_id = ? OR (t.user_id IS NULL AND ? IS NULL))';
 
-export async function reviewContext(db: IDatabase, scope: Scope, merchant: string): Promise<CompletenessContext> {
+export async function reviewContext(db: IDatabase, scope: Scope, payee: NamedRow): Promise<CompletenessContext> {
   const accounts = await db.getFirstAsync<{ n: number }>(
     `SELECT COUNT(*) AS n FROM account_profiles WHERE status = 'confirmed' AND merged_into IS NULL AND (user_id = ? OR (user_id IS NULL AND ? IS NULL))`, scope, scope,
   );
-  const alias = await findAlias(db, scope, merchant);
-  return { confirmedAccounts: accounts?.n ?? 0, categoryConfirmed: !!alias?.category };
+  const category = (await loadNameResolver(db, scope)).categoryOf(payee);
+  return { confirmedAccounts: accounts?.n ?? 0, categoryConfirmed: !!category };
 }
 
 type ClaimRow = { transaction_id: string; state: 'posted' | 'summarized'; notified_at: string; reason: string; status: string | null; deleted_at: string | null; present: number | null; user_id: string | null };
@@ -136,8 +137,10 @@ export async function runReviewPass(db: IDatabase, scope: Scope, options: { now?
       scope, scope, settledBefore,
     );
     const due: { tx: TransactionEntity; missing: ReviewField[] }[] = [];
-    for (const tx of rows) {
-      const { missing } = evaluateCompleteness(tx, await reviewContext(db, scope, tx.counterparty));
+    const names = await loadNameResolver(db, scope);
+    for (const row of rows) {
+      const tx = names.show(row);
+      const { missing } = evaluateCompleteness(tx, await reviewContext(db, scope, tx));
       if (pref === 'duplicates' && !missing.includes('duplicate')) continue;
       due.push({ tx, missing });
     }

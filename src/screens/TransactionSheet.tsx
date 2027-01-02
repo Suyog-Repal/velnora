@@ -17,7 +17,7 @@ import { TimeField } from '../ui/TimePicker';
 import { notices, showToast } from '../ui/Toast';
 import { buildMerchantPhone, type LocationInput } from '../services/transactionDetails';
 import { formFromTransaction, planEdit, type EditFormState } from '../services/transactionEdit';
-import { deleteTransaction, getServiceDb, hasSplit, syncPendingTransactions, updateLedgerFields, updateTransactionDetailsDetailed } from '../services/transactionService';
+import { deleteTransaction, getServiceDb, getShownTransaction, hasSplit, rememberTransactionName, syncPendingTransactions, updateLedgerFields, updateTransactionDetailsDetailed } from '../services/transactionService';
 import { SELF } from '../services/splitMath';
 import { SplitReentryRequired, contactLabels, createSplitExpense, deleteSplitExpense, getSplitForTransaction, listContacts, updateSplitExpense, type SplitExpense, type SplitExpenseInput } from '../services/splitService';
 import { SplitSheet } from './SplitEditor';
@@ -25,13 +25,15 @@ import { LedgerClassifyCard } from './LedgerClassifyCard';
 import { AccountPicker } from '../ui/AccountPicker';
 import { RecordCategoryPicker } from '../ui/RecordCategoryPicker';
 import { linkedTransactionIds } from '../investments/txnService';
-import { rememberAlias } from '../services/merchantAliasService';
+import { rememberCategory } from '../services/merchantAliasService';
+import { samePayee } from '../services/payeeIdentity';
+import { isGenericMerchant } from '../services/duplicateMatcher';
+import { PayeeSuggestions, RenameChoice, useKnownPayees } from '../components/PayeeNameTools';
 import { removeReceipt } from '../services/receiptService';
 import { downloadReceipt, expoReceiptFs } from '../services/receiptFiles';
 import { commitAttachmentChanges, ensureLocalFile, getAttachments, refreshRemoteAttachments, removeAttachmentsForTransaction, toDraft, type DraftAttachment } from '../services/attachmentService';
 import { expoAttachmentApi, expoAttachmentFs } from '../services/attachmentFiles';
 import { AttachmentSection, EMPTY_DRAFT, draftChanges, draftIsDirty, type AttachmentDraft } from '../components/AttachmentSection';
-import { TransactionRepository } from '../db/repositories/transactionRepository';
 import { API_URL } from '../../auth';
 import type { CategoryView } from '../services/categoryService';
 import { KIND_LABELS, VERIFICATION_LABELS, sourceLabel } from '../services/ledgerRules';
@@ -54,6 +56,10 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
   const [current, setCurrent] = useState<TransactionEntity | null>(tx);
   const [mode, setMode] = useState<TransactionSheetMode>(initialMode);
   const [merchant, setMerchant] = useState('');
+  /** A new name is for this transaction only until the person chooses to remember it. */
+  const [rememberNew, setRememberNew] = useState(false);
+  const [focusName, setFocusName] = useState(false);
+  const knownPayees = useKnownPayees(mode === 'edit', tx?.user_id ?? null);
   const [amount, setAmount] = useState('');
   const [date, setDate] = useState('');
   const [time, setTime] = useState('');
@@ -96,7 +102,7 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
   /** Puts the saved values of `t` into the edit fields (prefill, and cancel): every unsaved change is dropped. */
   const fillForm = (t: TransactionEntity) => {
     const f = formFromTransaction(t, DIAL_CODES);
-    setMerchant(f.merchant); setAmount(f.amount); setDate(f.date); setTime(f.time);
+    setRememberNew(false); setMerchant(f.merchant); setAmount(f.amount); setDate(f.date); setTime(f.time);
     setDirection(f.direction); setCategory(f.category); setPayment(f.payment); setError('');
     setKind(f.kind); setBank(f.bank); setLast4(f.last4); setDial(f.dial); setPhone(f.phone);
     setNote(f.note); setLocDraft(undefined); setMarkReviewed(false);
@@ -164,7 +170,7 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
 
   const refresh = async (): Promise<TransactionEntity | null> => {
     if (!current) return null;
-    const fresh = await new TransactionRepository(getServiceDb()).getById(current.id).catch(() => null);
+    const fresh = await getShownTransaction(current.id).catch(() => null);
     if (fresh) setCurrent(fresh);
     return fresh;
   };
@@ -174,7 +180,7 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
   const t = current;
   if (!tx || !t) return null;
 
-  const startEdit = () => { fillForm(t); setAttachDraft({ items: savedItems, removed: [] }); setMode('edit'); };
+  const startEdit = (name = false) => { setFocusName(name); fillForm(t); setAttachDraft({ items: savedItems, removed: [] }); setMode('edit'); };
   /** Cancel: nothing unsaved is kept; back to Details. */
   const cancelEdit = () => { fillForm(t); setAttachDraft({ items: savedItems, removed: [] }); setShowMap(false); setMode('view'); };
   const backToDetails = async () => {
@@ -202,6 +208,13 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
     const planned = planEdit(t, form);
     if (!planned.ok) { setError(planned.error); return planned.error; }
     const attachmentsDirty = draftIsDirty(attachDraft);
+    const newName = planned.plan.details?.counterparty;
+    const remembering = rememberNew && newName !== undefined && !samePayee(newName, t.counterparty);
+    if (remembering) {
+      // Remembered as an alias: the transaction itself keeps the bank's name.
+      delete planned.plan.details!.counterparty;
+      if (!Object.keys(planned.plan.details!).length) planned.plan.details = null;
+    }
     if (!planned.changed && !attachmentsDirty) { setShowMap(false); setMode('view'); return null; } // nothing to save
     setBusy(true);
     try {
@@ -212,6 +225,10 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
         if (r.splitPlan.kind === 'remove') showToast('This is no longer an expense, so its split was removed.', 'info', 'split-removed');
       }
       if (planned.plan.ledger) await updateLedgerFields(t.id, planned.plan.ledger, session);
+      if (remembering) {
+        const shown = await rememberTransactionName(t.id, newName, session);
+        showToast(`Saved as “${toTitleCase(shown)}”. Change it any time in Merchant names.`, 'success', 'alias-saved');
+      }
       // Attachment changes apply to this same transaction id. Only removed items are removed.
       if (attachmentsDirty) {
         const res = await commitAttachmentChanges(getServiceDb(), expoAttachmentFs, session, t.id, draftChanges(attachDraft),
@@ -224,16 +241,12 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
       notices.localSave('edit', !!session);
       const before = t;
       await backToDetails();
-      const merchantChanged = merchant.trim() !== before.counterparty;
       const categoryChanged = category !== before.category && direction === before.direction;
-      if (session && (merchantChanged || categoryChanged)) {
-        Alert.alert(
-          'Remember this merchant?',
-          merchantChanged ? `Future transactions from "${toTitleCase(before.counterparty)}" will be named "${toTitleCase(merchant.trim())}"${categoryChanged ? ` in ${category}` : ''}. Existing transactions are not changed.`
-            : `Future transactions from "${toTitleCase(before.counterparty)}" will use ${category}. Existing transactions are not changed.`,
+      const bankName = before.source_name ?? before.counterparty;
+      if (categoryChanged && !isGenericMerchant(bankName)) {
+        Alert.alert('Remember this category?', `Future transactions from "${toTitleCase(before.counterparty)}" will use ${category}. Existing transactions are not changed.`,
           [{ text: 'Not now', style: 'cancel' },
-            { text: 'Remember', onPress: () => { void rememberAlias(getServiceDb(), session.user.id, before.counterparty, merchant.trim(), categoryChanged ? category : undefined).catch(() => undefined); } }],
-        );
+            { text: 'Remember', onPress: () => { void rememberCategory(getServiceDb(), before.user_id, bankName, category).then(() => { if (session) void syncPendingTransactions(session); }).catch(() => undefined); } }]);
       }
       return null;
     } catch (e) {
@@ -310,11 +323,13 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
     const tint = reserved?.color ?? cat?.color ?? palette.report;
     const title = toTitleCase(t.counterparty);
     const rows = [
+      { label: 'Name from bank', value: t.source_name ? toTitleCase(t.source_name) : null, icon: <UserRound size={16} color={colors.muted} /> },
       { label: 'Type', value: reserved?.name ?? (t.direction === 'income' ? 'Income' : 'Expense'), icon: <ArrowLeftRight size={16} color={colors.muted} /> },
       { label: 'Category', value: reserved?.name ?? categoryLabel(t.category), icon: <Tag size={16} color={colors.muted} /> },
       { label: 'Date and time', value: date + ' · ' + timeOfDay(t.transaction_date), icon: <CalendarClock size={16} color={colors.muted} /> },
       { label: 'Note', value: t.description || '—', icon: <NotebookPen size={16} color={colors.muted} /> },
       { label: 'Payment method', value: t.payment_method },
+      { label: 'UPI ID', value: t.payee_vpa },
       { label: 'Counts as', value: (t.txn_kind ?? 'payment') !== 'payment' ? KIND_LABELS[t.txn_kind!] : null },
       { label: 'Bank', icon: <BankLogo name={t.bank_name} size={24} colors={colors} />, value: t.bank_name ? t.bank_name + (t.account_last4 ? ' ··' + t.account_last4 : '') : t.account_last4 ? 'Account ··' + t.account_last4 : null },
       { label: 'Seen in', value: t.payment_app },
@@ -322,7 +337,7 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
       { label: 'Location', value: hasLoc ? [t.location_name || 'Pinned location', t.location_address].filter(Boolean).join('\n') : null },
       { label: 'Reference', value: t.reference_id },
     ].filter((row) => !!row.value);
-    const edit = <SheetEditButton label="Edit transaction" onPress={startEdit} />;
+    const edit = <SheetEditButton label="Edit transaction" onPress={() => startEdit()} />;
     const chips = <>
       {reserved && <StatusChip label={reserved.chip} tone={classification === 'investment' ? 'accent' : 'neutral'} colors={colors} icon={<Icon size={14} color={tint} />} />}
       <StatusChip colors={colors} label={sourceTag(t).label} icon={t.payment_app && hasPaymentAppLogo(t.payment_app) ? <PaymentAppLogo appId={t.payment_app} size={14} colors={colors} /> : undefined} />
@@ -336,6 +351,9 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
     return <><Sheet visible onClose={onClose} title={title} colors={colors} handlesOnly headerAction={edit}>
       <SheetHero colors={colors} title={title} titleSize={17} art={<IconTile size={56} color={tint}><Icon size={23} color={tint} /></IconTile>}
         amount={<AmountText paise={t.direction === 'income' ? t.amount_paise : -t.amount_paise} colors={colors} style={reserved ? { fontSize: 32, color: colors.text } : { fontSize: 32 }} />} chips={chips} />
+      <View style={{ alignItems: 'center', marginBottom: 12 }}>
+        <PillButton label="Change name" colors={colors} onPress={() => startEdit(true)} />
+      </View>
       <DetailsCard rows={rows} colors={colors} />
       {splitCard}
       <LedgerClassifyCard tx={t} split={!!sp} session={session} colors={colors} onSplit={canSplit && !sp ? () => setSplitMode('create') : undefined} onChanged={() => { void refresh(); void refreshClassification(t).catch(() => undefined); onChanged(); void linkedTransactionIds(getServiceDb(), t.user_id ?? null).then((ids) => setInvestLinked(ids.has(t.id))).catch(() => undefined); }} />
@@ -405,9 +423,11 @@ export function TransactionSheet({ tx, initialMode = 'view', session, categories
     </View>
     <View style={{ minHeight: 48, borderWidth: StyleSheet.hairlineWidth, borderColor: formColors.border, borderRadius: 16, backgroundColor: formColors.card, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, marginBottom: 10, gap: 10 }}>
       <UserRound size={18} color={palette.report} />
-      <TextInput value={merchant} onChangeText={setMerchant} accessibilityLabel="Merchant" placeholder="Merchant" placeholderTextColor={formColors.muted}
+      <TextInput value={merchant} onChangeText={setMerchant} autoFocus={focusName} maxLength={80} accessibilityLabel="Merchant" placeholder="Merchant" placeholderTextColor={formColors.muted}
         style={{ flex: 1, minHeight: 46, color: formColors.text, fontSize: 15, paddingVertical: 0 }} />
     </View>
+    {!!merchant.trim() && !samePayee(merchant, t.counterparty) && <RenameChoice tx={t} name={merchant.trim()} remember={rememberNew} onChange={setRememberNew} colors={formColors} />}
+    {(focusName || merchant !== t.counterparty) && <PayeeSuggestions query={merchant === t.counterparty ? '' : merchant} known={knownPayees} exclude={t.counterparty} colors={formColors} onPick={setMerchant} />}
     <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
       <View style={{ flex: 1 }}><DateField purple relative value={date} colors={formColors} title="Transaction date" accessibilityLabel="Transaction date" onChange={(v) => { setDate(v); setError(''); }} /></View>
       <View style={{ flex: 1 }}><TimeField purple square value={time} colors={formColors} title="Transaction time" accessibilityLabel="Transaction time" onChange={setTime} /></View>

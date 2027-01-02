@@ -38,6 +38,8 @@ export type ParsedSmsTransaction = {
   merchant: string;
   transactionDate: string;
   bankSender: string;
+  /** UPI ID of the other side, only when the message clearly states it ("to VPA name@bank"). */
+  payeeVpa?: string;
   /** Bank reference / UTR when the SMS carries one; '' when it does not (many alerts have none). */
   referenceId: string;
   fingerprint: string;
@@ -368,6 +370,15 @@ function nameFromVpa(vpa: string): string {
   return /^\d+$/.test(local) ? vpa : local;
 }
 
+const VPA_TO = /\b(?:to|paid to|sent to|trf to)\s+(?:VPA\s+)?([\w.-]{2,}@[A-Za-z]{2,})/i;
+const VPA_FROM = /\b(?:from|by)\s+(?:VPA\s+)?([\w.-]{2,}@[A-Za-z]{2,})/i;
+
+/** The full UPI ID for telling payees apart. An e-mail address ("name@gmail.com") is not one. */
+function extractPayeeVpa(body: string, direction: SmsDirection): string | undefined {
+  const found = (direction === 'expense' ? VPA_TO : VPA_FROM).exec(body);
+  return found && !/^\.?\w/.test(body.slice(found.index + found[0].length)) ? found[1].toLowerCase() : undefined;
+}
+
 const EXPENSE_NAME_PATTERNS: RegExp[] = [
   /[;,]\s*([A-Za-z0-9][A-Za-z0-9 &.'-]{1,40}?)\s+credited\b/gi,              // ICICI: "...debited for Rs 500; ZOMATO credited."
   /\b(?:trf|transfer(?:red)?|paid|sent|payment|pmt|remitted)\s+to\s+(?!A\/c|acct|account|your)(.{2,80})/gi,
@@ -389,9 +400,7 @@ function extractCounterparty(body: string, direction: SmsDirection, sender: stri
     const custom = firstMatch(body, rule.merchantPattern);
     if (custom) return custom;
   }
-  const vpaTo = /\b(?:to|paid to|sent to|trf to)\s+(?:VPA\s+)?([\w.-]{2,}@[A-Za-z]{2,})/i.exec(body);
-  const vpaFrom = /\b(?:from|by)\s+(?:VPA\s+)?([\w.-]{2,}@[A-Za-z]{2,})/i.exec(body);
-  const vpa = direction === 'expense' ? vpaTo : vpaFrom;
+  const vpa = (direction === 'expense' ? VPA_TO : VPA_FROM).exec(body);
   if (vpa) return nameFromVpa(vpa[1]);
 
   // Payment-app wording: "Asha Rao paid you ₹500".
@@ -517,6 +526,8 @@ export function parseSmsTransaction(
     status, direction, amount, merchant, transactionDate: when.iso, bankSender: sms.sender, referenceId, fingerprint: '', eventKey: '', receivedAt: sms.receivedAt,
     kind, category: suggestCategory({ merchant, body, direction, kind }), confidence,
   };
+  const payeeVpa = extractPayeeVpa(body, direction);
+  if (payeeVpa) parsed.payeeVpa = payeeVpa;
   if (bankName) parsed.bankName = bankName;
   if (sms.sourceApp) parsed.paymentApp = sms.sourceApp;
   if (accountRef) { parsed.accountLast4 = accountRef.last4; parsed.accountRefKind = accountRef.kind; }

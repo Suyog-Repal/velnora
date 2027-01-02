@@ -51,6 +51,13 @@ export interface TransactionEntity {
   /** Set while this row may be the same payment as another one; such rows are left out of totals until resolved. */
   possible_duplicate_of?: string | null;
   confidence?: number | null;
+  /** UPI ID of the payee or payer, when the bank message stated it. */
+  payee_vpa?: string | null;
+  /** The bank's own name, set only when the person renamed just this transaction. Otherwise counterparty IS the bank's name. */
+  original_counterparty?: string | null;
+  /** Shown names (see payeeIdentity.ts): added when rows are loaded for display; not columns, never synced. */
+  source_name?: string;
+  linked_names?: string[];
   /** Detection channels that saw this transaction (debug/UI only; loaded by list queries, not a column). */
   detected_via?: DetectionSource[];
 }
@@ -65,6 +72,8 @@ export interface LedgerFields {
   payment_app?: string | null;
   possible_duplicate_of?: string | null;
   confidence?: number | null;
+  payee_vpa?: string | null;
+  original_counterparty?: string | null;
 }
 
 export interface CreateTransactionInput extends LedgerFields {

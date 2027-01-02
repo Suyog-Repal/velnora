@@ -1,4 +1,4 @@
-import { captureOverall, groupCategories, merchantDisplayRows } from '../../ui/profileDisplayModel.ts';
+import { captureOverall, groupCategories, merchantGroups } from '../../ui/profileDisplayModel.ts';
 import { resolvePaymentAppLogo } from '../../ui/paymentAppLogoModel.ts';
 import { analyticsPresetRange, compactRangeLabel, validateRange } from '../../services/dateUtils.ts';
 import type { CategoryView } from '../../services/categoryService.ts';
@@ -374,11 +374,16 @@ test('merchant display hides same-name renames and sorts and searches names and 
   const alias = (id: string, original_text: string, display_name: string, category: string | null): MerchantAlias =>
     ({ id, user_id: 'sample', match_key: id, original_text, display_name, category, created_at: '', updated_at: '' });
   const rows = [alias('1', 'Zara', 'ZARA', 'Shopping'), alias('2', 'Anil Repal', 'Anil Sopan Repal', null), alias('3', 'SBI', 'sbi', 'Food & Dining')];
-  const shown = merchantDisplayRows(rows, '');
-  assert.deepEqual(shown.map((row) => row.id), ['2', '3', '1']);
-  assert.deepEqual(shown.map((row) => row.renamedFrom), ['Anil Repal', '', '']);
-  assert.deepEqual(merchantDisplayRows(rows, 'FOOD AND DINING').map((row) => row.id), ['3']);
-  assert.deepEqual(merchantDisplayRows(rows, 'ANIL').map((row) => row.id), ['2']);
+  const aliases = rows.map((row) => ({ ...row, match_key: row.original_text.toLowerCase() }));
+  const payees = new Map([['uber', { name: 'UBER', count: 3 }], ['zara', { name: 'ZARA', count: 2 }]]);
+  const names = (search: string) => merchantGroups(aliases, payees, search).map((group) => group.name);
+  const shown = merchantGroups(aliases, payees, '');
+  assert.deepEqual(shown.map((group) => group.links.map((link) => link.text)), [['Anil Repal'], [], []]);
+  assert.deepEqual(names(''), ['Anil Sopan Repal', 'SBI', 'Zara']);
+  assert.equal(shown[2].count, 2);
+  assert.deepEqual(names('FOOD AND DINING'), ['SBI']);
+  assert.deepEqual(names('ANIL'), ['Anil Sopan Repal']);
+  assert.deepEqual(names('ube'), ['Uber'], 'a payee nothing is saved for is found by search only');
   assert.equal(rows[0].display_name, 'ZARA');
 });
 

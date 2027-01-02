@@ -23,6 +23,7 @@ import { getGuestDataSummary, importGuestData, isGuestModeChosen, setGuestModeCh
 import { countGuestSplitData, createSplitExpense, listContacts } from './src/services/splitService';
 import { payeeDisplayKey } from './src/services/peopleService';
 import { emptyDraft, evaluateDraft, parseMoneyToPaise, setGroup } from './src/services/splitDraft';
+import { knownPayees, matchPayees } from './src/services/payeeIdentity';
 import { PersonChip, SplitSection, useSplitDraft } from './src/screens/SplitEditor';
 import { SplitDuesCard, useSplitDues } from './src/screens/SplitDues';
 import { YoullPayCard, usePayables } from './src/screens/YoullPayCard';
@@ -348,19 +349,20 @@ function AppInner({ onReady, settled, lockEnabled, lockBusy, onLockChange, onOnb
     return () => { live = false; };
   }, [showForm, scope]);
   const counterpartySuggestions = useMemo(() => {
-    const names = new Map<string, string>();
-    const recentPayees = [...transactions].sort((a, b) => b.date.localeCompare(a.date)).map((item) => item.counterparty);
-    for (const name of [...savedFriendNames, ...recentPayees]) {
-      const key = payeeDisplayKey(name);
-      if (key && !names.has(key)) names.set(key, name);
+    const names = new Map<string, { name: string; linked?: string[] }>();
+    const recent = knownPayees([...transactions].sort((a, b) => b.date.localeCompare(a.date)));
+    for (const payee of [...savedFriendNames.map((name) => ({ name })), ...recent]) {
+      const key = payeeDisplayKey(payee.name);
+      if (key) names.set(key, { ...payee, ...names.get(key) });
     }
     return [...names.values()];
   }, [savedFriendNames, transactions]);
   const counterpartyKey = payeeDisplayKey(counterparty);
-  const selectedCounterparty = counterpartySuggestions.find((name) => payeeDisplayKey(name) === counterpartyKey);
+  const counterpartyNames = counterpartySuggestions.map((payee) => payee.name);
+  const selectedCounterparty = counterpartyNames.find((name) => payeeDisplayKey(name) === counterpartyKey);
   const matchingCounterparties = (searchingCounterparty
-    ? counterpartySuggestions.filter((name) => payeeDisplayKey(name).includes(counterpartyKey))
-    : selectedCounterparty ? [selectedCounterparty, ...counterpartySuggestions.filter((name) => name !== selectedCounterparty)] : counterpartySuggestions
+    ? matchPayees(counterparty, counterpartySuggestions)
+    : selectedCounterparty ? [selectedCounterparty, ...counterpartyNames.filter((name) => name !== selectedCounterparty)] : counterpartyNames
   ).slice(0, 12);
   // Date/time for a new transaction. Until the person picks one, the transaction is stamped with the moment of saving.
   const [txDate, setTxDate] = useState(localYmd());
@@ -1209,7 +1211,8 @@ function AppInner({ onReady, settled, lockEnabled, lockBusy, onLockChange, onOnb
     deleteSection={session ? <LocalDataSection userId={session.user.id} colors={colors} onDeleted={() => { void refreshPaymentAlarms(scope); setDataTick(n => n + 1); setTransactions([]); setSmsStatusTick((n) => n + 1); }} /> : null}
     smsSection={session ? <SmsStagingStatusSection userId={session.user.id} colors={colors} refreshKey={smsStatusTick} /> : null} />
   <CategoryManager visible={showCats} scope={scope} colors={colors} onClose={() => setShowCats(false)} onChanged={() => void reloadData()} />
-  <MerchantNamesManager visible={showAliases} userId={scope} colors={colors} onClose={() => setShowAliases(false)} />
+  <MerchantNamesManager visible={showAliases} userId={scope} colors={colors} onClose={() => setShowAliases(false)}
+    onChanged={() => { void reloadData(); if (session) void syncPendingTransactions(session).catch(() => undefined); }} />
   </SafeAreaView>;
 }
 

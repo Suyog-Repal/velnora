@@ -8,6 +8,7 @@
  *
  * All money is integer paise. The month is the device's local calendar month of the transaction's own date.
  */
+import { loadNameResolver } from './merchantAliasService.ts';
 import type { IDatabase, TransactionKind } from '../db/types.ts';
 import { listCategories, fallbackColor, type Scope } from './categoryService.ts';
 import { monthRange } from './budgetService.ts';
@@ -73,7 +74,7 @@ export interface MonthlyReport {
 }
 
 interface Row {
-  id: string; counterparty: string; description: string | null; category: string; transaction_date: string; direction: string;
+  id: string; counterparty: string; original_counterparty: string | null; payee_vpa: string | null; description: string | null; category: string; transaction_date: string; direction: string;
   txn_kind: TransactionKind | null; possible_duplicate_of: string | null; reference_id: string | null;
   amount: number; amount_paise: number | null; verification_status: string | null; created_at: string; investment_linked: number;
 }
@@ -125,8 +126,10 @@ function groupCategories(rows: { category: string; paise: number }[], colors: Ma
 export async function buildMonthlyReport(db: IDatabase, scope: Scope, month: string, now: Date = new Date()): Promise<MonthlyReport> {
   const { year, monthNumber } = parseReportMonth(month);
   const { start, end } = monthRange(month);
+  const names = await loadNameResolver(db, scope);
   const rows = await db.getAllAsync<Row>(
-    `SELECT id, counterparty, description, category, transaction_date, direction, txn_kind, possible_duplicate_of, reference_id,
+    `SELECT id, counterparty, (SELECT original_counterparty FROM transactions t WHERE t.id = ${SPEND_VIEW}.id) AS original_counterparty,
+            (SELECT payee_vpa FROM transactions t WHERE t.id = ${SPEND_VIEW}.id) AS payee_vpa, description, category, transaction_date, direction, txn_kind, possible_duplicate_of, reference_id,
             amount, amount_paise, verification_status, created_at, id IN (SELECT transaction_id FROM investment_txn_links) AS investment_linked
      FROM ${SPEND_VIEW}
      WHERE deleted_at IS NULL AND amount_paise > 0 AND (user_id = ? OR (user_id IS NULL AND ? IS NULL)) AND transaction_date >= ? AND transaction_date < ?
@@ -154,7 +157,7 @@ export async function buildMonthlyReport(db: IDatabase, scope: Scope, month: str
     }
     if (r.verification_status === 'detected' || r.verification_status === 'needs_review') unverifiedCount += 1;
     const note = (r.description ?? '').trim();
-    const name = r.counterparty.trim();
+    const name = names.resolve(r).trim();
     transactions.push({
       id: r.id,
       date: localYmd(new Date(r.transaction_date)),

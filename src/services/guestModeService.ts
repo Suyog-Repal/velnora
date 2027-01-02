@@ -1,6 +1,7 @@
 import { AttachmentRepository } from '../db/repositories/attachmentRepository.ts';
 import { getDatabase } from '../db/database.ts';
 import { withWriteLock } from '../db/writeLock.ts';
+import { claimGuestAliases } from './merchantAliasService.ts';
 import { claimGuestSplitData } from './splitService.ts';
 import { claimGuestPaymentDetails } from './paymentDetails.ts';
 import { claimGuestInvestmentData } from '../investments/guestClaim.ts';
@@ -123,6 +124,7 @@ export async function importGuestData(userId: string, database?: IDatabase): Pro
         }
         imported += 1;
       }
+      await claimGuestAliases(db, id, now);
       // Guest-created custom categories and budgets travel with the account (same consent as the transactions).
       const guestCats = await db.getAllAsync<{ id: string; name: string; transaction_type: string; icon: string | null; color: string | null }>(
         'SELECT id, name, transaction_type, icon, color FROM categories WHERE is_custom = 1 AND user_id IS NULL');

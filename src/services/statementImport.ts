@@ -1,3 +1,5 @@
+import { loadNameResolver } from './merchantAliasService.ts';
+import type { NamedRow } from './payeeIdentity.ts';
 import { TransactionRepository, merchantsCompatible, type DetectionInput } from '../db/repositories/transactionRepository.ts';
 import { withWriteLock } from '../db/writeLock.ts';
 import type { CreateTransactionInput, Direction, IDatabase } from '../db/types.ts';
@@ -216,6 +218,7 @@ export async function previewStatement(db: IDatabase, scope: string | null, rows
   const key = scope ?? '';
   const claimed = new Set<string>();
   const out: PreviewRow[] = [];
+  const names = await loadNameResolver(db, scope);
   for (const row of rows) {
     if (await repo.hasIdentityKey(key, `fp:${row.fingerprint}`)) { out.push({ row, status: 'already_imported', matchId: null, matchLabel: null }); continue; }
     const match = await repo.findPossibleDuplicate(toInput(row, scope), detectionFor(row), key);
@@ -223,7 +226,7 @@ export async function previewStatement(db: IDatabase, scope: string | null, rows
     if (match && claimed.has(match.row.id)) { out.push({ row, status: 'new', matchId: null, matchLabel: null }); continue; }
     if (match) claimed.add(match.row.id);
     const certain = match && (match.result.outcome === 'exact' || match.result.outcome === 'strong');
-    out.push({ row, status: certain ? 'matched' : match ? 'possible' : 'new', matchId: match?.row.id ?? null, matchLabel: match?.row.counterparty ?? null });
+    out.push({ row, status: certain ? 'matched' : match ? 'possible' : 'new', matchId: match?.row.id ?? null, matchLabel: match ? names.resolve(match.row) : null });
   }
   return out;
 }
@@ -269,14 +272,15 @@ export async function applyStatement(
 export async function flagStatementOverlaps(db: IDatabase, scope: string | null, preview: PreviewRow[]): Promise<PreviewRow[]> {
   const key = scope ?? '';
   const taken = new Set<string>();
+  const names = await loadNameResolver(db, scope);
   const out: PreviewRow[] = [];
   for (const p of preview) {
     if (p.status !== 'new') { out.push(p); continue; }
     const d = new Date(p.row.date);
     const from = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0).toISOString();
     const to = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999).toISOString();
-    const rows = await db.getAllAsync<{ id: string; counterparty: string; reference_id: string | null }>(
-      `SELECT t.id, t.counterparty, t.reference_id FROM transactions t
+    const rows = await db.getAllAsync<NamedRow & { id: string; reference_id: string | null }>(
+      `SELECT t.id, t.counterparty, t.original_counterparty, t.payee_vpa, t.reference_id FROM transactions t
        WHERE t.deleted_at IS NULL AND COALESCE(t.user_id, '') = ? AND t.direction = ? AND t.amount_paise = ?
          AND t.transaction_date >= ? AND t.transaction_date <= ?
          AND EXISTS (SELECT 1 FROM transaction_sources s WHERE s.transaction_id = t.id AND s.source = 'csv_import')
@@ -284,8 +288,8 @@ export async function flagStatementOverlaps(db: IDatabase, scope: string | null,
       key, p.row.direction, Math.round(p.row.amount * 100), from, to,
     );
     // Two payments with different bank references are two payments, however alike they look (same shop, same amount, same day).
-    const hit = rows.find((r) => !taken.has(r.id) && !(p.row.referenceId && r.reference_id && p.row.referenceId !== r.reference_id) && merchantsCompatible(r.counterparty, p.row.counterparty || displayName(p.row.narration)));
-    if (hit) { taken.add(hit.id); out.push({ ...p, status: 'possible', matchId: hit.id, matchLabel: hit.counterparty }); } else out.push(p);
+    const hit = rows.find((r) => !taken.has(r.id) && !(p.row.referenceId && r.reference_id && p.row.referenceId !== r.reference_id) && merchantsCompatible(r.original_counterparty ?? r.counterparty, p.row.counterparty || displayName(p.row.narration)));
+    if (hit) { taken.add(hit.id); out.push({ ...p, status: 'possible', matchId: hit.id, matchLabel: names.resolve(hit) }); } else out.push(p);
   }
   return out;
 }

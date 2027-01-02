@@ -18,7 +18,8 @@ import { readPdfStatement, type PdfPageIssue } from '../services/pdfStatementImp
 import { withheldToRow, type PdfStatementMeta, type WithheldRecord } from '../services/pdfStatementParser';
 import type { Reconciliation } from '../services/upiStatementParser';
 import { expoPdfExtractPort, removeTempFile } from '../services/pdfStatementFiles';
-import { rememberAlias } from '../services/merchantAliasService';
+import { rememberCategory } from '../services/merchantAliasService';
+import { PayeeSuggestions, useKnownPayees } from '../components/PayeeNameTools';
 import { getBaseApiUrl } from '../services/syncApi';
 import type { Direction, Session, TransactionEntity } from '../db/types';
 
@@ -81,6 +82,7 @@ export function CompleteTransactionSheet({ transactionId, session, categories, c
     return () => { live = false; };
   }, [transactionId, session]);
 
+  const knownPayees = useKnownPayees(!!details?.missing.includes('merchant'), session?.user.id ?? null);
   const typeCats = categories.filter((c) => c.type === direction);
   const chosen = typeCats.find((c) => c.name.toLowerCase() === category.toLowerCase());
   const changeDirection = (next: Direction) => {
@@ -168,7 +170,8 @@ export function CompleteTransactionSheet({ transactionId, session, categories, c
         <Chip label="Two payments" active={duplicate === 'keep'} onPress={() => setDuplicate('keep')} colors={colors} />
       </View>
     </Labeled> : null}
-    {needs('merchant') && duplicate !== 'merge' ? <Labeled label="WHO WAS IT FOR?" colors={colors}><Input colors={colors} value={merchant} onChangeText={setMerchant} placeholder="Merchant or person" maxLength={80} accessibilityLabel="Merchant" /></Labeled> : null}
+    {needs('merchant') && duplicate !== 'merge' ? <Labeled label="WHO WAS IT FOR?" colors={colors}><Input colors={colors} value={merchant} onChangeText={setMerchant} placeholder="Merchant or person" maxLength={80} accessibilityLabel="Merchant" />
+      <View style={{ marginTop: 8 }}><PayeeSuggestions query={merchant} known={knownPayees} colors={colors} onPick={setMerchant} /></View></Labeled> : null}
     {needs('account') && duplicate !== 'merge' ? <Labeled label={direction === 'income' ? 'WHICH BANK RECEIVED IT?' : 'WHICH BANK PAID?'} colors={colors} hint="Its balance is updated with this payment. Choose “Not a bank” for cash or a wallet.">
       <AccountPicker scope={tx?.user_id ?? null} value={{ bank_name: bank || null, account_last4: last4 || null }} noneLabel="Not a bank" colors={colors}
         onChange={(v) => { setBank(v?.bank_name ?? ''); setLast4(v?.account_last4 ?? ''); }} />
@@ -275,7 +278,7 @@ export function StatementImportSheet({ visible, mode, scope, session, categories
         // Only what the person chose, and only because they left the box ticked.
         for (const p of final) {
           const category = edited.get(p.row.line);
-          if (category && included(p)) await rememberAlias(getServiceDb(), session.user.id, displayName(p.row.narration), displayName(p.row.narration), category).catch(() => undefined);
+          if (category && included(p)) await rememberCategory(getServiceDb(), session.user.id, displayName(p.row.narration), category).catch(() => undefined);
         }
       }
       setSummary({ ...done, needsCategory });

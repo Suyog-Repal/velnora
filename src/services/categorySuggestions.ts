@@ -1,6 +1,7 @@
 import type { IDatabase } from '../db/types.ts';
 import { listCategories, type Scope } from './categoryService.ts';
-import { normalizeMerchantKey } from './merchantAliasService.ts';
+import { loadNameResolver, normalizeMerchantKey } from './merchantAliasService.ts';
+import type { NamedRow } from './payeeIdentity.ts';
 
 /**
  * Which categories to offer as one-tap choices on a "complete your transaction" notification.
@@ -66,7 +67,7 @@ export function rankCategorySuggestions({ history, usage, allowed, now, limit = 
   return out;
 }
 
-interface HistoryDbRow { counterparty: string; category: string; updated_at: string; verification_status: string; capture_source: string | null }
+interface HistoryDbRow extends NamedRow { category: string; updated_at: string; verification_status: string; capture_source: string | null }
 
 export async function getCategorySuggestions(
   db: IDatabase, scope: Scope, tx: { id: string; counterparty: string; direction: 'income' | 'expense' }, options: { limit?: number; now?: number } = {},
@@ -74,17 +75,18 @@ export async function getCategorySuggestions(
   const allowed = (await listCategories(db, scope)).filter((c) => c.type === tx.direction).map((c) => c.name);
   if (allowed.length === 0) return [];
   const rows = await db.getAllAsync<HistoryDbRow>(
-    `SELECT counterparty, category, updated_at, verification_status, capture_source FROM transactions
+    `SELECT counterparty, original_counterparty, payee_vpa, category, updated_at, verification_status, capture_source FROM transactions
      WHERE deleted_at IS NULL AND direction = ? AND id != ? AND (user_id = ? OR (user_id IS NULL AND ? IS NULL))
      ORDER BY updated_at DESC LIMIT 3000`,
     tx.direction, tx.id, scope, scope,
   );
-  const key = normalizeMerchantKey(tx.counterparty);
+  const names = await loadNameResolver(db, scope);
+  const key = normalizeMerchantKey(names.resolve(tx));
   const history: MerchantHistoryRow[] = [];
   const counts = new Map<string, number>();
   for (const row of rows) {
     counts.set(row.category, (counts.get(row.category) ?? 0) + 1);
-    if (!key || normalizeMerchantKey(row.counterparty) !== key) continue;
+    if (!key || normalizeMerchantKey(names.resolve(row)) !== key) continue;
     const confirmed = row.verification_status === 'verified' || row.verification_status === 'reconciled' || row.capture_source === 'manual';
     history.push({ category: row.category, at: Date.parse(row.updated_at), weight: confirmed ? 1 : UNCONFIRMED_WEIGHT });
   }

@@ -46,7 +46,8 @@ LEGACY_LOCAL_CATEGORY_IDS = frozenset({
 })
 
 
-LEDGER_FIELDS = ("capture_source", "account_last4", "bank_name", "payment_app", "possible_duplicate_of", "confidence")
+LEDGER_FIELDS = ("capture_source", "account_last4", "bank_name", "payment_app", "possible_duplicate_of", "confidence",
+                 "payee_vpa", "original_counterparty")
 
 
 def ledger_values(payload: "SyncItemPayload") -> dict:
@@ -181,6 +182,9 @@ class SyncItemPayload(BaseModel):
     payment_app: Optional[str] = Field(default=None, max_length=40)
     possible_duplicate_of: Optional[UUID] = None
     confidence: Optional[float] = Field(default=None, ge=0, le=1)
+    # Payee identity: UPI ID stated by the bank, and the bank's name when the person renamed only this transaction
+    payee_vpa: Optional[str] = Field(default=None, max_length=120)
+    original_counterparty: Optional[str] = Field(default=None, max_length=160)
     # Budget / merchant alias payload fields
     amount_paise: Optional[int] = Field(default=None, gt=0)
     match_key: Optional[str] = Field(default=None, max_length=200)
@@ -266,6 +270,8 @@ class SyncPullTransaction(BaseModel):
     payment_app: Optional[str] = None
     possible_duplicate_of: Optional[UUID] = None
     confidence: Optional[float] = None
+    payee_vpa: Optional[str] = None
+    original_counterparty: Optional[str] = None
 
 
 class SyncPushItemResult(BaseModel):

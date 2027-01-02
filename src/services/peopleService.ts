@@ -3,6 +3,8 @@ import type { TransactionEntity } from '../db/types.ts';
 
 export interface PersonAggregate {
   key: string; name: string; rawName: string;
+  /** Every name linked to this payee, its own first. */
+  names: string[];
   incomingPaise: number; outgoingPaise: number; incomingCount: number; outgoingCount: number;
   count: number; netPaise: number; lastAt: string;
 }
@@ -41,7 +43,8 @@ export function aggregatePeople(transactions: TransactionEntity[]): PersonAggreg
   for (const [key, g] of map) {
     const t = totalsOf(g.txs);
     const rawName = [...g.names.entries()].sort((a, b) => b[1] - a[1])[0][0];
-    out.push({ key, name: toTitleCase(rawName), rawName, ...t, lastAt: g.txs.reduce((m, x) => (x.transaction_date > m ? x.transaction_date : m), '') });
+    const names = [...new Set([...g.names.keys(), ...g.txs.flatMap((x) => [...(x.source_name ? [x.source_name] : []), ...(x.linked_names ?? [])])])];
+    out.push({ key, name: toTitleCase(rawName), rawName, names, ...t, lastAt: g.txs.reduce((m, x) => (x.transaction_date > m ? x.transaction_date : m), '') });
   }
   return out.sort((a, b) => b.count - a.count || b.lastAt.localeCompare(a.lastAt) || a.key.localeCompare(b.key));
 }

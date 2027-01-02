@@ -45,9 +45,9 @@ export const PayeeDetailSheet = memo(function PayeeDetailSheet({
   const list = useMemo(() => direction === 'all' ? inPeriod : inPeriod.filter((tx) => tx.direction === direction), [inPeriod, direction]);
   const categoriesByName = useMemo(() => new Map(categories.map((category) => [category.name.toLowerCase(), category])), [categories]);
   const items = useMemo(() => {
-    const key = normalizeMerchantKey(payee.rawName);
-    return key ? expected.filter((item) => item.person_key === key) : [];
-  }, [expected, payee.rawName]);
+    const keys = new Set(payee.names.map(normalizeMerchantKey));
+    return expected.filter((item) => !!item.person_key && keys.has(item.person_key));
+  }, [expected, payee.names]);
   const name = toTitleCase(payee.name);
   const since = new Date(all[all.length - 1]?.transaction_date ?? payee.lastAt);
   const addExpected = useCallback(() => onAddExpected(payee.rawName), [onAddExpected, payee.rawName]);

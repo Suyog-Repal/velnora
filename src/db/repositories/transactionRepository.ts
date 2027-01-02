@@ -9,12 +9,13 @@ import type {
 } from '../types.ts';
 import { generateUUID, SyncQueueRepository } from './syncQueueRepository.ts';
 import { withWriteLock } from '../writeLock.ts';
-import { isGenericMerchant, relateMerchants, scoreMatch, WEAK_WINDOW_MS, type MatchResult, type MatchSide } from '../../services/duplicateMatcher.ts';
+import { isGenericMerchant, relateMerchants, relatePayees, scoreMatch, WEAK_WINDOW_MS, type MatchResult, type MatchSide } from '../../services/duplicateMatcher.ts';
 
 const EXTRA_UPDATE_COLUMNS = [
   'merchant_phone', 'payment_method', 'receipt_local_path', 'receipt_remote_id', 'receipt_upload_pending',
   'location_lat', 'location_lng', 'location_name', 'location_address', 'location_confirmed',
   'txn_kind', 'verification_status', 'capture_source', 'account_last4', 'bank_name', 'payment_app', 'possible_duplicate_of', 'confidence',
+  'payee_vpa', 'original_counterparty',
 ] as const;
 
 const LEDGER_REMOTE_COLUMNS = ['txn_kind', 'verification_status', 'capture_source', 'account_last4', 'bank_name', 'payment_app', 'possible_duplicate_of', 'confidence'] as const;
@@ -32,6 +33,8 @@ export interface DetectionInput {
   metadata?: { accountLast4?: string; balance?: number; [k: string]: unknown };
   /** Only the calendar day is known (bank statements). */
   dayPrecision?: boolean;
+  /** The name the person saved for this payee: a payment they typed under it is recognised as the same one. */
+  knownAs?: string;
 }
 
 /** A statement row the person already confirmed is this existing transaction. */
@@ -193,15 +196,16 @@ export class TransactionRepository {
       bank_name: existing.bank_name ?? input.bank_name ?? null,
       payment_app: existing.payment_app ?? input.payment_app ?? null,
       reference_id: existing.reference_id ?? (input.reference_id?.trim() || null),
+      payee_vpa: existing.payee_vpa ?? input.payee_vpa ?? null,
     };
-    const unchanged = !betterName && status === existing.verification_status && next.account_last4 === (existing.account_last4 ?? null) && next.bank_name === (existing.bank_name ?? null)
+    const unchanged = !betterName && next.payee_vpa === (existing.payee_vpa ?? null) && status === existing.verification_status && next.account_last4 === (existing.account_last4 ?? null) && next.bank_name === (existing.bank_name ?? null)
       && next.payment_app === (existing.payment_app ?? null) && next.reference_id === (existing.reference_id ?? null);
     if (unchanged) return;
 
     const syncStatus: SyncStatus = existing.sync_status === 'pending_create' ? 'pending_create' : 'pending_update';
     await this.db.runAsync(
-      'UPDATE transactions SET counterparty = ?, category = ?, account_last4 = ?, bank_name = ?, payment_app = ?, reference_id = ?, verification_status = ?, sync_status = ?, updated_at = ? WHERE id = ?',
-      next.counterparty, next.category, next.account_last4, next.bank_name, next.payment_app, next.reference_id, status, syncStatus, new Date().toISOString(), existing.id,
+      'UPDATE transactions SET counterparty = ?, category = ?, account_last4 = ?, bank_name = ?, payment_app = ?, reference_id = ?, payee_vpa = ?, verification_status = ?, sync_status = ?, updated_at = ? WHERE id = ?',
+      next.counterparty, next.category, next.account_last4, next.bank_name, next.payment_app, next.reference_id, next.payee_vpa, status, syncStatus, new Date().toISOString(), existing.id,
     );
     const updated = (await this.getById(existing.id))!;
     await this.syncQueueRepo.enqueue({ entity_type: 'transaction', entity_id: updated.id, operation: updated.sync_status === 'pending_create' ? 'create' : 'update', payload: JSON.stringify(updated) });
@@ -213,7 +217,7 @@ export class TransactionRepository {
     const accountLast4 = row.account_last4 ?? sources.map((s) => (s.metadata as { accountLast4?: string }).accountLast4).find(Boolean) ?? null;
     return {
       amountPaise: row.amount_paise ?? Math.round(row.amount * 100), direction: row.direction, kind: row.txn_kind ?? 'payment',
-      at: new Date(row.transaction_date).getTime(), counterparty: row.counterparty, referenceId: row.reference_id, accountLast4,
+      at: new Date(row.transaction_date).getTime(), counterparty: row.counterparty, knownAs: row.original_counterparty, referenceId: row.reference_id, accountLast4,
       balance, channels: sources.map((s) => s.source),
       dayPrecision: sources.length > 0 && sources.every((s) => s.source === 'csv_import'),
     };
@@ -229,7 +233,7 @@ export class TransactionRepository {
       scope, input.direction, paise, new Date(at - WEAK_WINDOW_MS).toISOString(), new Date(at + WEAK_WINDOW_MS).toISOString(),
     );
     const side: MatchSide = {
-      amountPaise: paise, direction: input.direction, kind: input.txn_kind ?? 'payment', at, counterparty: input.counterparty,
+      amountPaise: paise, direction: input.direction, kind: input.txn_kind ?? 'payment', at, counterparty: input.counterparty, knownAs: detection.knownAs,
       referenceId: input.reference_id, accountLast4: input.account_last4 ?? detection.metadata?.accountLast4 ?? null,
       balance: detection.metadata?.balance, channels: [detection.source], dayPrecision: detection.dayPrecision,
     };
@@ -277,8 +281,8 @@ export class TransactionRepository {
         const status = target.verification_status === 'reconciled' ? 'reconciled' : 'verified';
         const syncStatus: SyncStatus = target.sync_status === 'pending_create' ? 'pending_create' : 'pending_update';
         await this.db.runAsync(
-          `UPDATE transactions SET verification_status = ?, account_last4 = COALESCE(account_last4, ?), bank_name = COALESCE(bank_name, ?), payment_app = COALESCE(payment_app, ?), reference_id = COALESCE(reference_id, ?), sync_status = ?, updated_at = ? WHERE id = ?`,
-          status, row.account_last4 ?? null, row.bank_name ?? null, row.payment_app ?? null, row.reference_id ?? null, syncStatus, new Date().toISOString(), intoId,
+          `UPDATE transactions SET verification_status = ?, account_last4 = COALESCE(account_last4, ?), bank_name = COALESCE(bank_name, ?), payment_app = COALESCE(payment_app, ?), reference_id = COALESCE(reference_id, ?), payee_vpa = COALESCE(payee_vpa, ?), sync_status = ?, updated_at = ? WHERE id = ?`,
+          status, row.account_last4 ?? null, row.bank_name ?? null, row.payment_app ?? null, row.reference_id ?? null, row.payee_vpa ?? null, syncStatus, new Date().toISOString(), intoId,
         );
         const updated = (await this.getById(intoId))!;
         await this.syncQueueRepo.enqueue({ entity_type: 'transaction', entity_id: intoId, operation: updated.sync_status === 'pending_create' ? 'create' : 'update', payload: JSON.stringify(updated) });
@@ -312,7 +316,7 @@ export class TransactionRepository {
     const candidates: { row: TransactionEntity; dist: number }[] = [];
     for (const row of rows) {
       if (incomingRef && row.reference_id && row.reference_id !== incomingRef) continue;
-      if (!merchantsCompatible(row.counterparty, input.counterparty)) continue;
+      if (relatePayees([row.counterparty, row.original_counterparty ?? row.counterparty], [input.counterparty, detection.knownAs ?? input.counterparty]) === 'different') continue;
       const metas = await this.db.getAllAsync<{ metadata: string }>('SELECT metadata FROM transaction_sources WHERE transaction_id = ?', row.id);
       const contradicts = metas.some(({ metadata }) => {
         const m = safeJson(metadata) as { accountLast4?: string; balance?: number };
@@ -419,6 +423,8 @@ export class TransactionRepository {
       payment_app: input.payment_app ?? null,
       possible_duplicate_of: input.possible_duplicate_of ?? null,
       confidence: input.confidence ?? null,
+      payee_vpa: input.payee_vpa ?? null,
+      original_counterparty: input.original_counterparty ?? null,
     };
 
     if (!externalTxn) await this.db.execAsync('BEGIN TRANSACTION');
@@ -429,8 +435,9 @@ export class TransactionRepository {
           description, transaction_date, source, reference_id, fingerprint,
           sync_status, server_version, deleted_at, created_at, updated_at,
           merchant_phone, payment_method, location_lat, location_lng, location_name, location_address, location_confirmed,
-          txn_kind, verification_status, capture_source, account_last4, bank_name, payment_app, possible_duplicate_of, confidence
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          txn_kind, verification_status, capture_source, account_last4, bank_name, payment_app, possible_duplicate_of, confidence,
+          payee_vpa, original_counterparty
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         record.id,
         record.user_id,
         record.amount,
@@ -464,6 +471,8 @@ export class TransactionRepository {
         record.payment_app,
         record.possible_duplicate_of,
         record.confidence,
+        record.payee_vpa,
+        record.original_counterparty,
       );
 
       // If pending, enqueue into sync_queue atomically
@@ -825,6 +834,11 @@ export class TransactionRepository {
         `UPDATE transactions SET ${LEDGER_REMOTE_COLUMNS.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`,
         ...LEDGER_REMOTE_COLUMNS.map((c) => (c === 'txn_kind' ? remote.txn_kind ?? 'payment' : remote[c] ?? null)), remote.id,
       );
+    }
+    if ((outcome === 'inserted' || outcome === 'updated') && remote.original_counterparty !== undefined) {
+      // A UPI ID is a fact of the bank message and is never cleared, so a copy without it does not erase it.
+      await this.db.runAsync('UPDATE transactions SET original_counterparty = ?, payee_vpa = COALESCE(?, payee_vpa) WHERE id = ?',
+        remote.original_counterparty, remote.payee_vpa ?? null, remote.id);
     }
     return outcome;
   }

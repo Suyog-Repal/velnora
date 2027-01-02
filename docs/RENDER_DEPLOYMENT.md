@@ -11,7 +11,7 @@ treat button names as a guide and check Render's own documentation if something 
 | Backend package | `backend/` (the code imports itself as `app...`, so the service must run from the **`backend` directory**) |
 | FastAPI app | `app.main:app` |
 | Dependencies | `backend/requirements.txt` |
-| Migrations | Alembic, `alembic.ini` at the repository root (scripts in `backend/alembic/versions`, 7 revisions, single head) |
+| Migrations | Alembic, `alembic.ini` at the repository root (scripts in `backend/alembic/versions`, 8 revisions, single head) |
 | Health check (no DB) | `GET /api/v1/health` → `{"status":"ok","service":"velnora-api"}` |
 | Readiness (checks DB) | `GET /api/v1/health/ready` → `{"status":"ok","database":"ok"}` or `503` |
 | API docs | `/api/docs` |
@@ -102,7 +102,7 @@ alembic -c alembic.ini upgrade head --sql
 alembic -c alembic.ini upgrade head
 
 # 4) Confirm
-alembic -c alembic.ini current        # should print b9e5f3a7d2c4 (head)
+alembic -c alembic.ini current        # should print c4d7a1e8b3f6 (head)
 
 # 5) Clear the variables from this shell
 Remove-Item Env:DIRECT_DATABASE_URL, Env:DATABASE_URL
