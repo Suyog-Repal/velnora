@@ -1,10 +1,10 @@
-import { Paperclip } from 'lucide-react-native';
+import { FileText, Paperclip } from 'lucide-react-native';
 /**
  * The attachment area of the Add Transaction and Edit Transaction forms (the same component in both), and the read-only
  * attachment strip of Transaction Details.
  *
  * Exactly two ways to attach:
- *  - "Add photo": camera, or one or several gallery images / screenshots. No text is read from them.
+ *  - "Add attachment": camera, one or several gallery images / screenshots, or PDFs. No text is read from them.
  *  - "Fill in from receipt": the ReceiptScan review (camera / gallery / file -> on-device OCR -> editable review). The
  *    reviewed values go back into the form through `receipt.onApply`, and the original image is attached.
  * Receipt images are stored with attachment_type 'scan' (an existing value; no schema change) and labelled "Receipt".
@@ -14,10 +14,14 @@ import { Paperclip } from 'lucide-react-native';
  */
 import { useCallback, useMemo, useState } from 'react';
 import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { palette } from '../../theme';
-import { Camera, Plus, ScanText, X } from '../../icons';
-import type { Colors } from '../ui/common';
+import { Camera, Images, Plus, ScanText, X } from '../../icons';
+import { Sheet, type Colors } from '../ui/common';
+import { IconTile } from '../ui/display';
+import { checkPdf } from '../services/attachmentFiles';
+import { PDF_MIME, PDF_PROBLEMS, attachmentLabel, isPdf, safeFileName } from '../services/attachmentKinds';
 import { MAX_ATTACHMENTS, uploadStatusLabel, type AttachmentChanges, type DraftAttachment } from '../services/attachmentService';
 import type { CategoryView } from '../services/categoryService';
 import type { Session } from '../db/types';
@@ -36,8 +40,6 @@ export function draftChanges(d: AttachmentDraft): AttachmentChanges {
   };
 }
 export const draftIsDirty = (d: AttachmentDraft) => d.removed.length > 0 || d.items.some((i) => i.source === 'new');
-/** Receipt images use the existing 'scan' attachment type. */
-export const kindLabel = (type: DraftAttachment['type']) => (type === 'scan' ? 'Receipt' : 'Photo');
 
 export interface ReceiptHookup {
   session: Session | null; categories: CategoryView[];
@@ -60,6 +62,7 @@ export function AttachmentSection({ draft, onChange, colors, signedIn, loading, 
   addFromDetails?: boolean;
 }) {
   const [note, setNote] = useState('');
+  const [choosing, setChoosing] = useState(false);
   const [reading, setReading] = useState(false);
   const [viewerAt, setViewerAt] = useState<number | null>(null);
   const items = draft.items;
@@ -79,7 +82,7 @@ export function AttachmentSection({ draft, onChange, colors, signedIn, loading, 
   }, [draft, onChange]);
 
   const confirmRemove = (item: DraftAttachment) => {
-    const what = item.type === 'scan' ? 'receipt' : 'photo';
+    const what = isPdf(item.mimeType) ? 'PDF' : item.type === 'scan' ? 'receipt' : 'photo';
     Alert.alert(`Remove this ${what}?`, item.source === 'new'
       ? `The ${what} has not been saved yet and will not be attached.`
       : 'It is removed from this transaction when you save the changes.', [
@@ -110,14 +113,26 @@ export function AttachmentSection({ draft, onChange, colors, signedIn, loading, 
       add(res.assets.map((a) => ({ key: newKey(), source: 'new' as const, type: 'photo' as const, uri: a.uri, width: a.width, height: a.height })));
     } catch { setNote('The gallery could not be opened. Try again.'); }
   };
+  const fromFiles = async () => {
+    setNote('');
+    try {
+      const res = await DocumentPicker.getDocumentAsync({ type: PDF_MIME, copyToCacheDirectory: true, multiple: true });
+      if (res.canceled || !res.assets.length) return;
+      const good: DraftAttachment[] = []; const bad: string[] = [];
+      for (const a of res.assets) {
+        const fileName = safeFileName(a.name);
+        const { problem, size } = await checkPdf(a.uri);
+        if (problem) bad.push(`“${fileName}” ${PDF_PROBLEMS[problem]}, so it was not added.`);
+        else good.push({ key: newKey(), source: 'new', type: 'photo', uri: a.uri, mimeType: PDF_MIME, fileName, sizeBytes: size });
+      }
+      if (bad.length) setNote(bad.join('\n'));
+      add(good);
+    } catch { setNote('The PDF could not be read. Try again, or choose another file.'); }
+  };
   const full = () => { setNote(`This transaction already has ${MAX_ATTACHMENTS} attachments. Remove one to add another.`); };
-  const addPhoto = () => {
+  const addAttachment = () => {
     if (remaining <= 0) { full(); return; }
-    Alert.alert('Add photo', 'Take a new photo, or choose photos and screenshots you already have.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Choose from gallery', onPress: () => void fromGallery() },
-      { text: 'Take photo', onPress: () => void fromCamera() },
-    ], { cancelable: true });
+    setNote(''); setChoosing(true);
   };
   const fillFromReceipt = () => {
     if (remaining <= 0) { full(); return; }
@@ -129,7 +144,8 @@ export function AttachmentSection({ draft, onChange, colors, signedIn, loading, 
     receipt?.onApply(r);
   };
 
-  const viewerItems = useMemo(() => items.map((i) => ({ key: i.key, uri: i.uri, type: i.type, width: i.width, height: i.height })), [items]);
+  const viewerItems = useMemo(() => items.map((i) => ({ key: i.key, uri: i.uri, type: i.type, width: i.width, height: i.height, mimeType: i.mimeType, fileName: i.fileName, sizeBytes: i.sizeBytes })), [items]);
+  const accent = purple ? palette.report : palette.emerald;
 
   if (readOnly && !addFromDetails && !items.length && !loading) return null;
 
@@ -140,10 +156,10 @@ export function AttachmentSection({ draft, onChange, colors, signedIn, loading, 
     </View>
 
     {!readOnly ? <View style={{ flexDirection: 'row', gap: 10 }}>
-      <Pressable onPress={addPhoto} accessibilityRole="button" accessibilityLabel="Add photo" accessibilityHint="Take a photo or choose photos from the gallery"
+      <Pressable onPress={addAttachment} accessibilityRole="button" accessibilityLabel="Add attachment" accessibilityHint="Take a photo, choose images or choose a PDF"
         style={({ pressed }) => [styles.option, { borderColor: colors.border, backgroundColor: colors.card, opacity: pressed ? 0.75 : 1 }]}>
-        <Camera color={purple ? palette.report : palette.emerald} size={20} />
-        <View style={{ flex: 1 }}><Text style={[styles.optionTitle, { color: colors.text }]}>Add photo</Text><Text style={[styles.optionHint, { color: colors.muted }]}>Camera or gallery</Text></View>
+        <Paperclip color={accent} size={20} />
+        <View style={{ flex: 1 }}><Text style={[styles.optionTitle, { color: colors.text }]}>Add attachment</Text><Text style={[styles.optionHint, { color: colors.muted }]}>Photo, image or PDF</Text></View>
       </Pressable>
       {receipt ? <Pressable onPress={fillFromReceipt} accessibilityRole="button" accessibilityLabel="Fill in from receipt" accessibilityHint="Reads a receipt image, lets you review the details, fills the form and attaches the image"
         style={({ pressed }) => [styles.option, { borderColor: colors.border, backgroundColor: colors.card, opacity: pressed ? 0.75 : 1 }]}>
@@ -152,7 +168,7 @@ export function AttachmentSection({ draft, onChange, colors, signedIn, loading, 
       </Pressable> : null}
     </View> : null}
 
-    {readOnly && addFromDetails && <Pressable onPress={addPhoto} accessibilityRole="button" accessibilityLabel="Add attachment"
+    {readOnly && addFromDetails && <Pressable onPress={addAttachment} accessibilityRole="button" accessibilityLabel="Add attachment"
       style={{ minHeight: 72, alignItems: 'center', justifyContent: 'center', gap: 4, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.border, borderRadius: 14, marginBottom: 8 }}>
       <Paperclip size={19} color={palette.report} /><Text style={{ color: palette.report, fontSize: 12 }}>Add attachment</Text>
     </Pressable>}
@@ -161,12 +177,13 @@ export function AttachmentSection({ draft, onChange, colors, signedIn, loading, 
         const status = item.source === 'saved' ? uploadStatusLabel(item.uploadStatus, signedIn) : null;
         return <View key={item.key} style={{ width: 76 }}>
           <Pressable onPress={() => setViewerAt(i)} accessibilityRole="imagebutton"
-            accessibilityLabel={`${kindLabel(item.type)} ${i + 1} of ${items.length}${status ? `, ${status}` : ''}. Opens full screen.`}
-            style={[styles.thumb, { borderColor: colors.border, backgroundColor: colors.card }]}>
-            {item.uri ? <Image source={{ uri: item.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" resizeMethod="resize" />
+            accessibilityLabel={`${attachmentLabel(item.type, item.mimeType)}${isPdf(item.mimeType) ? ` ${item.fileName}` : ''} ${i + 1} of ${items.length}${status ? `, ${status}` : ''}. Opens full screen.`}
+            style={[styles.thumb, { borderColor: colors.border, backgroundColor: isPdf(item.mimeType) ? palette.emeraldSoft : colors.card }]}>
+            {isPdf(item.mimeType) ? <View style={styles.pdf}><FileText size={22} color={palette.report} /><Text numberOfLines={1} style={{ color: colors.text, fontSize: 9.5, marginTop: 3 }}>{item.fileName}</Text></View>
+              : item.uri ? <Image source={{ uri: item.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" resizeMethod="resize" />
               : <Text style={{ color: colors.muted, fontSize: 10, textAlign: 'center', padding: 4 }}>Loading…</Text>}
-            <View style={[styles.kind, { backgroundColor: item.type === 'scan' ? (purple ? palette.purpleFill : palette.emerald) : 'rgba(0,0,0,0.6)' }]}>
-              <Text style={[styles.kindText, purple && { letterSpacing: 0 }]}>{purple ? kindLabel(item.type) : kindLabel(item.type).toUpperCase()}</Text>
+            <View style={[styles.kind, { backgroundColor: item.type === 'scan' || isPdf(item.mimeType) ? (purple ? palette.purpleFill : palette.emerald) : 'rgba(0,0,0,0.6)' }]}>
+              <Text style={[styles.kindText, purple && { letterSpacing: 0 }]}>{purple ? attachmentLabel(item.type, item.mimeType) : attachmentLabel(item.type, item.mimeType).toUpperCase()}</Text>
             </View>
             {item.source === 'saved' && item.uploadStatus && signedIn ? <View style={[styles.dot, { backgroundColor: item.uploadStatus === 'synced' ? '#4ADE80' : item.uploadStatus === 'failed' ? '#F87171' : '#F5C451' }]} /> : null}
           </Pressable>
@@ -176,7 +193,7 @@ export function AttachmentSection({ draft, onChange, colors, signedIn, loading, 
         </View>;
       })}
       {loading ? <View style={[styles.thumb, { borderColor: colors.border, backgroundColor: colors.card, width: 76 }]}><Text style={{ color: colors.muted, fontSize: 10 }}>Loading…</Text></View> : null}
-      {!readOnly && items.length && remaining > 0 ? <Pressable onPress={addPhoto} accessibilityRole="button" accessibilityLabel="Add more photos"
+      {!readOnly && items.length && remaining > 0 ? <Pressable onPress={addAttachment} accessibilityRole="button" accessibilityLabel="Add more attachments"
         style={[styles.thumb, styles.more, { borderColor: colors.border, width: 76 }]}><Plus color={colors.muted} size={22} /><Text style={{ color: colors.muted, fontSize: 11, marginTop: 2 }}>Add more</Text></Pressable> : null}
     </ScrollView> : null}
 
@@ -187,6 +204,14 @@ export function AttachmentSection({ draft, onChange, colors, signedIn, loading, 
 
     {receipt && !readOnly ? <ReceiptScan visible={reading} session={receipt.session} categories={receipt.categories} colors={colors}
       current={receipt.current} excludeId={receipt.excludeId} onClose={() => setReading(false)} onApply={applyReceipt} /> : null}
+    <Sheet visible={choosing} onClose={() => setChoosing(false)} title="Add attachment" compactHeader colors={colors}>
+      {([['Take photo', 'Use the camera', Camera, fromCamera], ['Choose images', 'Photos and screenshots', Images, fromGallery], ['Choose PDF', 'Bills, invoices and warranties, up to 15 MB', FileText, fromFiles]] as const).map(([title, hint, Icon, run]) =>
+        <Pressable key={title} onPress={() => { setChoosing(false); void run(); }} accessibilityRole="button" accessibilityLabel={title} accessibilityHint={hint}
+          android_ripple={{ color: palette.emeraldSoft }} style={({ pressed }) => [styles.choice, { opacity: pressed ? 0.75 : 1 }]}>
+          <IconTile circle size={46} color={accent}><Icon size={21} color={accent} /></IconTile>
+          <View style={{ flex: 1 }}><Text style={{ color: colors.text, fontSize: 16, fontWeight: '500' }}>{title}</Text><Text style={{ color: colors.muted, fontSize: 12.5, marginTop: 2 }}>{hint}</Text></View>
+        </Pressable>)}
+    </Sheet>
     <AttachmentViewer visible={viewerAt !== null} items={viewerItems} initialIndex={viewerAt ?? 0} onClose={() => setViewerAt(null)}
       onDelete={readOnly ? undefined : (key) => { remove(key); }} />
   </View>;
@@ -199,6 +224,8 @@ const styles = StyleSheet.create({
   optionHint: { fontSize: 11.5, marginTop: 1 },
   thumb: { width: 76, height: 76, borderRadius: 12, borderWidth: 1, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   more: { borderStyle: 'dashed' },
+  pdf: { alignItems: 'center', paddingHorizontal: 6, paddingBottom: 16 },
+  choice: { minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: 14, borderRadius: 14 },
   kind: { position: 'absolute', left: 4, bottom: 4, paddingHorizontal: 5, paddingVertical: 1.5, borderRadius: 5 },
   kindText: { color: '#FFFFFF', fontSize: 8.5, fontWeight: '800', letterSpacing: 0.6 },
   dot: { position: 'absolute', right: 5, bottom: 6, width: 8, height: 8, borderRadius: 4, borderWidth: 1, borderColor: 'rgba(0,0,0,0.25)' },

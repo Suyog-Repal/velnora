@@ -221,3 +221,43 @@ const status = async (repo: AttachmentRepository, id: string) => (await repo.get
   assert.equal(row.upload_status, 'failed'); assert.equal(row.last_error, 'FILE_MISSING'); assert.equal(server.puts, 0);
   console.log('ok: missing local file handled');
 }
+
+{ // PDFs: same limit, upload and deletion as images, keep their own name, and arrive named on another device.
+  const { db, fs, server, newTx, markSynced, repo } = await setup();
+  const tx = await newTx();
+  const sent: AttachmentEntity[] = []; const types: unknown[] = [];
+  const pdfFs: AttachmentFs = { ...fs, async importImage(src, id, mimeType) {
+    types.push(mimeType);
+    if (mimeType !== 'application/pdf') return fs.importImage(src, id);
+    const path = `doc://attachments/${id}.pdf`; fs.files.add(path); return { path, sizeBytes: 2048, mimeType, fileName: `${id}.pdf` };
+  } };
+  let refuse = true;
+  const api: AttachmentApi = { ...server.api, async put(s, a) { if (refuse && a.mime_type === 'application/pdf') return { kind: 'transient', reason: 'HTTP 415' }; sent.push(a); return server.api.put(s, a); } };
+  const pdf = { key: 'n', source: 'new' as const, type: 'photo' as const, uri: 'file:///c/x', mimeType: 'application/pdf', fileName: '../Fridge bill.pdf', sizeBytes: 2048 };
+  const image = { key: 'i', source: 'new' as const, type: 'photo' as const, uri: 'file:///c/i.jpg', width: 5, height: 6 };
+  assert.deepEqual(await commitAttachmentChanges(db, pdfFs, session, tx.id, { added: [image, pdf], removedIds: [] }), { added: 2, removed: 0, failed: 0 });
+  assert.deepEqual(types, [undefined, 'application/pdf']);
+  const row = (await getAttachments(db, tx.id)).find((a) => a.mime_type === 'application/pdf')!;
+  assert.deepEqual([row.file_name, row.size_bytes, row.upload_status], ['Fridge bill.pdf', 2048, 'pending']);
+  await markSynced(tx.id);
+  await uploadPendingAttachments(db, pdfFs, api, session);
+  const waiting = (await repo.getById(row.id))!;
+  assert.equal(waiting.upload_status, 'failed'); assert.ok(waiting.next_retry_at! < '2100', 'a server without PDF support is tried again later');
+  refuse = false; await repo.update(row.id, { next_retry_at: null });
+  await uploadPendingAttachments(db, pdfFs, api, session);
+  assert.equal((await repo.getById(row.id))!.upload_status, 'synced'); assert.equal(sent.find((a) => a.id === row.id)!.file_name, 'Fridge bill.pdf');
+
+  const other = await setup(); // the same account on another device
+  const otherTx = await other.newTx();
+  const list = async () => ({ deleted_ids: [], attachments: [
+    { id: row.id, transaction_id: otherTx.id, attachment_type: 'photo' as const, page_index: 1, content_type: 'application/pdf', size_bytes: 2048, width: null, height: null, created_at: row.created_at, file_name: 'Fridge bill.pdf' },
+    { id: 'img-1', transaction_id: otherTx.id, attachment_type: 'photo' as const, page_index: 0, content_type: 'image/jpeg', size_bytes: 9, width: 5, height: 6, created_at: row.created_at }] });
+  assert.ok(await refreshRemoteAttachments(other.db, other.fs, { ...server.api, list }, session, otherTx.id));
+  assert.deepEqual((await getAttachments(other.db, otherTx.id)).map((a) => [a.mime_type, a.file_name]), [['image/jpeg', null], ['application/pdf', 'Fridge bill.pdf']]);
+
+  for (let i = 0; i < MAX_ATTACHMENTS - 2; i++) await addAttachment(db, pdfFs, session, tx.id, 'file:///c/y', 'photo', { mimeType: 'application/pdf', fileName: 'y.pdf' });
+  await assert.rejects(addAttachment(db, pdfFs, session, tx.id, 'file:///c/y', 'photo', { mimeType: 'application/pdf' }), /at most 10/);
+  await removeAttachment(db, pdfFs, session, row.id);
+  assert.ok(!fs.files.has(row.local_path!)); assert.equal((await repo.getPendingDeletions('u1')).length, 1);
+  console.log('ok: PDFs share the limit, upload, retry, deletion and sync of images');
+}

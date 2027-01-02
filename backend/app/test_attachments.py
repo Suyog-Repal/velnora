@@ -1,5 +1,6 @@
 """Transaction attachments: idempotent upload, listing, download, delete tombstones, limits and user isolation."""
 
+from urllib.parse import quote
 from uuid import UUID, uuid4
 
 import pytest
@@ -113,3 +114,59 @@ def test_validation_and_limit():
     for i in range(10):
         assert put(a, str(uuid4()), tid, page_index=i).status_code == 201
     assert put(a, str(uuid4()), tid).status_code == 422
+
+
+PDF = b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n"
+
+
+def put_pdf(h, aid, tid, body=PDF, name=None):
+    headers = {**h, "Content-Type": "application/pdf", **({"X-File-Name": quote(name)} if name else {})}
+    return client.put(f"/api/v1/receipts/attachments/{aid}?transaction_id={tid}", headers=headers, content=body)
+
+
+def test_pdf_roundtrip_next_to_images_and_delete():
+    a, b = user(), user()
+    tid = new_tx(a)
+    image, pdf = str(uuid4()), str(uuid4())
+    assert put(a, image, tid, page_index=0).status_code == 201
+    r = put_pdf(a, pdf, tid, name="Fridge warranty – फ्रिज.pdf")
+    assert r.status_code == 201 and r.json()["content_type"] == "application/pdf"
+    assert r.json()["file_name"] == "Fridge warranty – फ्रिज.pdf" and r.json()["size_bytes"] == len(PDF)
+    assert put_pdf(a, pdf, tid, name="other.pdf").json()["file_name"] == "Fridge warranty – फ्रिज.pdf"  # idempotent retry
+    listed = {x["id"]: x for x in client.get(f"/api/v1/receipts/attachments?transaction_id={tid}", headers=a).json()["attachments"]}
+    assert listed[pdf]["content_type"] == "application/pdf" and listed[image]["file_name"] is None
+    got = client.get(f"/api/v1/receipts/attachments/{pdf}", headers=a)
+    assert got.content == PDF and got.headers["content-type"] == "application/pdf"
+    assert got.headers["x-content-type-options"] == "nosniff" and got.headers["content-disposition"] == "attachment"
+    assert client.get(f"/api/v1/receipts/attachments/{pdf}", headers=b).status_code == 404
+    assert put_pdf(b, str(uuid4()), tid).status_code == 404
+    assert client.get(f"/api/v1/receipts/attachments/{pdf}").status_code in (401, 403)
+    assert client.delete(f"/api/v1/receipts/attachments/{pdf}", headers=a).status_code == 204
+    with get_session_factory()() as s:
+        row = s.get(Attachment, UUID(pdf))
+        assert row.data == b"" and row.file_name is None
+    assert put_pdf(a, pdf, tid).status_code == 410
+
+
+def test_pdf_content_is_checked_and_shares_the_limits():
+    a = user()
+    tid = new_tx(a)
+    for bad in (b"hello", PNG, PDF[:20], b"<html>%PDF-1.7 %%EOF", b"MZ" + PDF):
+        assert put_pdf(a, str(uuid4()), tid, body=bad).status_code == 422
+    assert put(a, str(uuid4()), tid, body=PDF, ctype="image/png").status_code == 422  # a PDF cannot pass as an image
+    assert put_pdf(a, str(uuid4()), tid, body=b"%PDF-1.7" + b"0" * (15 * 1024 * 1024) + b"%%EOF").status_code == 413
+    for i in range(10):
+        sent = put(a, str(uuid4()), tid, page_index=i) if i % 2 else put_pdf(a, str(uuid4()), tid)
+        assert sent.status_code == 201
+    assert put_pdf(a, str(uuid4()), tid).status_code == 422
+
+
+@pytest.mark.no_db
+@pytest.mark.parametrize("raw,expected", [
+    (None, None), ("", None), ("...", None), ("../../etc/passwd", "passwd"), (r"C:\docs\bill.pdf", "bill.pdf"),
+    ("%2e%2e%2fbill.pdf", "bill.pdf"), ("a\r\nSet-Cookie: x.pdf", "aSet-Cookie_ x.pdf"), ("gpj\u202efdp.pdf", "gpjfdp.pdf"),
+    ("x" * 300 + ".pdf", "x" * 116 + ".pdf"),
+])
+def test_file_names_are_sanitized(raw, expected):
+    from app.receipts import _safe_file_name
+    assert _safe_file_name(raw) == expected

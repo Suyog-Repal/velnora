@@ -2,12 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } 
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useProgressiveCount } from '../ui/perf';
 import { SkeletonRows } from '../ui/motion';
-import { ensureContrast, palette, radius, tint } from '../../theme';
+import { palette, radius, tint } from '../../theme';
 import { typo } from '../../typography';
 import { CalendarDays, CATEGORY_ICON_MAP, CloudOff, WifiOff, X } from '../../icons';
 import { Check, ChevronDown, Grid2X2, Landmark } from 'lucide-react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
-import { Button, EmptyBlock, SearchField, Sheet, formatPaise, type Colors } from '../ui/common';
+import { Button, EmptyBlock, FilterChip, SearchField, Sheet, formatPaise, type Colors } from '../ui/common';
 import { RangeCalendar } from '../ui/RangeCalendar';
 import { localYmd } from '../services/dateUtils';
 import { EMPTY_SELECTION, foldBuckets, formatSelection, loadDayBuckets, monthsBack, oldestDay, selectDate, summarizeSelection, type BucketRow, type DateSelection } from '../services/calendarMarks';
@@ -147,15 +147,9 @@ export function TransactionsView({ transactions, scope = null, categories, color
     const selected = item ? chosenChip?.id === item.id : !category;
     const iconKey = item?.icon.split(/[-_\s]+/).map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join('') ?? '';
     const Icon = item ? CATEGORY_ICON_MAP[iconKey] ?? CATEGORY_ICON_MAP.Tag : null;
-    return <Pressable key={key} accessibilityRole="button" accessibilityLabel={`${item?.label ?? 'All'} category`} accessibilityState={{ selected }} hitSlop={{ top: 4, bottom: 4 }}
+    return <FilterChip key={key} label={item?.label ?? 'All'} accessibilityLabel={`${item?.label ?? 'All'} category`} icon={Icon} color={item?.color} selected={selected} colors={colors}
       onLayout={sheet ? undefined : (e) => chipBoxes.current.set(key, { x: e.nativeEvent.layout.x, width: e.nativeEvent.layout.width })}
-      onPress={() => { setCategory(item?.id ?? null); if (sheet) setShowCategories(false); else { const box = chipBoxes.current.get(key); if (box) chipScroll.current?.scrollTo({ x: Math.max(0, box.x - 60), animated: true }); } }}
-      style={({ pressed }) => ({ minHeight: 36, paddingVertical: 7, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: item ? 11 : 16, paddingRight: item ? 14 : 16,
-        borderRadius: 18, borderWidth: StyleSheet.hairlineWidth, borderColor: selected ? palette.purpleFill : colors.border,
-        backgroundColor: selected ? palette.purpleFill : colors.card, opacity: pressed ? 0.78 : 1 })}>
-      {Icon ? <Icon size={17} strokeWidth={2} color={selected ? palette.onNavy : ensureContrast(item!.color, colors.card)} /> : null}
-      <Text numberOfLines={1} style={{ color: selected ? palette.onNavy : colors.text, fontSize: 13, fontWeight: selected ? '500' : '400', flexShrink: 1 }}>{item?.label ?? 'All'}</Text>
-    </Pressable>;
+      onPress={() => { setCategory(item?.id ?? null); if (sheet) setShowCategories(false); else { const box = chipBoxes.current.get(key); if (box) chipScroll.current?.scrollTo({ x: Math.max(0, box.x - 60), animated: true }); } }} />;
   };
   const changeType = (next: TransactionTypeFilter) => {
     const keep = keepCategoryOnTypeChange(chosenChip?.id ?? null, categoryChips(allCategories, transactions, next));

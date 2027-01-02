@@ -2,15 +2,18 @@
  * Full-screen attachment viewer used by the Add and Edit Transaction forms.
  * Pinch to zoom (around the fingers), double-tap to zoom in / out, pan while zoomed, swipe between attachments when not
  * zoomed, single tap to hide / show the controls, swipe down to close when not zoomed, reset, counter, delete with confirmation. Built on React Native's own responder system (no gesture library).
+ * PDFs are pages of the same viewer (see PdfPage.tsx).
  * The page on screen is decoded at full resolution (resizeMethod "none" = Fresco DownsampleMode.NEVER; "scale" still lets
  * Fresco downsample large bitmaps, which blurred small receipt print). Neighbouring pages stay downsampled to bound memory.
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, Animated, FlatList, Image, Modal, PanResponder, Pressable, StatusBar, StyleSheet, Text, View, useWindowDimensions, type GestureResponderEvent, type NativeTouchEvent } from 'react-native';
 import { RotateCcw, Trash, X } from '../../icons';
+import { attachmentLabel, fileSizeText, isPdf } from '../services/attachmentKinds';
+import { PdfPage } from './PdfPage';
 import { clampScale, clampTranslate, completesDismiss, distance, doubleTapScale, fitContain, isZoomed, maxScaleFor, startsDismiss, midpoint, zoomAround, type Point, type Size } from '../ui/zoomMath';
 
-export interface ViewerItem { key: string; uri: string | null; type: 'photo' | 'scan'; width?: number | null; height?: number | null; /** No file can be had right now: says so instead of waiting. */ unavailable?: boolean }
+export interface ViewerItem { key: string; uri: string | null; type: 'photo' | 'scan'; width?: number | null; height?: number | null; mimeType?: string | null; /** PDFs: shown in the top bar. */ fileName?: string | null; sizeBytes?: number | null; /** No file can be had right now: says so instead of waiting. */ unavailable?: boolean }
 
 const DOUBLE_TAP_MS = 280;
 const TAP_SLOP = 12;
@@ -70,19 +73,15 @@ export function ZoomableImageBase({ item, view, active, onZoomChange, onPinchSta
   };
 
   const responder = useMemo(() => PanResponder.create({
-    onStartShouldSetPanResponder: (e) => e.nativeEvent.touches.length >= 2 || isZoomed(cur.current.s),
-    onStartShouldSetPanResponderCapture: (e) => e.nativeEvent.touches.length >= 2,
-    onMoveShouldSetPanResponder: (e, g) => e.nativeEvent.touches.length >= 2
-      || startsDismiss({ dx: g.dx, dy: g.dy, touches: e.nativeEvent.touches.length, scale: cur.current.s, multiTouch: tap.current.multi })
-      || (isZoomed(cur.current.s) && (Math.abs(g.dx) > 2 || Math.abs(g.dy) > 2)),
-    onMoveShouldSetPanResponderCapture: (e) => e.nativeEvent.touches.length >= 2,
-    onPanResponderGrant: (e) => {
-      // At normal size the only one-finger gesture claimed here is the downward swipe.
-      dismissing.current = e.nativeEvent.touches.length === 1 && !isZoomed(cur.current.s);
-      begin(e.nativeEvent.touches);
-    },
+    // Claimed from the first finger on: React Native's Modal takes every touch nobody claims at the start, and after that the
+    // photo is not asked again (no pinch, no swipe down). The list may still take a sideways swipe: see the termination request.
+    onStartShouldSetPanResponder: () => true,
+    onShouldBlockNativeResponder: () => isZoomed(cur.current.s),
+    onPanResponderGrant: (e) => { dismissing.current = false; begin(e.nativeEvent.touches); },
     onPanResponderMove: (e, g) => {
       const touches = e.nativeEvent.touches;
+      // At normal size the only one-finger gesture is the downward swipe.
+      if (startsDismiss({ dx: g.dx, dy: g.dy, touches: touches.length, scale: cur.current.s, multiTouch: tap.current.multi })) dismissing.current = true;
       if (dismissing.current) {
         if (touches.length === 1) { ty.setValue(Math.max(0, g.dy)); return; }
         dismissing.current = false; ty.setValue(0); // a second finger joined: it is a pinch now
@@ -112,7 +111,8 @@ export function ZoomableImageBase({ item, view, active, onZoomChange, onPinchSta
       if (cur.current.s < 1) animateTo(1, 0, 0);
     },
     // While zoomed (or being swiped down) the pan belongs to the image, so the list cannot steal it and swipe away mid-pan.
-    onPanResponderTerminationRequest: () => !isZoomed(cur.current.s) && !dismissing.current,
+    // The Modal asks again when a second finger lands: that is a pinch and stays here. Scroll events carry no touches.
+    onPanResponderTerminationRequest: (e) => !isZoomed(cur.current.s) && !dismissing.current && start.current.touches < 2 && (e.nativeEvent.touches?.length ?? 0) < 2,
     onPanResponderTerminate: () => { start.current.touches = 0; if (cur.current.s < 1 || dismissing.current) animateTo(1, 0, 0); dismissing.current = false; },
   }), [fitted, view, maxScale]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -186,13 +186,14 @@ export function AttachmentViewer({ visible, items, initialIndex, onClose, onDele
   useEffect(() => { if (visible) onShow?.(index); }, [visible, index]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggleControls = useCallback(() => setControls((c) => !c), []);
-  useEffect(() => { setControls(true); }, [visible, current?.key]); // each photo starts with its controls shown
+  useEffect(() => { setControls(true); setZoomed(false); setPinching(false); }, [visible, current?.key]); // each photo or PDF starts unzoomed with its controls shown
+  const hideControls = useCallback(() => setControls(false), []);
 
   const onZoomChange = useCallback((z: boolean) => { setZoomed(z); if (!z) setPinching(false); }, []);
   const onPinchStart = useCallback(() => setPinching(true), []);
   const confirmDelete = () => {
     if (!current || !onDelete) return;
-    Alert.alert('Remove this attachment?', `The ${current.type === 'scan' ? 'receipt' : 'photo'} is removed from this transaction when you save.`, [
+    Alert.alert('Remove this attachment?', `The ${isPdf(current.mimeType) ? 'PDF' : current.type === 'scan' ? 'receipt' : 'photo'} is removed from this transaction when you save.`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Remove', style: 'destructive', onPress: () => {
         const key = current.key;
@@ -212,20 +213,22 @@ export function AttachmentViewer({ visible, items, initialIndex, onClose, onDele
         scrollEnabled={!zoomed && !pinching} showsHorizontalScrollIndicator={false} windowSize={3} initialNumToRender={1} maxToRenderPerBatch={1}
         onTouchEnd={() => { if (!zoomed) setPinching(false); }}
         onMomentumScrollEnd={(e) => setIndex(Math.round(e.nativeEvent.contentOffset.x / width))}
-        renderItem={({ item, index: i }) => <ZoomableImage item={item} view={view} active={i === index} onZoomChange={onZoomChange} onPinchStart={onPinchStart} onTap={toggleControls} onDismiss={onClose} />} />
+        renderItem={({ item, index: i }) => isPdf(item.mimeType)
+          ? <PdfPage item={item} view={view} active={i === index} resets={ZoomRegistry} onZoomChange={onZoomChange} onPinchStart={onPinchStart} onTap={toggleControls} onScrolled={hideControls} />
+          : <ZoomableImage item={item} view={view} active={i === index} onZoomChange={onZoomChange} onPinchStart={onPinchStart} onTap={toggleControls} onDismiss={onClose} />} />
 
       {controls ? <View style={styles.top} pointerEvents="box-none">
         <Pressable onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close viewer" style={styles.round}><X color="#FFFFFF" size={22} /></Pressable>
-        <View style={{ alignItems: 'center' }}>
+        <View style={{ flex: 1, alignItems: 'center', paddingHorizontal: 10 }}>
           <Text style={styles.counter} accessibilityLiveRegion="polite">{items.length ? `${Math.min(index, items.length - 1) + 1} / ${items.length}` : ''}</Text>
-          {current ? <Text style={styles.dimSmall}>{current.type === 'scan' ? 'Receipt' : 'Photo'}</Text> : null}
+          {current ? <Text style={styles.dimSmall} numberOfLines={1} ellipsizeMode="middle">{isPdf(current.mimeType) ? [current.fileName ?? 'PDF', fileSizeText(current.sizeBytes)].filter(Boolean).join(' · ') : attachmentLabel(current.type)}</Text> : null}
         </View>
-        <View style={{ flexDirection: 'row', gap: 8 }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8, minWidth: 42 }}>
           {zoomed ? <Pressable onPress={() => current && ZoomRegistry.get(current.key)?.()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Fit to screen" style={styles.round}><RotateCcw color="#FFFFFF" size={20} /></Pressable> : null}
           {onDelete ? <Pressable onPress={confirmDelete} hitSlop={10} accessibilityRole="button" accessibilityLabel="Remove attachment" style={styles.round}><Trash color="#FFFFFF" size={20} /></Pressable> : null}
         </View>
       </View> : null}
-      {!controls ? null : footer && current ? (!zoomed ? <View style={styles.footer}>{footer(current.key)}</View> : null) : !zoomed ? <Text style={styles.hint} pointerEvents="none">Pinch or double-tap to zoom{items.length > 1 ? ' · swipe for more' : ''}</Text> : null}
+      {!controls ? null : footer && current ? (!zoomed ? <View style={styles.footer}>{footer(current.key)}</View> : null) : !zoomed && !isPdf(current?.mimeType) ? <Text style={styles.hint} pointerEvents="none">Pinch or double-tap to zoom{items.length > 1 ? ' · swipe for more' : ''}</Text> : null}
     </View>
   </Modal>;
 }

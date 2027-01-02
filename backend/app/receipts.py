@@ -4,16 +4,20 @@ Authenticated receipt storage. Images are stored in the application's own databa
 - GET  /api/v1/receipts/{receipt_id}         the image, only for its owner
 - DELETE /api/v1/receipts/{receipt_id}
 
-Transaction attachments (several photos / scanned pages per transaction):
+Transaction attachments (several photos / scanned pages / PDFs per transaction). The file name travels percent-encoded in
+the X-File-Name header, not in the URL, so it never reaches access logs:
 - PUT    /api/v1/receipts/attachments/{id}?transaction_id=...&attachment_type=photo|scan&page_index=..  idempotent upload
 - GET    /api/v1/receipts/attachments?transaction_id=...  metadata of active attachments + ids deleted since
-- GET    /api/v1/receipts/attachments/{id}                the original image bytes
+- GET    /api/v1/receipts/attachments/{id}                the original bytes
 - DELETE /api/v1/receipts/attachments/{id}                idempotent delete (tombstone kept, bytes cleared)
 
 Every query is scoped to the authenticated user; another user's ids behave as "not found". Nothing is ever served
 from a public URL: every download needs the owner's bearer token.
 """
+import re
+import unicodedata
 from datetime import datetime, timezone
+from urllib.parse import unquote
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
@@ -35,6 +39,8 @@ MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024
 MAX_ATTACHMENTS_PER_TX = 10
 ATTACHMENT_TYPES = {"photo", "scan"}
 ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp"}
+PDF_TYPE = "application/pdf"
+MAX_FILE_NAME = 120
 
 
 def _sniff(data: bytes) -> str | None:
@@ -45,6 +51,34 @@ def _sniff(data: bytes) -> str | None:
     if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "image/webp"
     return None
+
+
+def _is_pdf(data: bytes) -> bool:
+    """Starts as a PDF and has its end marker near the end, so renamed and cut-off files are refused. Never parsed here."""
+    return data[:1024].lstrip(b"\xef\xbb\xbf\x00 \t\r\n").startswith(b"%PDF-") and b"%%EOF" in data[-65536:]
+
+
+def _safe_file_name(raw: str | None) -> str | None:
+    """Last path part only, without control / invisible characters or ones that are special in paths and URLs."""
+    if not raw:
+        return None
+    name = re.split(r"[/\\]", unquote(raw))[-1]
+    name = "".join(c for c in name if unicodedata.category(c)[0] != "C")
+    name = re.sub(r"\s+", " ", re.sub(r'[<>:"|?*%#]', "_", name)).strip(" .")
+    if len(name) > MAX_FILE_NAME:
+        stem, dot, ext = name.rpartition(".")
+        name = f"{stem[:MAX_FILE_NAME - len(ext) - 1].rstrip()}.{ext}" if dot and len(ext) <= 5 else name[:MAX_FILE_NAME]
+    return name or None
+
+
+async def _read_limited(request: Request, limit: int) -> bytes:
+    """The request body, refused as soon as it passes the limit instead of being held in memory first."""
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > limit:
+            raise HTTPException(status_code=413, detail="Attachment is larger than 15 MB")
+    return bytes(data)
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -92,6 +126,7 @@ def _attachment_meta(row: AttachmentModel) -> dict:
         "attachment_type": row.attachment_type,
         "page_index": row.page_index,
         "content_type": row.content_type,
+        "file_name": row.file_name,
         "size_bytes": row.size_bytes,
         "width": row.width,
         "height": row.height,
@@ -132,16 +167,15 @@ async def put_attachment(
         return _attachment_meta(existing)
 
     declared = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
-    if declared not in ALLOWED_TYPES:
-        raise HTTPException(status_code=415, detail="Unsupported image type")
-    data = await request.body()
+    if declared not in ALLOWED_TYPES and declared != PDF_TYPE:
+        raise HTTPException(status_code=415, detail="Unsupported file type")
+    data = await _read_limited(request, MAX_ATTACHMENT_BYTES)
     if not data:
         raise HTTPException(status_code=422, detail="Empty upload")
-    if len(data) > MAX_ATTACHMENT_BYTES:
-        raise HTTPException(status_code=413, detail="Attachment is larger than 15 MB")
-    sniffed = _sniff(data)
+    # The stored type comes from the content. A PDF declared as an image (or the reverse) is refused.
+    sniffed = (PDF_TYPE if _is_pdf(data) else None) if declared == PDF_TYPE else _sniff(data)
     if sniffed is None:
-        raise HTTPException(status_code=422, detail="File content is not a supported image")
+        raise HTTPException(status_code=422, detail="File content does not match a supported image or PDF")
 
     tx = db.scalar(select(TransactionModel).where(
         TransactionModel.id == transaction_id,
@@ -165,6 +199,7 @@ async def put_attachment(
         attachment_type=attachment_type,
         page_index=page_index,
         content_type=sniffed,
+        file_name=_safe_file_name(request.headers.get("x-file-name")),
         size_bytes=len(data),
         width=width,
         height=height,
@@ -219,7 +254,9 @@ def download_attachment(
     ))
     if row is None:
         raise HTTPException(status_code=404, detail="Attachment not found")
-    return Response(content=row.data, media_type=row.content_type, headers={"Cache-Control": "private, no-store"})
+    return Response(content=row.data, media_type=row.content_type, headers={
+        "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Disposition": "attachment",
+    })
 
 
 @router.delete("/attachments/{attachment_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -230,7 +267,7 @@ def delete_attachment(
 ) -> Response:
     """
     Idempotent delete. Keeps a tombstone (a stale retry cannot re-create it, and other devices learn about it)
-    and clears the stored bytes. Unknown ids and other users' ids are a no-op 204 that changes nothing.
+    and clears the stored bytes and name. Unknown ids and other users' ids are a no-op 204 that changes nothing.
     """
     row = db.scalar(select(AttachmentModel).where(
         AttachmentModel.id == attachment_id,
@@ -239,6 +276,7 @@ def delete_attachment(
     if row is not None and row.deleted_at is None:
         row.deleted_at = datetime.now(timezone.utc)
         row.data = b""
+        row.file_name = None
         row.size_bytes = 0
         db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

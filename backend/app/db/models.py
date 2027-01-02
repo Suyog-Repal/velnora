@@ -281,7 +281,7 @@ class Receipt(Base):
 
 class Attachment(Base):
     """
-    Transaction attachment (photo or scanned document page). Many per transaction.
+    Transaction attachment (photo, scanned document page or PDF). Many per transaction.
     The id is assigned by the client so a retried upload is idempotent (same id -> same row, never a duplicate).
     Bytes live in the app's own database (private; only served to the owner through authenticated requests).
     Deleting soft-deletes the row (tombstone) and clears the bytes.
@@ -295,6 +295,7 @@ class Attachment(Base):
     attachment_type = Column(String(20), nullable=False, default="photo")
     page_index = Column(Integer, nullable=False, default=0)
     content_type = Column(String(40), nullable=False)
+    file_name = Column(String(160), nullable=True)  # sanitized, display only
     size_bytes = Column(Integer, nullable=False)
     width = Column(Integer, nullable=True)
     height = Column(Integer, nullable=True)

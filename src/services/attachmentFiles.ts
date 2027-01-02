@@ -3,13 +3,15 @@
  * Files go to documentDirectory/attachments/ (survives restarts and is not cleared by the OS like the cache).
  */
 import * as FileSystem from 'expo-file-system/legacy';
+import * as IntentLauncher from 'expo-intent-launcher';
+import { PDF_MIME, isPdf, pdfProblem, safeFileName, type PdfProblem } from './attachmentKinds.ts';
 import type { AttachmentEntity, Session } from '../db/types.ts';
 import type { AttachmentApi, AttachmentFs, PutResult, RemoteAttachment } from './attachmentService.ts';
 
 const DIR = `${FileSystem.documentDirectory ?? ''}attachments/`;
 const UPLOAD_TIMEOUT_MS = 120_000;
 
-const extFor = (mime: string) => (mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg');
+const extFor = (mime: string) => (isPdf(mime) ? 'pdf' : mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg');
 function mimeFromUri(uri: string): string | null {
   const m = /\.(jpe?g|png|webp|heic|heif|gif)(?:$|\?)/i.exec(uri)?.[1]?.toLowerCase();
   if (!m) return null;
@@ -31,9 +33,9 @@ async function toStorableImage(sourceUri: string): Promise<{ uri: string; mime: 
 }
 
 export const expoAttachmentFs: AttachmentFs = {
-  async importImage(sourceUri, attachmentId) {
+  async importImage(sourceUri, attachmentId, mimeType) {
     await ensureDir();
-    const src = await toStorableImage(sourceUri);
+    const src = isPdf(mimeType) ? { uri: sourceUri, mime: PDF_MIME, temp: false } : await toStorableImage(sourceUri);
     const fileName = `${attachmentId}.${extFor(src.mime)}`;
     const dest = `${DIR}${fileName}`;
     await FileSystem.copyAsync({ from: src.uri, to: dest });
@@ -41,13 +43,41 @@ export const expoAttachmentFs: AttachmentFs = {
     const info = await FileSystem.getInfoAsync(dest);
     if (!info.exists || !info.size) {
       await FileSystem.deleteAsync(dest, { idempotent: true }).catch(() => undefined);
-      throw new Error('The image could not be read. Try another photo.');
+      throw new Error('The file could not be read. Try another one.');
     }
     return { path: dest, sizeBytes: info.size ?? null, mimeType: src.mime, fileName };
   },
   async remove(path) { await FileSystem.deleteAsync(path, { idempotent: true }); },
   async exists(path) { return (await FileSystem.getInfoAsync(path)).exists; },
 };
+
+/** Checks a picked PDF by its content, not its name or the type another app claims. */
+export async function checkPdf(uri: string): Promise<{ problem: PdfProblem | null; size: number }> {
+  const info = await FileSystem.getInfoAsync(uri);
+  const size = info.exists ? info.size ?? 0 : 0;
+  const read = async (position: number, length: number) => atob(await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64, position, length }));
+  const fits = size > 0 && pdfProblem(size, '%PDF-', '%%EOF') === null; // size alone first: nothing is read from a file that is too large
+  const tail = Math.min(size, 65536);
+  return { size, problem: pdfProblem(size, fits ? await read(0, Math.min(size, 1024)) : '', fits ? await read(size - tail, tail) : '') };
+}
+
+const SHARED_DIR = `${FileSystem.cacheDirectory ?? ''}shared-attachments/`;
+/** Removes the copy made for the last share / "Open with". */
+export const clearSharedCopies = () => FileSystem.deleteAsync(SHARED_DIR, { idempotent: true }).catch(() => undefined);
+/** A copy under the PDF's own name for another app; stored files are named by id. Replaced by the next one. */
+export async function namedCopy(path: string, fileName: string | null | undefined): Promise<string> {
+  await clearSharedCopies();
+  await FileSystem.makeDirectoryAsync(SHARED_DIR, { intermediates: true });
+  const to = `${SHARED_DIR}${encodeURIComponent(safeFileName(fileName))}`;
+  await FileSystem.copyAsync({ from: path, to });
+  return to;
+}
+
+/** Fallback for PDFs the built-in reader cannot show. The other app gets temporary read access to this one file only. */
+export async function openPdfWith(path: string, fileName: string | null | undefined): Promise<void> {
+  const data = await FileSystem.getContentUriAsync(await namedCopy(path, fileName));
+  await IntentLauncher.startActivityAsync('android.intent.action.VIEW', { data, type: PDF_MIME, flags: 1 /* FLAG_GRANT_READ_URI_PERMISSION */ });
+}
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -70,12 +100,15 @@ export function expoAttachmentApi(apiUrl: string): AttachmentApi {
         const res = await withTimeout(FileSystem.uploadAsync(`${base}/${encodeURIComponent(a.id)}?${q}`, a.local_path!, {
           httpMethod: 'PUT',
           uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
-          headers: { ...auth(session), 'Content-Type': a.mime_type ?? 'image/jpeg' },
+          // The name goes in a header, not in the address, so it never ends up in server access logs.
+          headers: { ...auth(session), 'Content-Type': a.mime_type ?? 'image/jpeg', ...(isPdf(a.mime_type) ? { 'X-File-Name': encodeURIComponent(safeFileName(a.file_name)) } : null) },
         }), UPLOAD_TIMEOUT_MS);
         if (res.status === 200 || res.status === 201) return { kind: 'stored' };
         if (res.status === 410) return { kind: 'deleted' };
         if (res.status === 404) return { kind: 'not_found' };
         if (res.status === 401) return { kind: 'unauthorized' };
+        // A server without PDF support yet: keep trying, so the file is backed up once the server is updated.
+        if (res.status === 415 && isPdf(a.mime_type)) return { kind: 'transient', reason: 'HTTP 415' };
         if (res.status === 413 || res.status === 415 || res.status === 422) return { kind: 'rejected', status: res.status };
         return { kind: 'transient', reason: `HTTP ${res.status}` };
       } catch (e) {

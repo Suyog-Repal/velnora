@@ -39,9 +39,18 @@ function load(file, deps) {
   vm.runInNewContext(code, { module, exports: module.exports, require: (n) => deps[n], Date: { now: () => now }, setTimeout: setTimeoutFake, clearTimeout: clearTimeoutFake });
   return module.exports;
 }
+const opened = [];
+const zoomMath = load('../../ui/zoomMath.ts', {});
+const kinds = load('../../services/attachmentKinds.ts', {});
+const { PdfPage } = load('../PdfPage.tsx', {
+  react, 'react/jsx-runtime': require('react/jsx-runtime'), 'react-native': native, 'react-native-pdf-renderer': { __esModule: true, default: 'PdfReader' },
+  'lucide-react-native': { ExternalLink: 'ExternalLink', FileText: 'FileText', FileWarning: 'FileWarning', LockKeyhole: 'LockKeyhole' }, '../../theme': { palette: {} },
+  '../services/attachmentFiles': { openPdfWith: async (...a) => { opened.push(a); } }, '../ui/zoomMath': zoomMath,
+});
 const { AttachmentViewer, ZoomableImageBase } = load('../AttachmentViewer.tsx', {
   react, 'react/jsx-runtime': require('react/jsx-runtime'), 'react-native': native,
-  '../../icons': { RotateCcw: 'RotateCcw', Trash: 'Trash', X: 'X' }, '../ui/zoomMath': load('../../ui/zoomMath.ts', {}),
+  '../../icons': { RotateCcw: 'RotateCcw', Trash: 'Trash', X: 'X' }, '../ui/zoomMath': zoomMath,
+  '../services/attachmentKinds': kinds, './PdfPage': { PdfPage },
 });
 function mount(component, props) {
   const self = { slots: [], cursor: 0, effects: [], dirty: true };
@@ -71,12 +80,15 @@ function photo() {
   const event = (list, at = list[0]) => ({ nativeEvent: { touches: pts(list), pageX: at[0], pageY: at[1] } });
   const offset = () => { const t = all(m.render(), (n) => n.type === 'AnimatedImage')[0].props.style.transform; return { x: t[0].translateX.v, y: t[1].translateY.v, scale: t[2].scale.v }; };
   const tap = (x = 200, y = 400) => { root().onTouchStart(event([[x, y]])); now += 40; root().onTouchEnd(event([], [x, y])); };
-  /** One finger dragged by (dx, dy). Returns whether the photo claimed the gesture (otherwise the list swipes). */
+  /** One finger dragged by (dx, dy). Returns whether the photo keeps the gesture (otherwise the list may take it and swipe). */
   const drag = (dx, dy, { vy = 0, release = true, fresh = true } = {}) => {
     const c = root().config; const e = event([[200 + dx, 300 + dy]]); const g = { dx, dy, vy };
     if (fresh) root().onTouchStart(event([[200, 300]]));
-    const claimed = c.onStartShouldSetPanResponder(event([[200, 300]])) || c.onMoveShouldSetPanResponder(e, g);
-    if (claimed) { c.onPanResponderGrant(event([[200, 300]])); c.onPanResponderMove(e, g); if (release) c.onPanResponderRelease(event([], [0, 0]), g); }
+    assert.equal(c.onStartShouldSetPanResponder(event([[200, 300]])), true, "else React Native's Modal takes the touch for good");
+    const blocksList = c.onShouldBlockNativeResponder();
+    c.onPanResponderGrant(event([[200, 300]])); c.onPanResponderMove(e, g);
+    const claimed = blocksList || !c.onPanResponderTerminationRequest({ nativeEvent: {} });
+    if (release) c.onPanResponderRelease(event([], [0, 0]), g);
     if (release) root().onTouchEnd(event([], [200 + dx, 300 + dy]));
     return claimed;
   };
@@ -94,7 +106,7 @@ function photo() {
   const p = photo();
   assert.ok(p.drag(0, 90, { release: false })); assert.equal(p.offset().y, 90, 'the photo follows the finger');
   const c = p.root().config;
-  assert.equal(c.onPanResponderTerminationRequest(), false, 'the list cannot take over a swipe down');
+  assert.equal(c.onPanResponderTerminationRequest({ nativeEvent: {} }), false, 'the list cannot take over a swipe down');
   p.m.render({ onDismiss: () => { p.calls.dismiss += 1; } }); assert.equal(p.root().config, c, 'a re-render keeps the gesture');
   c.onPanResponderRelease(p.event([], [0, 0]), { dx: 0, dy: 90, vy: 0 });
   assert.equal(p.calls.dismiss, 0); assert.equal(p.offset().y, 0);
@@ -118,6 +130,16 @@ function photo() {
   c.onPanResponderRelease(p.event([], [0, 0]), { dx: 0, dy: 300, vy: 2 }); assert.equal(p.calls.dismiss, 0);
   assert.ok(!p.drag(0, 250, { fresh: false, release: false }), 'same touch, one finger lifted');
 }
+{ // Pinch the way hands do it: one finger lands first, the photo already owns the touch, then the second joins.
+  const p = photo(); const c = p.root().config; const one = p.event([[200, 300]]);
+  p.root().onTouchStart(one); c.onPanResponderGrant(one);
+  const two = (d) => p.event([[200, 400 - d], [200, 400 + d]]);
+  assert.equal(c.onPanResponderTerminationRequest(two(50)), false, 'the Modal asks for the touch when the second finger lands');
+  p.root().onTouchStart(two(50)); c.onPanResponderMove(two(50), { dx: 0, dy: 0, vy: 0 });
+  assert.equal(c.onPanResponderTerminationRequest({ nativeEvent: {} }), false, 'the list cannot break into a pinch');
+  c.onPanResponderMove(two(100), { dx: 0, dy: 0, vy: 0 }); c.onPanResponderRelease(p.event([], [0, 0]), { dx: 0, dy: 0, vy: 0 });
+  assert.equal(p.offset().scale, 2); assert.deepEqual(p.calls.zoom, [true]); assert.equal(p.calls.dismiss, 0);
+}
 { // A waiting tap is dropped when the photo goes away or is swiped off screen.
   const p = photo(); p.tap(); p.m.render({ active: false }); advance(1000); assert.equal(p.calls.tap, 0);
   const q = photo(); q.tap(); q.m.unmount(); advance(1000); assert.equal(q.calls.tap, 0);
@@ -140,5 +162,49 @@ function photo() {
   page(1).onTap(); v.render({ visible: false }); v.render({ visible: true }); assert.deepEqual(shown(), [1, 1], 'reopening shows them again');
   page(1).onZoomChange(true); assert.deepEqual(shown(), [1, 0], 'details stay hidden while zoomed'); assert.equal(list().scrollEnabled, false);
   page(1).onDismiss(); back(); assert.equal(closed, 3);
+}
+const pdfItem = { key: 'p', uri: 'file:///p.pdf', type: 'photo', mimeType: 'application/pdf', fileName: 'Bill.pdf', sizeBytes: 2048 };
+{ // A PDF page: opened only while on screen, page numbers, taps, zoom, and the fallback for files it cannot show.
+  const calls = { tap: 0, scrolled: 0, zoom: [] };
+  const resets = new Map();
+  const p = mount(PdfPage, { item: pdfItem, view: { width: 400, height: 800 }, active: false, resets,
+    onZoomChange: (z) => calls.zoom.push(z), onPinchStart() {}, onTap: () => { calls.tap += 1; }, onScrolled: () => { calls.scrolled += 1; } });
+  const reader = () => all(p.render(), (n) => n.type === 'PdfReader');
+  const text = () => all(p.render(), (n) => n.type === 'Text').map((n) => [].concat(n.props.children).join(''));
+  const openWith = () => all(p.render(), (n) => n.props.accessibilityLabel === 'Open with another app');
+  assert.equal(reader().length, 0, 'a PDF off screen is not opened');
+  p.render({ active: true }); assert.equal(reader()[0].props.source, 'file:///p.pdf'); assert.ok(text().includes('Opening PDF…'));
+  reader()[0].props.onPageChange(-1, 3); reader()[0].props.onPageChange(0, 3);
+  assert.ok(text().includes('Page 1 of 3')); assert.equal(calls.scrolled, 0, 'opening is not scrolling');
+  reader()[0].props.onPageChange(1, 3); assert.ok(text().includes('Page 2 of 3')); assert.equal(calls.scrolled, 1);
+  const touch = (touches, y = 300) => ({ nativeEvent: { touches, pageX: 200, pageY: y } });
+  const tap = (endY) => { p.render().props.onTouchStart(touch([{}])); now += 40; p.render().props.onTouchEnd(touch([], endY)); };
+  tap(); advance(400); assert.equal(calls.tap, 1);
+  tap(); advance(100); tap(); advance(1000); assert.equal(calls.tap, 1, 'a double tap only zooms');
+  tap(); advance(290); p.render().props.onTouchStart(touch([{}])); now += 60; p.render().props.onTouchEnd(touch([])); advance(1000); assert.equal(calls.tap, 1, 'a slow double tap too');
+  tap(500); advance(1000); assert.equal(calls.tap, 1, 'scrolling is not a tap');
+  reader()[0].props.onScaleChange(2); reader()[0].props.onScaleChange(1); assert.deepEqual(calls.zoom, [true, false]);
+  resets.get('p')(); assert.deepEqual([reader()[0].key, reader()[0].props.initialPageIndex], ['1', 1], 'fit to screen reopens the same page'); assert.equal(calls.zoom.at(-1), false);
+  reader()[0].props.onPageChange(1, 3); assert.equal(calls.scrolled, 1);
+  assert.equal(openWith().length, 0, 'another app is offered only when this one fails');
+  for (const [reason, title] of [['password', /password protected/], ['invalid', /could not be opened/]]) {
+    p.render({ active: false }); p.render({ active: true }); reader()[0].props.onError({ reason });
+    assert.ok(text().some((t) => title.test(t))); assert.equal(reader().length, 0);
+    openWith()[0].props.onPress(); assert.deepEqual([...opened.pop()], ['file:///p.pdf', 'Bill.pdf']);
+  }
+  p.render({ active: false, item: { ...pdfItem, uri: null, unavailable: true } }); p.render({ active: true }); assert.ok(text().some((t) => /not on this device/.test(t)));
+  p.unmount(); assert.equal(resets.size, 0);
+}
+{ // Photos and PDFs in one viewer: name and size in the bar, sideways list locked while zoomed, free again on the next item.
+  const items = [{ key: 'a', uri: 'file:///a.jpg', type: 'photo', width: 10, height: 10 }, pdfItem];
+  const v = mount(AttachmentViewer, { visible: true, items, initialIndex: 0, onClose() {}, footer: () => 'details' });
+  const list = () => all(v.render(), (n) => n.type === 'FlatList')[0].props;
+  const at = (i) => list().renderItem({ item: items[i], index: i });
+  assert.equal(at(0).type, ZoomableImageBase); assert.equal(at(1).type, PdfPage); assert.equal(at(1).props.active, false);
+  list().onMomentumScrollEnd({ nativeEvent: { contentOffset: { x: 400 } } });
+  assert.equal(at(1).props.active, true); assert.ok(all(v.render(), (n) => n.props.children === 'Bill.pdf · 2 KB').length);
+  at(1).props.onZoomChange(true); assert.equal(list().scrollEnabled, false);
+  v.render({ items: [items[0]] }); assert.equal(list().scrollEnabled, true, 'removing a zoomed PDF frees the list');
+  v.render({ items }); at(1).props.onScrolled(); assert.equal(all(v.render(), (n) => n.props.accessibilityLabel === 'Close viewer').length, 0, 'reading on hides the controls');
 }
 console.log('ok: viewer taps, swipe down, pan, pinch, controls and Back');

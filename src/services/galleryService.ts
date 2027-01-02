@@ -5,6 +5,7 @@
  */
 import { AttachmentRepository } from '../db/repositories/attachmentRepository.ts';
 import { displayCategory, loadClassifications } from '../ui/transactionPresentation.ts';
+import { attachmentLabel, isPdf, safeFileName } from './attachmentKinds.ts';
 import { ensureLocalFile, type AttachmentApi, type AttachmentFs } from './attachmentService.ts';
 import { MONTH_NAMES, transactionDay } from './dateUtils.ts';
 import type { AttachmentType, Direction, IDatabase, Session } from '../db/types.ts';
@@ -21,6 +22,9 @@ export interface GalleryItem {
   mimeType: string | null;
   width: number | null;
   height: number | null;
+  /** PDFs only: the stored name of an image is a random id. */
+  fileName: string | null;
+  sizeBytes: number | null;
   merchant: string;
   description: string;
   category: string;
@@ -34,7 +38,7 @@ export type GalleryRowItem =
   | { kind: 'tiles'; key: string; items: GalleryItem[] };
 
 export const GALLERY_COLUMNS = 3;
-export const attachmentLabel = (type: AttachmentType): string => (type === 'scan' ? 'Receipt' : 'Photo');
+export type GalleryKind = 'all' | 'images' | 'pdfs';
 
 // shortcut: reads metadata of every attachment at once (no image data); page the query if galleries reach tens of thousands.
 export async function loadGallery(db: IDatabase, scope: string | null): Promise<GalleryItem[]> {
@@ -43,6 +47,7 @@ export async function loadGallery(db: IDatabase, scope: string | null): Promise<
     key: r.attachment_id ?? `legacy-${r.transaction_id}`,
     attachmentId: r.attachment_id, transactionId: r.transaction_id, uri: r.local_path, remoteId: r.remote_id,
     type: r.attachment_type, mimeType: r.mime_type, width: r.width, height: r.height,
+    fileName: isPdf(r.mime_type) ? safeFileName(r.file_name) : null, sizeBytes: r.size_bytes,
     merchant: r.counterparty, description: r.description ?? '',
     category: displayCategory({ category: r.category, presentation_kind: kinds.get(r.transaction_id) }),
     amountPaise: r.amount_paise, direction: r.direction, date: r.transaction_date,
@@ -63,14 +68,15 @@ export function galleryCategories(items: readonly GalleryItem[]): string[] {
 }
 
 /**
- * Category and search together. The name searched is the one shown ("Receipt" / "Photo"): stored file names are random ids,
- * which would match unrelated words such as "cafe".
+ * File kind, category and search together. The names searched are the ones shown (a PDF's file name, "Receipt", "Photo"):
+ * stored image names are random ids, which would match unrelated words such as "cafe".
  */
-export function filterGallery(items: readonly GalleryItem[], category: string | null, query: string): GalleryItem[] {
+export function filterGallery(items: readonly GalleryItem[], category: string | null, query: string, kind: GalleryKind = 'all'): GalleryItem[] {
   const q = fold(query);
   const cat = category === null ? null : fold(category);
-  return items.filter((i) => (cat === null || fold(i.category) === cat)
-    && (!q || [i.merchant, i.description, attachmentLabel(i.type)].some((text) => text.toLowerCase().includes(q))));
+  return items.filter((i) => (kind === 'all' || (kind === 'pdfs') === isPdf(i.mimeType))
+    && (cat === null || fold(i.category) === cat)
+    && (!q || [i.merchant, i.description, attachmentLabel(i.type, i.mimeType), i.fileName ?? ''].some((text) => text.toLowerCase().includes(q))));
 }
 
 /** List rows: a month heading, then rows of three. Expects the newest-first order of loadGallery. */

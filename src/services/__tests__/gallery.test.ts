@@ -4,6 +4,7 @@ import { runMigrations } from '../../db/migrations.ts';
 import { TransactionRepository } from '../../db/repositories/transactionRepository.ts';
 import { AttachmentRepository } from '../../db/repositories/attachmentRepository.ts';
 import { removeAttachment, type AttachmentApi, type AttachmentFs } from '../attachmentService.ts';
+import { attachmentLabel, fileSizeText, isPdf, pdfProblem, safeFileName, MAX_ATTACHMENT_BYTES } from '../attachmentKinds.ts';
 import { filterGallery, galleryCategories, galleryRows, loadGallery, resolveGalleryFile } from '../galleryService.ts';
 import type { Session } from '../../db/types.ts';
 
@@ -64,6 +65,36 @@ assert.deepEqual(keys(filterGallery(items, null, 'warranty')), [f1, f2]);
 assert.deepEqual(keys(filterGallery(items, null, 'receipt')), [f2]);
 assert.deepEqual(filterGallery(items, 'Food', 'croma'), [], 'search and category apply together');
 assert.deepEqual(filterGallery(items, null, 'cafe'), [], 'random ids in file names are not searched');
+
+// PDFs: found by file name, filtered by kind, apart from images whose stored names stay hidden.
+{
+  const id = `pdf-${n++}`; files.add(`f/${id}`);
+  await atts.create({ id, transaction_id: lunch.id, user_id: 'u1', local_path: `f/${id}`, remote_id: null, upload_status: 'pending', attachment_type: 'photo', page_index: 5,
+    deleted_at: null, file_name: 'Annual Dinner.pdf', mime_type: 'application/pdf', size_bytes: 2048, width: null, height: null });
+  const mixed = await loadGallery(db, 'u1');
+  assert.deepEqual(keys(mixed), [p1, l1, id, f1, f2], 'photos and PDFs share one order');
+  const pdf = mixed.find((i) => i.key === id)!;
+  assert.deepEqual([pdf.fileName, pdf.sizeBytes, isPdf(pdf.mimeType), attachmentLabel(pdf.type, pdf.mimeType)], ['Annual Dinner.pdf', 2048, true, 'PDF']);
+  assert.ok(mixed.filter((i) => i.key !== id).every((i) => i.fileName === null));
+  assert.deepEqual(keys(filterGallery(mixed, null, '', 'pdfs')), [id]);
+  assert.deepEqual(keys(filterGallery(mixed, null, '', 'images')), [p1, l1, f1, f2]);
+  assert.deepEqual(keys(filterGallery(mixed, null, 'annual din')), [id]);
+  assert.deepEqual(keys(filterGallery(mixed, null, 'pdf')), [id]);
+  assert.deepEqual(filterGallery(mixed, 'Shopping', '', 'pdfs'), [], 'kind and category apply together');
+  assert.ok(!keys(await loadGallery(db, null)).includes(id), 'another scope never sees it');
+  await atts.hardDelete(id);
+}
+// Content checks and names of picked PDFs.
+assert.equal(pdfProblem(100, '%PDF-1.7\n', 'x\n%%EOF\n'), null);
+assert.equal(pdfProblem(100, '\u00ef\u00bb\u00bf\n%PDF-1.4', '%%EOF'), null);
+assert.equal(pdfProblem(0, '', ''), 'empty');
+assert.equal(pdfProblem(MAX_ATTACHMENT_BYTES, '%PDF-', '%%EOF'), null);
+assert.equal(pdfProblem(MAX_ATTACHMENT_BYTES + 1, '%PDF-', '%%EOF'), 'too_large');
+for (const [head, tail] of [['\u0089PNG', '%%EOF'], ['%PDF-1.7', 'cut off'], ['<html>%PDF-1.7', '%%EOF']]) assert.equal(pdfProblem(100, head, tail), 'not_pdf');
+for (const [raw, name] of [[null, 'Document.pdf'], ['../../etc/passwd', 'passwd.pdf'], ['C:\\docs\\bill.PDF', 'bill.pdf'], ['.pdf', 'pdf.pdf'], ['gpj\u202efdp.pdf', 'gpjfdp.pdf'],
+  ['a\r\nb:c.pdf', 'ab_c.pdf'], ['फ्रिज बिल.pdf', 'फ्रिज बिल.pdf'], ['bad\ud800.pdf', 'bad.pdf']] as const) assert.equal(safeFileName(raw), name);
+assert.equal(safeFileName(`${'x'.repeat(300)}.pdf`).length, 120);
+assert.deepEqual([fileSizeText(null), fileSizeText(10), fileSizeText(348_160), fileSizeText(1_258_291)], ['', '1 KB', '340 KB', '1.2 MB']);
 
 // Months and rows of three.
 const rows = galleryRows(items);

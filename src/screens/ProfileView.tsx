@@ -132,7 +132,7 @@ export function ProfileView({ refreshKey, active, onEditProfile, session, displa
             {accounts.accounts > 3 && <Text style={{ marginLeft: 4, fontSize: 11, color: colors.muted }}>+{accounts.accounts - 3}</Text>}
           </View> : undefined} subtitle="Bank accounts and their balances" colors={colors} onPress={onOpenAccounts} />
         <NavRow iconColor={palette.investmentText} icon={<TrendingUp size={18} color={palette.investmentText} />} title="Investments" subtitle="SIPs and recurring investment plans" colors={colors} onPress={onOpenInvestments} />
-        <NavRow iconColor={palette.report} icon={<Images size={18} color={palette.report} />} title="Gallery" subtitle="Photos and receipts from your transactions" colors={colors} onPress={onOpenGallery} />
+        <NavRow iconColor={palette.report} icon={<Images size={18} color={palette.report} />} title="Gallery" subtitle="Photos, receipts and PDFs from your transactions" colors={colors} onPress={onOpenGallery} />
         <NavRow iconColor={palette.amber} icon={<QrCode size={18} color={palette.amber} />} title="Payment details" subtitle="Your UPI ID and QR for payment requests" colors={colors} onPress={() => setShowPay(true)} />
         <NavRow iconColor={colors.muted} icon={<FileText size={18} color={colors.muted} />} title="Import statements" subtitle="From a CSV file or a PDF statement" colors={colors} onPress={() => setImportChoice(true)} last />
       </Group>

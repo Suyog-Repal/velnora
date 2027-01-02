@@ -1,5 +1,5 @@
 /**
- * Transaction attachments (photos and scanned document pages), local-first.
+ * Transaction attachments (photos, scanned document pages and PDFs), local-first.
  *
  * - Files live in app-private persistent storage (documentDirectory/attachments), metadata in SQLite
  *   (transaction_attachments). No image data is ever stored in the transaction row or its sync payload.
@@ -15,6 +15,7 @@
 import { AttachmentRepository } from '../db/repositories/attachmentRepository.ts';
 import { TransactionRepository } from '../db/repositories/transactionRepository.ts';
 import { generateUUID } from '../db/repositories/syncQueueRepository.ts';
+import { isPdf, safeFileName } from './attachmentKinds.ts';
 import { canEditTransaction } from './transactionDetails.ts';
 import type { AttachmentEntity, AttachmentType, AttachmentUploadStatus, IDatabase, Session } from '../db/types.ts';
 
@@ -26,8 +27,8 @@ const MAX_BACKOFF_MS = 15 * 60_000;
 export interface ImportedFile { path: string; sizeBytes: number | null; mimeType: string; fileName: string }
 
 export interface AttachmentFs {
-  /** Copies a picked/captured/scanned image into permanent app-private storage. */
-  importImage(sourceUri: string, attachmentId: string): Promise<ImportedFile>;
+  /** Copies a picked/captured/scanned image, or a PDF when `mimeType` says so, into permanent app-private storage. */
+  importImage(sourceUri: string, attachmentId: string, mimeType?: string | null): Promise<ImportedFile>;
   remove(path: string): Promise<void>;
   exists(path: string): Promise<boolean>;
 }
@@ -35,6 +36,8 @@ export interface AttachmentFs {
 export interface RemoteAttachment {
   id: string; transaction_id: string; attachment_type: AttachmentType; page_index: number; content_type: string;
   size_bytes: number; width: number | null; height: number | null; created_at: string;
+  /** PDFs only; missing from servers that do not support PDFs yet. */
+  file_name?: string | null;
 }
 
 export type PutResult =
@@ -63,6 +66,10 @@ export interface DraftAttachment {
   uri: string | null;
   width?: number | null;
   height?: number | null;
+  /** Set for PDFs (and for stored attachments); a new item without it is an image. */
+  mimeType?: string | null;
+  fileName?: string | null;
+  sizeBytes?: number | null;
   attachmentId?: string;
   uploadStatus?: AttachmentUploadStatus;
 }
@@ -87,15 +94,16 @@ export async function getAttachments(db: IDatabase, transactionId: string): Prom
 
 /** Converts stored attachments to form items. */
 export function toDraft(a: AttachmentEntity): DraftAttachment {
-  return { key: a.id, source: 'saved', type: a.attachment_type, uri: a.local_path, width: a.width, height: a.height, attachmentId: a.id, uploadStatus: a.upload_status };
+  return { key: a.id, source: 'saved', type: a.attachment_type, uri: a.local_path, width: a.width, height: a.height,
+    mimeType: a.mime_type, fileName: a.file_name, sizeBytes: a.size_bytes, attachmentId: a.id, uploadStatus: a.upload_status };
 }
 
 /**
- * Stores one image for a transaction. Local first: works offline and for guests (guest attachments are never uploaded).
+ * Stores one image or PDF for a transaction. Local first: works offline and for guests (guest attachments are never uploaded).
  */
 export async function addAttachment(
   db: IDatabase, fs: AttachmentFs, session: Session | null, transactionId: string, sourceUri: string,
-  attachmentType: AttachmentType, meta: { width?: number | null; height?: number | null; pageIndex?: number } = {},
+  attachmentType: AttachmentType, meta: { width?: number | null; height?: number | null; pageIndex?: number; mimeType?: string | null; fileName?: string | null } = {},
 ): Promise<AttachmentEntity> {
   const tx = await ownedTransaction(db, session, transactionId);
   const repo = new AttachmentRepository(db);
@@ -103,12 +111,12 @@ export async function addAttachment(
   if (existing.length >= MAX_ATTACHMENTS) throw new Error(`A transaction can have at most ${MAX_ATTACHMENTS} attachments.`);
   const pageIndex = meta.pageIndex ?? (existing.length ? Math.max(...existing.map((a) => a.page_index)) + 1 : 0);
   const id = generateUUID();
-  const file = await fs.importImage(sourceUri, id);
+  const file = await fs.importImage(sourceUri, id, meta.mimeType);
   try {
     return await repo.create({
       id, transaction_id: transactionId, user_id: tx.user_id ?? null, local_path: file.path, remote_id: null,
       upload_status: tx.user_id ? 'pending' : 'local', attachment_type: attachmentType, page_index: pageIndex, deleted_at: null,
-      file_name: file.fileName, mime_type: file.mimeType, size_bytes: file.sizeBytes,
+      file_name: isPdf(file.mimeType) ? safeFileName(meta.fileName) : file.fileName, mime_type: file.mimeType, size_bytes: file.sizeBytes,
       width: meta.width ?? null, height: meta.height ?? null,
     });
   } catch (err) {
@@ -160,7 +168,7 @@ export async function commitAttachmentChanges(
   for (const item of changes.added) {
     if (!item.uri) { failed += 1; continue; }
     try {
-      await addAttachment(db, fs, session, transactionId, item.uri, item.type, { width: item.width, height: item.height });
+      await addAttachment(db, fs, session, transactionId, item.uri, item.type, { width: item.width, height: item.height, mimeType: item.mimeType, fileName: item.fileName });
       added += 1;
     } catch { failed += 1; }
   }
@@ -274,7 +282,7 @@ export async function refreshRemoteAttachments(db: IDatabase, fs: AttachmentFs, 
     await repo.create({
       id: r.id, transaction_id: transactionId, user_id: session.user.id, local_path: null, remote_id: r.id, upload_status: 'synced',
       attachment_type: r.attachment_type === 'scan' ? 'scan' : 'photo', page_index: r.page_index, deleted_at: null,
-      file_name: null, mime_type: r.content_type, size_bytes: r.size_bytes, width: r.width, height: r.height, created_at: r.created_at,
+      file_name: isPdf(r.content_type) ? safeFileName(r.file_name) : null, mime_type: r.content_type, size_bytes: r.size_bytes, width: r.width, height: r.height, created_at: r.created_at,
     });
     changed = true;
   }

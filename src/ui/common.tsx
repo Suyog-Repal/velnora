@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ComponentRef, type ComponentType, type ReactNode } from 'react';
-import { Animated, Easing, Keyboard, KeyboardAvoidingView, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native';
+import { Animated, Easing, Keyboard, KeyboardAvoidingView, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions, type LayoutChangeEvent, type TextInputProps, type TextStyle, type ViewStyle } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import NetInfo from '@react-native-community/netinfo';
 import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg';
-import { palette, radius, space, themeColors as buildThemeColors, tint } from '../../theme';
+import { ensureContrast, palette, radius, space, themeColors as buildThemeColors, tint } from '../../theme';
 /** Builds the Colors roles for a scheme from the central tokens (single source for App and tests). */
 export const themeColors = (dark: boolean): Required<Colors> => buildThemeColors(dark);
 import { type } from '../../typography';
@@ -61,6 +61,20 @@ export function Chip({ label, active, onPress, colors, color }: { label: string;
   const purple = color === palette.purpleFill;
   return <Pressable accessibilityRole="button" accessibilityState={{ selected: active }} onPress={onPress} style={({ pressed }) => [ui.chip, purple && { minHeight: 44, borderWidth: StyleSheet.hairlineWidth }, { borderColor: active ? tint : colors.border, backgroundColor: active ? tint : colors.card, opacity: pressed ? 0.75 : 1 }]}>
     <Text style={{ color: active ? (purple ? palette.onNavy : readableOn(tint)) : colors.text, ...type.chip, ...(active ? { fontWeight: '700' as const } : null) }}>{label}</Text>
+  </Pressable>;
+}
+
+/** Category filter pill with the category's own icon and colour (Transactions, Gallery). Without an icon it is the "All" pill. */
+export function FilterChip({ label, accessibilityLabel, icon: Icon, color, selected, onPress, onLayout, colors }: {
+  label: string; accessibilityLabel: string; icon?: ComponentType<{ size: number; strokeWidth: number; color: string }> | null; color?: string;
+  selected: boolean; onPress: () => void; onLayout?: (e: LayoutChangeEvent) => void; colors: Colors;
+}) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ selected }} hitSlop={{ top: 4, bottom: 4 }} onLayout={onLayout} onPress={onPress}
+    style={({ pressed }) => ({ minHeight: 36, paddingVertical: 7, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: Icon ? 11 : 16, paddingRight: Icon ? 14 : 16,
+      borderRadius: 18, borderWidth: StyleSheet.hairlineWidth, borderColor: selected ? palette.purpleFill : colors.border,
+      backgroundColor: selected ? palette.purpleFill : colors.card, opacity: pressed ? 0.78 : 1 })}>
+    {Icon ? <Icon size={17} strokeWidth={2} color={selected ? palette.onNavy : ensureContrast(color ?? palette.report, colors.card)} /> : null}
+    <Text numberOfLines={1} style={{ color: selected ? palette.onNavy : colors.text, fontSize: 13, fontWeight: selected ? '500' : '400', flexShrink: 1 }}>{label}</Text>
   </Pressable>;
 }
 
