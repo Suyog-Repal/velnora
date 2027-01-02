@@ -84,7 +84,7 @@ export const ScheduledPayments = memo(function ScheduledPayments({ colors, scope
   const overdue = !!next && next.due < today;
   const status = failed ? 'could not be loaded' : next ? `next: ${next.name}, ${overdue ? 'overdue since' : 'due'} ${shortDate(next.due)}` : '';
   return <>
-    <RoundShortcut fixed twoLines label="Scheduled payments" accessibilityLabel={status ? `Scheduled payments, ${status}` : 'Scheduled payments'}
+    <RoundShortcut label="Scheduled payments" accessibilityLabel={status ? `Scheduled payments, ${status}` : 'Scheduled payments'}
       icon={CalendarClock} color={palette.report} colors={colors} badge={overdue || failed} onPress={() => {
         if (failed) { setTick(t => t + 1); showToast('Scheduled payments could not be loaded. Trying again.', 'warning', 'schedule-failed'); }
         open();

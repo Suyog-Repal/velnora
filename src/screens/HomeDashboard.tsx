@@ -1,7 +1,7 @@
 import { PurpleGradient } from '../ui/PurpleGradient';
 import { ACCOUNT_BALANCE_EXPLANATION } from '../ui/profileDisplayModel';
 import { CircleAlert } from 'lucide-react-native';
-import { AmountText, cardSurface, IconTile, RoundShortcut, StatusChip } from '../ui/display';
+import { AmountText, cardSurface, IconTile, RoundShortcut, ShortcutGrid, StatusChip } from '../ui/display';
 import { amountDisplay } from '../ui/displayModel';
 import { flowProportions } from '../ui/dashboardModel';
 import { BankLogo } from '../ui/BankLogo';
@@ -11,8 +11,8 @@ import { PayeeAvatar } from '../components/PayeeAvatar';
  * (CashFlowSummary for the balance and monthly totals) and every action calls an existing flow
  * passed in by App. Colours come from the theme tokens, so the same components serve the dark and light themes.
  */
-import { memo, useEffect, useState } from 'react';
-import { Alert, Image, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { memo, useEffect, useState, type ReactNode } from 'react';
+import { Alert, Image, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { palette, radius, space, tint } from '../../theme';
 import { type } from '../../typography';
@@ -198,14 +198,13 @@ const TILE_LABEL: Record<QuickAccessId, string> = {
   add: 'Add transaction', split: 'Split', expected: 'Expected', report: 'Reports', investments: 'Investments',
 };
 const quickColor = (id: QuickAccessId): string => id === 'report' ? palette.amber : id === 'expected' ? palette.incomeText : id === 'investments' ? palette.investmentText : palette.report;
-/** Up to four tiles share the row; with more, the row scrolls sideways so no label is squeezed. */
-const MAX_TILES_IN_ROW = 4;
 
-function QuickAccessTile({ id, colors, onPress, fixed }: { id: QuickAccessId; colors: Colors; onPress: () => void; fixed?: boolean }) {
-  return <RoundShortcut label={TILE_LABEL[id]} accessibilityLabel={QUICK_ACCESS_LABELS[id]} icon={QUICK_ICON[id]} color={quickColor(id)} colors={colors} onPress={onPress} fixed={fixed} />;
+function QuickAccessTile({ id, colors, onPress }: { id: QuickAccessId; colors: Colors; onPress: () => void }) {
+  return <RoundShortcut label={TILE_LABEL[id]} accessibilityLabel={QUICK_ACCESS_LABELS[id]} icon={QUICK_ICON[id]} color={quickColor(id)} colors={colors} onPress={onPress} />;
 }
 
-export const QuickAccessSection = memo(function QuickAccessSection({ colors, onAction }: { colors: Colors; onAction: (id: QuickAccessId) => void }) {
+/** `children` are shortcuts that are always shown; they follow the customised ones in the same grid. */
+export const QuickAccessSection = memo(function QuickAccessSection({ colors, onAction, children }: { colors: Colors; onAction: (id: QuickAccessId) => void; children?: ReactNode }) {
   const [items, setItems] = useState<QuickAccessItem[]>(() => DEFAULT_QUICK_ACCESS.map((i) => ({ ...i })));
   const [editing, setEditing] = useState(false);
   useEffect(() => { AsyncStorage.getItem(QUICK_ACCESS_STORAGE_KEY).then((v) => { if (v) setItems(normalizeQuickAccess(v)); }).catch(() => undefined); }, []);
@@ -219,12 +218,14 @@ export const QuickAccessSection = memo(function QuickAccessSection({ colors, onA
         <Text style={[type.captionStrong, { color: palette.report }]}>Customize</Text>
       </Pressable>
     </View>
-    {shown.length > MAX_TILES_IN_ROW
-      ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.tiles}>{shown.map((id) => <QuickAccessTile key={id} id={id} fixed colors={colors} onPress={() => onAction(id)} />)}</ScrollView>
-      : shown.length ? <View style={s.tiles}>{shown.map((id) => <QuickAccessTile key={id} id={id} colors={colors} onPress={() => onAction(id)} />)}</View>
+    {shown.length ? null
       : <Pressable onPress={() => setEditing(true)} style={[s.emptyTiles, { borderColor: colors.border }]} accessibilityRole="button">
         <Text style={[type.caption, { color: colors.muted }]}>All shortcuts are hidden. Tap to choose which ones to show.</Text>
       </Pressable>}
+    <ShortcutGrid>
+      {shown.map((id) => <QuickAccessTile key={id} id={id} colors={colors} onPress={() => onAction(id)} />)}
+      {children}
+    </ShortcutGrid>
     <Sheet visible={editing} onClose={() => setEditing(false)} title="Customize quick access" colors={colors}>
       <Text style={[type.caption, { color: colors.muted, marginBottom: space.md }]}>Choose which shortcuts appear on Home and their order. Saved on this device.</Text>
       {items.map((item, i) => {
@@ -262,9 +263,8 @@ const s = StyleSheet.create({
   disclaimer: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', marginTop: space.md, paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.pill, borderWidth: 1 },
   sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: space.xxl, marginBottom: space.md },
   customize: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 },
-  tiles: { flexDirection: 'row', gap: 10 },
   tileIcon: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
-  emptyTiles: { borderWidth: 1, borderStyle: 'dashed', borderRadius: radius.lg, padding: space.lg },
+  emptyTiles: { borderWidth: 1, borderStyle: 'dashed', borderRadius: radius.lg, padding: space.lg, marginBottom: space.md },
   editRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
   moveBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
 });

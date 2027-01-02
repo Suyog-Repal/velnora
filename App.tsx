@@ -1232,12 +1232,11 @@ function HomeScreen({ scheduleRequest, scope, onOpen, categories, onRetrySync, t
     <RecordedBalanceCard balancePaise={cashFlow.balancePaise} accounts={accounts} onOpenAccounts={onAccountsStable} colors={colors} dark={dark} />
     <MonthlySummary cashFlow={cashFlow} colors={colors} onIncome={onIncome} onExpenses={onExpenses} owedBackPaise={dues.totals.owed} onOwedBack={onSplitDues} onInvestments={onInvestments} />
     <NeedsReviewBanner paise={health.monthUnverifiedExpensePaise} onReview={onReviewStable} />
-    <QuickAccessSection colors={colors} onAction={onQuickAccessStable} />
-    <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
+    <QuickAccessSection colors={colors} onAction={onQuickAccessStable}>
       <ScheduledPayments key={scope ?? 'guest'} colors={colors} scope={scope} categories={categories} accounts={accounts?.list}
         manage={onInvestments} request={scheduleRequest} />
-      <RoundShortcut fixed label="Gallery" icon={Images} color={palette.info} colors={colors} onPress={onGalleryStable} />
-    </View>
+      <RoundShortcut label="Gallery" icon={Images} color={palette.info} colors={colors} onPress={onGalleryStable} />
+    </QuickAccessSection>
     <SectionHeader title="Spending overview" action="Analytics" onPress={onAnalytics} colors={colors} />
     <SpendingOverview scope={scope} refreshKey={transactions} colors={colors} />
     <SectionHeader title="Recent transactions" action="See all" onPress={onViewAll} colors={colors} />

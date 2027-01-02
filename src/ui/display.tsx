@@ -82,26 +82,29 @@ export const SheetHero = memo(function SheetHero({ title, art, amount, caption, 
 });
 
 /** Home Quick access shortcut: a round tinted icon with its name underneath. */
-export const RoundShortcut = memo(function RoundShortcut({ label, accessibilityLabel, icon: Icon, color, colors, onPress, fixed, twoLines, badge }: {
+/** Rows of four equal columns; further shortcuts wrap to the next row from the left. */
+export function ShortcutGrid({ children }: { children: ReactNode }) {
+  return <View style={shortcut.grid}>{children}</View>;
+}
+
+/** One cell of a ShortcutGrid: icon on top, name below (a name of several words may take two lines). */
+export const RoundShortcut = memo(function RoundShortcut({ label, accessibilityLabel, icon: Icon, color, colors, onPress, badge }: {
   label: string; accessibilityLabel?: string; icon: ComponentType<{ color: string; size: number; strokeWidth: number }>; color: string; colors: Colors; onPress: () => void;
-  /** Same width as the tiles of a scrolling row, instead of sharing the row. */
-  fixed?: boolean;
-  /** Lets a long name wrap instead of shrinking it. */
-  twoLines?: boolean;
   /** Small dot on the icon: something here needs attention (also say so in accessibilityLabel). */
   badge?: boolean;
 }) {
+  const oneWord = !label.includes(' ');
   return <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label} android_ripple={{ color: tint(color, 0.14), borderless: false }}
-    style={({ pressed }) => [shortcut.tile, fixed ? shortcut.fixed : shortcut.share, { opacity: pressed ? 0.88 : 1, transform: [{ scale: pressed ? 0.97 : 1 }] }]}>
+    style={({ pressed }) => [shortcut.tile, { opacity: pressed ? 0.88 : 1, transform: [{ scale: pressed ? 0.97 : 1 }] }]}>
     <View style={[shortcut.icon, { backgroundColor: tint(color, 0.16) }]}><Icon color={color} size={20} strokeWidth={2} />
       {badge ? <View style={[shortcut.badge, { borderColor: colors.canvas }]} /> : null}</View>
-    <Text style={[type.captionStrong, { color: colors.text, textAlign: 'center' }]} numberOfLines={twoLines ? 2 : 1} adjustsFontSizeToFit={!twoLines} minimumFontScale={0.8}>{label}</Text>
+    <Text style={[type.captionStrong, { color: colors.text, textAlign: 'center' }]} numberOfLines={oneWord ? 1 : 2} adjustsFontSizeToFit={oneWord} minimumFontScale={0.8} maxFontSizeMultiplier={1.2}>{label}</Text>
   </Pressable>;
 });
 const shortcut = StyleSheet.create({
-  tile: { minHeight: 80, borderRadius: radius.lg, paddingVertical: 6, paddingHorizontal: 2, alignItems: 'center', justifyContent: 'flex-start', gap: 9, overflow: 'hidden' },
-  share: { flex: 1, minWidth: 0 },
-  fixed: { width: 78 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', rowGap: 8 },
+  // A hair under 25%, so rounding can never push the fourth tile to the next row. Spacing is the padding, not a column gap.
+  tile: { width: '24.99%', minHeight: 80, borderRadius: radius.lg, paddingVertical: 6, paddingHorizontal: 2, alignItems: 'center', justifyContent: 'flex-start', gap: 9, overflow: 'hidden' },
   icon: { width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center' },
   badge: { position: 'absolute', top: 1, right: 1, width: 13, height: 13, borderRadius: 7, borderWidth: 2, backgroundColor: palette.danger },
 });
