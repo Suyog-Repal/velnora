@@ -72,3 +72,6 @@ __pycache__/
 Thumbs.db
 
 .tmp-google-auth-pg-*/
+
+# Private plans, mockups and development notes
+docs/local-only/

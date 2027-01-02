@@ -1,7 +1,7 @@
 import { PurpleGradient } from '../ui/PurpleGradient';
 import { ACCOUNT_BALANCE_EXPLANATION } from '../ui/profileDisplayModel';
 import { CircleAlert } from 'lucide-react-native';
-import { AmountText, cardSurface, IconTile, StatusChip } from '../ui/display';
+import { AmountText, cardSurface, IconTile, RoundShortcut, StatusChip } from '../ui/display';
 import { amountDisplay } from '../ui/displayModel';
 import { flowProportions } from '../ui/dashboardModel';
 import { BankLogo } from '../ui/BankLogo';
@@ -95,15 +95,14 @@ export function useAccountsTotal(scope: string | null, refreshKey: unknown, acti
  * The sum of the bank balances in Accounts & balances. Until a balance is entered there is nothing to add up, so the card
  * shows the ledger figure (income minus expenses recorded in Velnora) and invites the person to add their balances.
  */
-export const RecordedBalanceCard = memo(function RecordedBalanceCard({ onHiddenChange, balancePaise, accounts, onOpenAccounts, colors, dark }: {
-  onHiddenChange: (hidden: boolean) => void; balancePaise: number; accounts: HomeAccounts | null; onOpenAccounts: () => void; colors: Colors; dark: boolean;
+export const RecordedBalanceCard = memo(function RecordedBalanceCard({ balancePaise, accounts, onOpenAccounts, colors, dark }: {
+  balancePaise: number; accounts: HomeAccounts | null; onOpenAccounts: () => void; colors: Colors; dark: boolean;
 }) {
   const [hidden, setHidden] = useState(false);
-  useEffect(() => { AsyncStorage.getItem(HIDE_BALANCE_STORAGE_KEY).then((v) => { setHidden(v === '1'); onHiddenChange(v === '1'); }).catch(() => undefined); }, [onHiddenChange]);
+  useEffect(() => { AsyncStorage.getItem(HIDE_BALANCE_STORAGE_KEY).then((v) => setHidden(v === '1')).catch(() => undefined); }, []);
   const toggle = () => {
     const next = !hidden;
     setHidden(next);
-    onHiddenChange(next);
     AsyncStorage.setItem(HIDE_BALANCE_STORAGE_KEY, next ? '1' : '0').catch(() => undefined);
   };
   const fromAccounts = !!accounts && accounts.counted > 0;
@@ -203,13 +202,7 @@ const quickColor = (id: QuickAccessId): string => id === 'report' ? palette.ambe
 const MAX_TILES_IN_ROW = 4;
 
 function QuickAccessTile({ id, colors, onPress, fixed }: { id: QuickAccessId; colors: Colors; onPress: () => void; fixed?: boolean }) {
-  const Icon = QUICK_ICON[id];
-  const color = quickColor(id);
-  return <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={QUICK_ACCESS_LABELS[id]} android_ripple={{ color: tint(color, 0.14), borderless: false }}
-    style={({ pressed }) => [s.tile, fixed && s.tileFixed, { backgroundColor: 'transparent', borderWidth: 0, opacity: pressed ? 0.88 : 1, transform: [{ scale: pressed ? 0.97 : 1 }] }]}>
-    <View style={[s.tileIcon, { width: 54, height: 54, borderRadius: 27, backgroundColor: tint(color, 0.16) }]}><Icon color={color} size={20} strokeWidth={2} /></View>
-    <Text style={[s.tileLabel, { color: colors.text }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{TILE_LABEL[id]}</Text>
-  </Pressable>;
+  return <RoundShortcut label={TILE_LABEL[id]} accessibilityLabel={QUICK_ACCESS_LABELS[id]} icon={QUICK_ICON[id]} color={quickColor(id)} colors={colors} onPress={onPress} fixed={fixed} />;
 }
 
 export const QuickAccessSection = memo(function QuickAccessSection({ colors, onAction }: { colors: Colors; onAction: (id: QuickAccessId) => void }) {
@@ -270,10 +263,7 @@ const s = StyleSheet.create({
   sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: space.xxl, marginBottom: space.md },
   customize: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 },
   tiles: { flexDirection: 'row', gap: 10 },
-  tile: { flex: 1, minWidth: 0, minHeight: 80, borderRadius: radius.lg, borderWidth: 1, paddingVertical: 6, paddingHorizontal: 2, alignItems: 'center', justifyContent: 'flex-start', gap: 9, overflow: 'hidden' },
-  tileFixed: { flex: 0, width: 78 },
   tileIcon: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
-  tileLabel: { ...type.captionStrong, textAlign: 'center' },
   emptyTiles: { borderWidth: 1, borderStyle: 'dashed', borderRadius: radius.lg, padding: space.lg },
   editRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
   moveBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },

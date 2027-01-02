@@ -1,7 +1,8 @@
-import { memo, useState, type ReactNode } from 'react';
+import { memo, useState, type ComponentType, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type TextStyle } from 'react-native';
 import { Pencil } from '../../icons';
 import { palette, radius, tint } from '../../theme';
+import { type } from '../../typography';
 import { amountDisplay, compactAmount } from './displayModel';
 import type { Colors } from './common';
 
@@ -78,6 +79,31 @@ export const SheetHero = memo(function SheetHero({ title, art, amount, caption, 
     {amount}{caption && <Text style={{ color: colors.muted, fontSize: 13, textAlign: 'center' }}>{caption}</Text>}
     {chips && <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 6 }}>{chips}</View>}
   </View>;
+});
+
+/** Home Quick access shortcut: a round tinted icon with its name underneath. */
+export const RoundShortcut = memo(function RoundShortcut({ label, accessibilityLabel, icon: Icon, color, colors, onPress, fixed, twoLines, badge }: {
+  label: string; accessibilityLabel?: string; icon: ComponentType<{ color: string; size: number; strokeWidth: number }>; color: string; colors: Colors; onPress: () => void;
+  /** Same width as the tiles of a scrolling row, instead of sharing the row. */
+  fixed?: boolean;
+  /** Lets a long name wrap instead of shrinking it. */
+  twoLines?: boolean;
+  /** Small dot on the icon: something here needs attention (also say so in accessibilityLabel). */
+  badge?: boolean;
+}) {
+  return <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? label} android_ripple={{ color: tint(color, 0.14), borderless: false }}
+    style={({ pressed }) => [shortcut.tile, fixed ? shortcut.fixed : shortcut.share, { opacity: pressed ? 0.88 : 1, transform: [{ scale: pressed ? 0.97 : 1 }] }]}>
+    <View style={[shortcut.icon, { backgroundColor: tint(color, 0.16) }]}><Icon color={color} size={20} strokeWidth={2} />
+      {badge ? <View style={[shortcut.badge, { borderColor: colors.canvas }]} /> : null}</View>
+    <Text style={[type.captionStrong, { color: colors.text, textAlign: 'center' }]} numberOfLines={twoLines ? 2 : 1} adjustsFontSizeToFit={!twoLines} minimumFontScale={0.8}>{label}</Text>
+  </Pressable>;
+});
+const shortcut = StyleSheet.create({
+  tile: { minHeight: 80, borderRadius: radius.lg, paddingVertical: 6, paddingHorizontal: 2, alignItems: 'center', justifyContent: 'flex-start', gap: 9, overflow: 'hidden' },
+  share: { flex: 1, minWidth: 0 },
+  fixed: { width: 78 },
+  icon: { width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center' },
+  badge: { position: 'absolute', top: 1, right: 1, width: 13, height: 13, borderRadius: 7, borderWidth: 2, backgroundColor: palette.danger },
 });
 
 export const QuickActionTile = memo(function QuickActionTile({ label, icon, onPress, colors, highlighted }: {

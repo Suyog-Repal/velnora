@@ -8,7 +8,7 @@ import { useAccountsTotal } from './HomeDashboard';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Alert, Animated, Easing, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { palette, type ThemeMode } from '../../theme';
-import { FileText, LogOut, ReceiptIcon, Settings, Landmark, ShieldCheck, TagIcon as Tag, TrendingUp, UserRound } from '../../icons';
+import { FileText, Images, LogOut, ReceiptIcon, Settings, Landmark, ShieldCheck, TagIcon as Tag, TrendingUp, UserRound } from '../../icons';
 import { isSmsDetectionAvailable } from '../../sms';
 import { CaptureHealthSheet } from './CaptureHealthView';
 import { Segmented, Sheet, type Colors } from '../ui/common';
@@ -76,12 +76,12 @@ export function profileStats(transactions: TransactionEntity[]) {
   return { pending, failed };
 }
 
-export function ProfileView({ refreshKey, active, onEditProfile, session, displayName, photoUri, colors, transactions, cashFlow, health, online, lockEnabled, lockBusy, onLockChange, onOpenSettings, onOpenPrivacy, onOpenCategories, onOpenAliases, onOpenReview, onOpenAccounts, onOpenInvestments, onOpenImport, onOpenImportPdf, reviewCount, onSignIn, onCreate, onLogout }: {
+export function ProfileView({ refreshKey, active, onEditProfile, session, displayName, photoUri, colors, transactions, cashFlow, health, online, lockEnabled, lockBusy, onLockChange, onOpenSettings, onOpenPrivacy, onOpenCategories, onOpenAliases, onOpenReview, onOpenAccounts, onOpenInvestments, onOpenGallery, onOpenImport, onOpenImportPdf, reviewCount, onSignIn, onCreate, onLogout }: {
   /** Name and photo are changed in Settings › Profile. */
   refreshKey: number; active: boolean; onEditProfile: () => void; session: Session | null; displayName: string | null; photoUri: string | null; colors: Colors;
   transactions: TransactionEntity[]; cashFlow: CashFlowSummary; health: LedgerHealth; online: boolean;
   lockEnabled: boolean; lockBusy: boolean; onLockChange: (enabled: boolean) => void;
-  onOpenSettings: () => void; onOpenPrivacy: () => void; onOpenCategories: () => void; onOpenAliases: () => void; onOpenReview: () => void; onOpenAccounts: () => void; onOpenInvestments: () => void; onOpenImport: () => void; onOpenImportPdf: () => void; reviewCount: number; onSignIn: () => void; onCreate: () => void; onLogout: () => void;
+  onOpenSettings: () => void; onOpenPrivacy: () => void; onOpenCategories: () => void; onOpenAliases: () => void; onOpenReview: () => void; onOpenAccounts: () => void; onOpenInvestments: () => void; onOpenGallery: () => void; onOpenImport: () => void; onOpenImportPdf: () => void; reviewCount: number; onSignIn: () => void; onCreate: () => void; onLogout: () => void;
 }) {
   const cash = profileCashFigures(cashFlow, health);
   const accounts = useAccountsTotal(session?.user.id ?? null, refreshKey, active, true);
@@ -132,6 +132,7 @@ export function ProfileView({ refreshKey, active, onEditProfile, session, displa
             {accounts.accounts > 3 && <Text style={{ marginLeft: 4, fontSize: 11, color: colors.muted }}>+{accounts.accounts - 3}</Text>}
           </View> : undefined} subtitle="Bank accounts and their balances" colors={colors} onPress={onOpenAccounts} />
         <NavRow iconColor={palette.investmentText} icon={<TrendingUp size={18} color={palette.investmentText} />} title="Investments" subtitle="SIPs and recurring investment plans" colors={colors} onPress={onOpenInvestments} />
+        <NavRow iconColor={palette.report} icon={<Images size={18} color={palette.report} />} title="Gallery" subtitle="Photos and receipts from your transactions" colors={colors} onPress={onOpenGallery} />
         <NavRow iconColor={palette.amber} icon={<QrCode size={18} color={palette.amber} />} title="Payment details" subtitle="Your UPI ID and QR for payment requests" colors={colors} onPress={() => setShowPay(true)} />
         <NavRow iconColor={colors.muted} icon={<FileText size={18} color={colors.muted} />} title="Import statements" subtitle="From a CSV file or a PDF statement" colors={colors} onPress={() => setImportChoice(true)} last />
       </Group>

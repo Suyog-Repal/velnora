@@ -5,12 +5,12 @@
  * The page on screen is decoded at full resolution (resizeMethod "none" = Fresco DownsampleMode.NEVER; "scale" still lets
  * Fresco downsample large bitmaps, which blurred small receipt print). Neighbouring pages stay downsampled to bound memory.
  */
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, Animated, FlatList, Image, Modal, PanResponder, Pressable, StatusBar, StyleSheet, Text, View, useWindowDimensions, type GestureResponderEvent, type NativeTouchEvent } from 'react-native';
 import { RotateCcw, Trash, X } from '../../icons';
 import { clampScale, clampTranslate, distance, doubleTapScale, fitContain, maxScaleFor, midpoint, zoomAround, type Point, type Size } from '../ui/zoomMath';
 
-export interface ViewerItem { key: string; uri: string | null; type: 'photo' | 'scan'; width?: number | null; height?: number | null }
+export interface ViewerItem { key: string; uri: string | null; type: 'photo' | 'scan'; width?: number | null; height?: number | null; /** No file can be had right now: says so instead of waiting. */ unavailable?: boolean }
 
 const DOUBLE_TAP_MS = 280;
 const TAP_SLOP = 12;
@@ -130,7 +130,8 @@ function ZoomableImageBase({ item, view, active, onZoomChange, onPinchStart }: {
 
   return <View style={{ width: view.width, height: view.height, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}
     onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} {...responder.panHandlers}>
-    {!item.uri ? <View style={{ alignItems: 'center' }}><ActivityIndicator color="#FFFFFF" /><Text style={styles.dim}>Loading the original…</Text></View>
+    {item.unavailable ? <Text style={styles.dim}>This file is not on this device right now. If it was backed up, connect to the internet and open it again.</Text>
+      : !item.uri ? <View style={{ alignItems: 'center' }}><ActivityIndicator color="#FFFFFF" /><Text style={styles.dim}>Loading the original…</Text></View>
       : failed ? <Text style={styles.dim}>This image could not be opened. It may have been removed from the device.</Text>
         : <Animated.Image source={{ uri: item.uri }} resizeMode="contain" resizeMethod={active ? "none" : "resize"} fadeDuration={0}
           onError={() => setFailed(true)} accessibilityLabel={item.type === 'scan' ? 'Receipt' : 'Photo'}
@@ -140,10 +141,14 @@ function ZoomableImageBase({ item, view, active, onZoomChange, onPinchStart }: {
 const ZoomableImage = memo(ZoomableImageBase);
 const ZoomRegistry = new Map<string, () => void>();
 
-export function AttachmentViewer({ visible, items, initialIndex, onClose, onDelete }: {
+export function AttachmentViewer({ visible, items, initialIndex, onClose, onDelete, onShow, footer }: {
   visible: boolean; items: ViewerItem[]; initialIndex: number; onClose: () => void;
   /** When given, a delete button removes the shown attachment (after confirmation). */
   onDelete?: (key: string) => void;
+  /** Called with the index of the attachment on screen. */
+  onShow?: (index: number) => void;
+  /** Details under the attachment on screen; hidden while zoomed. */
+  footer?: (key: string) => ReactNode;
 }) {
   const { width, height } = useWindowDimensions();
   const view = useMemo(() => ({ width, height }), [width, height]);
@@ -154,6 +159,7 @@ export function AttachmentViewer({ visible, items, initialIndex, onClose, onDele
   useEffect(() => { if (visible) { setIndex(Math.min(initialIndex, Math.max(0, items.length - 1))); setZoomed(false); } }, [visible, initialIndex]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (visible && items.length === 0) onClose(); }, [visible, items.length, onClose]);
   const current = items[Math.min(index, items.length - 1)];
+  useEffect(() => { if (visible) onShow?.(index); }, [visible, index]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onZoomChange = useCallback((z: boolean) => { setZoomed(z); if (!z) setPinching(false); }, []);
   const onPinchStart = useCallback(() => setPinching(true), []);
@@ -192,7 +198,7 @@ export function AttachmentViewer({ visible, items, initialIndex, onClose, onDele
           {onDelete ? <Pressable onPress={confirmDelete} hitSlop={10} accessibilityRole="button" accessibilityLabel="Remove attachment" style={styles.round}><Trash color="#FFFFFF" size={20} /></Pressable> : null}
         </View>
       </View>
-      {!zoomed ? <Text style={styles.hint} pointerEvents="none">Pinch or double-tap to zoom{items.length > 1 ? ' · swipe for more' : ''}</Text> : null}
+      {footer && current ? (!zoomed ? <View style={styles.footer}>{footer(current.key)}</View> : null) : !zoomed ? <Text style={styles.hint} pointerEvents="none">Pinch or double-tap to zoom{items.length > 1 ? ' · swipe for more' : ''}</Text> : null}
     </View>
   </Modal>;
 }
@@ -201,6 +207,7 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#000000' },
   top: { position: 'absolute', top: 0, left: 0, right: 0, paddingTop: 44, paddingHorizontal: 14, paddingBottom: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: 'rgba(0,0,0,0.45)' },
   round: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.12)' },
+  footer: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   counter: { color: '#FFFFFF', fontWeight: '700', fontSize: 15, fontVariant: ['tabular-nums'] },
   dim: { color: 'rgba(255,255,255,0.7)', textAlign: 'center', paddingHorizontal: 32, marginTop: 10 },
   dimSmall: { color: 'rgba(255,255,255,0.6)', fontSize: 12, marginTop: 2 },

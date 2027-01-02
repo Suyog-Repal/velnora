@@ -1,8 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, Text, View } from 'react-native';
-import { ChevronRight } from 'lucide-react-native';
+import { AppState } from 'react-native';
+import { CalendarClock } from 'lucide-react-native';
 import { palette } from '../../theme';
-import { type } from '../../typography';
 import { replacePaymentReminders } from '../../sms';
 import { onPlansChanged } from '../investments/planService';
 import type { AccountView } from '../services/accountService';
@@ -10,8 +9,9 @@ import type { CategoryView, Scope } from '../services/categoryService';
 import { localYmd } from '../services/dateUtils';
 import { getServiceDb } from '../services/transactionService';
 import type { Colors } from '../ui/common';
-import { AmountText, cardSurface, PillButton } from '../ui/display';
-import { Bank, PaymentIcon, s, ScheduleModal, shortDate } from './controls';
+import { RoundShortcut } from '../ui/display';
+import { showToast } from '../ui/Toast';
+import { ScheduleModal, shortDate } from './controls';
 import { homePayment, type Occurrence } from './model';
 import { listPayments, pendingReminders } from './service';
 import { Schedule } from './Schedule';
@@ -36,9 +36,9 @@ export function refreshPaymentAlarms(scope: Scope | undefined) {
 type Route = { page: 'home' | 'schedule' } | { page: 'form'; item?: Occurrence } |
   { page: 'details'; item: Occurrence } | { page: 'forecast'; bank: string };
 
-export const ScheduledPayments = memo(function ScheduledPayments({ colors, scope, categories, accounts, hidden, manage, request }: {
+export const ScheduledPayments = memo(function ScheduledPayments({ colors, scope, categories, accounts, manage, request }: {
   colors: Colors; scope: Scope; categories: CategoryView[]; accounts: AccountView[] | undefined;
-  hidden: boolean; manage: () => void; request: number;
+  manage: () => void; request: number;
 }) {
   const [route, setRoute] = useState<Route>({ page: 'home' });
   const [rows, setRows] = useState<Occurrence[] | null>(null);
@@ -81,34 +81,14 @@ export const ScheduledPayments = memo(function ScheduledPayments({ colors, scope
     });
   };
   const next = homePayment(rows ?? [], today);
-  const account = accounts?.find(a => a.id === next?.account_id);
-  const ready = !!accounts && !!rows && !failed;
-  const caption = failed ? 'Unable to load payments. Tap to retry.' : !ready ? 'Loading…'
-    : next ? next.name : rows.length ? 'No upcoming payments' : 'No payments scheduled yet';
+  const overdue = !!next && next.due < today;
+  const status = failed ? 'could not be loaded' : next ? `next: ${next.name}, ${overdue ? 'overdue since' : 'due'} ${shortDate(next.due)}` : '';
   return <>
-    <Pressable accessibilityRole="button" accessibilityHint="Open Scheduled Payments" onPress={failed ? () => setTick(t => t + 1) : open}
-      style={[cardSurface(colors), s.row, { paddingVertical: 11, paddingHorizontal: 12, minHeight: 78 }]}>
-      <PaymentIcon />
-      <View style={[s.fill, { gap: 2 }]}>
-        <Text style={[type.bodyStrong, { color: colors.text, fontSize: 14 }]}>Scheduled Payments</Text>
-        <Text numberOfLines={2} style={{ color: next ? colors.text : colors.muted, fontSize: next ? 14 : 12 }}>{caption}</Text>
-        {ready && next && <View style={[s.row, { gap: 5, flexWrap: 'wrap' }]}>
-          <Text style={[type.caption, { color: next.due < today ? palette.expenseText : colors.muted }]}>
-            {next.due < today ? 'Overdue · ' : ''}{shortDate(next.due)}{next.sip ? ' · SIP' : ''}
-          </Text>
-          {account && <Bank small account={account} colors={colors} />}
-        </View>}
-      </View>
-      {ready && <View style={{ alignItems: 'flex-end', maxWidth: '38%' }}>
-        <PillButton colors={colors} label={rows.length ? '+ Add' : '+ Add payment'}
-          onPress={rows.length ? () => setRoute({ page: 'form' }) : open} />
-        {!!rows.length && <View style={[s.row, { gap: 3 }]}>
-          {next && (hidden ? <Text style={{ color: colors.text }}>••••••</Text> :
-            <AmountText paise={next.amount} sign="plain" colors={colors} style={{ ...type.bodyStrong, flexShrink: 1 }} />)}
-          <ChevronRight color={palette.report} size={17} />
-        </View>}
-      </View>}
-    </Pressable>
+    <RoundShortcut fixed twoLines label="Scheduled payments" accessibilityLabel={status ? `Scheduled payments, ${status}` : 'Scheduled payments'}
+      icon={CalendarClock} color={palette.report} colors={colors} badge={overdue || failed} onPress={() => {
+        if (failed) { setTick(t => t + 1); showToast('Scheduled payments could not be loaded. Trying again.', 'warning', 'schedule-failed'); }
+        open();
+      }} />
     {route.page !== 'home' && accounts && rows && <ScheduleModal colors={colors}>
     {route.page === 'schedule' && <Schedule colors={colors} accounts={accounts} items={rows} today={today}
       message={message} back={close} add={() => setRoute({ page: 'form' })}

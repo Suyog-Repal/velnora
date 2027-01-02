@@ -11,6 +11,13 @@ const COLUMNS = [
 type Column = (typeof COLUMNS)[number];
 type Patch = Partial<Pick<AttachmentEntity, Exclude<Column, 'id' | 'transaction_id' | 'created_at'>>>;
 
+/** One attachment joined with its transaction. attachment_id is NULL for the old single receipt kept on the transaction row. */
+export interface GalleryRow {
+  attachment_id: string | null; transaction_id: string; local_path: string | null; remote_id: string | null;
+  attachment_type: 'photo' | 'scan'; page_index: number; added_at: string; mime_type: string | null; width: number | null; height: number | null;
+  counterparty: string; description: string | null; category: string; amount_paise: number; direction: 'income' | 'expense'; transaction_date: string;
+}
+
 /** Metadata of transaction attachments. The image bytes live in files (see attachmentFiles.ts), never in SQLite. */
 export class AttachmentRepository {
   private db: IDatabase;
@@ -64,6 +71,26 @@ export class AttachmentRepository {
       for (const r of rows) out.set(r.transaction_id, r.n);
     }
     return out;
+  }
+
+  /**
+   * Every attachment of one owner's transactions (a user id, or null for guest data), newest transaction first.
+   * Ownership is checked on the transaction AND on the attachment, so another account's files on this device never appear.
+   */
+  async getForGallery(scope: string | null): Promise<GalleryRow[]> {
+    const tx = 't.counterparty, t.description, t.category, t.amount_paise, t.direction, t.transaction_date';
+    return this.db.getAllAsync<GalleryRow>(
+      `SELECT a.id AS attachment_id, a.transaction_id, a.local_path, a.remote_id, a.attachment_type, a.page_index,
+              a.created_at AS added_at, a.mime_type, a.width, a.height, ${tx}
+       FROM transaction_attachments a JOIN transactions t ON t.id = a.transaction_id
+       WHERE a.deleted_at IS NULL AND t.deleted_at IS NULL AND t.user_id IS ? AND (a.user_id IS NULL OR a.user_id IS ?)
+       UNION ALL
+       SELECT NULL, t.id, t.receipt_local_path, t.receipt_remote_id, 'photo', -1, t.created_at, NULL, NULL, NULL, ${tx}
+       FROM transactions t
+       WHERE t.deleted_at IS NULL AND t.user_id IS ? AND (t.receipt_local_path IS NOT NULL OR t.receipt_remote_id IS NOT NULL)
+       ORDER BY transaction_date DESC, transaction_id, page_index, added_at`,
+      scope, scope, scope,
+    );
   }
 
   async getById(id: string): Promise<AttachmentEntity | null> {
